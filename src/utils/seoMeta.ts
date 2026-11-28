@@ -1,11 +1,16 @@
-import { Artist, Track } from '../types';
+import { Artist, FounderProfile, Track } from '../types';
 
 const DEFAULT_TITLE = 'LOWERVIBE — African Independent Music';
 const DEFAULT_DESCRIPTION =
   'Stream independent music from Malawi, Nigeria, and across Africa. Discover new artists, save tracks offline, and support creators directly.';
 const DEFAULT_KEYWORDS =
-  'LOWERVIBE, African music streaming, independent African artists, Malawi music, Nigerian music, Afrobeats, Amapiano, Afro-fusion, offline music player, artist studio';
+  'LOWERVIBE, LOWERVIBE Media House, African music streaming, independent African artists, Malawi music, John Innocent George, brownjnr, Nsanje Boma, TA Ngabu, offline music player, artist studio';
 const PRODUCTION_ORIGIN = 'https://lowervibemusic.web.app';
+
+const FOUNDER_KEYWORDS =
+  'John Innocent George, brownjnr, John George Malawi, LOWERVIBE founder, LOWERVIBE developer, LOWERVIBE Media House, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, Malawi software developer, book brownjnr';
+const ABOUT_KEYWORDS =
+  'LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, Malawi independent music platform, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, African music streaming';
 
 const NOINDEX_ROUTES = new Set([
   'admin',
@@ -82,6 +87,8 @@ function removeMetaTag(attr: 'name' | 'property', key: string): void {
 
 function clearDynamicMediaMetaTags(): void {
   removeMetaTag('property', 'profile:username');
+  removeMetaTag('property', 'profile:first_name');
+  removeMetaTag('property', 'profile:last_name');
   removeMetaTag('property', 'music:musician');
   removeMetaTag('property', 'music:duration');
   removeMetaTag('property', 'og:audio');
@@ -555,9 +562,275 @@ export function applyChartsSeoMeta(options?: {
   setMetaTag('name', 'twitter:image:alt', imageAlt);
 }
 
+function extractFounderSameAs(profile?: Partial<FounderProfile> | null): string[] {
+  const socials = profile?.socials;
+  if (!socials || typeof socials !== 'object') return [];
+  const urls: string[] = [];
+  for (const val of Object.values(socials)) {
+    if (typeof val !== 'string') continue;
+    const trimmed = val.trim();
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      urls.push(trimmed);
+    }
+  }
+  return Array.from(new Set(urls));
+}
+
+function buildFounderAndCompanyGraph(
+  origin: string,
+  profile: Partial<FounderProfile> | null | undefined,
+  pageType: 'founder' | 'about'
+): {
+  title: string;
+  description: string;
+  keywords: string;
+  canonicalUrl: string;
+  imageUrl: string;
+  structuredData: Record<string, unknown>;
+} {
+  const sameAs = extractFounderSameAs(profile);
+  const photoUrl = resolvePublicImageUrl(profile?.photoUrl, origin);
+  const logoUrl = `${origin}/icons/pwa-512x512.png`;
+  const companyId = `${origin}/about#organization`;
+  const personId = `${origin}/brownjnr#person`;
+
+  const companyNode: Record<string, unknown> = {
+    '@type': 'Organization',
+    '@id': companyId,
+    name: 'LOWERVIBE Media House',
+    alternateName: 'LOWERVIBE',
+    url: `${origin}/`,
+    logo: {
+      '@type': 'ImageObject',
+      url: logoUrl,
+      width: 512,
+      height: 512,
+    },
+    email: 'odulamw@gmail.com',
+    foundingDate: '2025',
+    founder: { '@id': personId },
+    foundingLocation: {
+      '@type': 'Place',
+      name: 'Nsanje Boma, TA Ngabu, Malawi',
+    },
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: 'Nsanje Boma, TA Ngabu, M1 Road',
+      addressLocality: 'Nsanje',
+      addressRegion: 'Southern Region',
+      addressCountry: 'MW',
+    },
+    areaServed: ['Malawi', 'Africa', 'Worldwide'],
+    ...(sameAs.length > 0 ? { sameAs } : {}),
+  };
+
+  const baseBio =
+    typeof profile?.bio === 'string' && profile.bio.trim()
+      ? profile.bio.trim()
+      : 'John Innocent George, widely known as brownjnr, is an 18-year-old Malawian software developer and digital media entrepreneur born on February 8, 2008 in Nsanje Boma, Traditional Authority Ngabu. Educated at Chekerere Community Day Secondary School, he founded LOWERVIBE Media House to empower independent artists in Malawi and across Africa.';
+  const missionSuffix =
+    typeof profile?.personalMission === 'string' && profile.personalMission.trim()
+      ? ` Personal Mission: ${profile.personalMission.trim()}`
+      : '';
+  const bioText = `${baseBio}${missionSuffix}`;
+
+  const personNode: Record<string, unknown> = {
+    '@type': 'Person',
+    '@id': personId,
+    name: 'John Innocent George',
+    alternateName: ['brownjnr', '@brownjnr'],
+    birthDate: '2008-02-08',
+    birthPlace: {
+      '@type': 'Place',
+      name: 'Nsanje Boma, TA Ngabu, Malawi',
+    },
+    homeLocation: {
+      '@type': 'Place',
+      name: 'Nsanje Boma, TA Ngabu, Malawi',
+    },
+    nationality: 'Malawian',
+    alumniOf: {
+      '@type': 'EducationalOrganization',
+      name: 'Chekerere Community Day Secondary School',
+    },
+    jobTitle: 'Founder, Owner & Lead Developer',
+    email: 'mailto:odulamw@gmail.com',
+    url: `${origin}/brownjnr`,
+    image: photoUrl,
+    description: bioText,
+    worksFor: { '@id': companyId },
+    knowsAbout: Array.from(
+      new Set(
+        [
+          ...(Array.isArray(profile?.skills?.technical) ? profile.skills.technical : []),
+          ...(Array.isArray(profile?.skills?.professional) ? profile.skills.professional : []),
+          'Full-Stack Web Development',
+          'Progressive Web Apps',
+          'Music Streaming Architecture',
+          'React & TypeScript',
+          'Malawian Independent Music',
+        ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      )
+    ).slice(0, 16),
+    ...(sameAs.length > 0 ? { sameAs } : {}),
+  };
+
+  if (pageType === 'founder') {
+    const canonicalUrl = `${origin}/brownjnr`;
+    const title = 'John Innocent George (brownjnr) — Founder of LOWERVIBE';
+    const description = truncateText(
+      '18-year-old founder & developer of LOWERVIBE Media House from Nsanje Boma, TA Ngabu, Malawi. Chekerere CDSS alumnus — book software & music projects.',
+      160
+    );
+    return {
+      title,
+      description,
+      keywords: FOUNDER_KEYWORDS,
+      canonicalUrl,
+      imageUrl: photoUrl,
+      structuredData: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'ProfilePage',
+            '@id': `${canonicalUrl}#profile`,
+            url: canonicalUrl,
+            name: title,
+            description,
+            mainEntity: { '@id': personId },
+          },
+          personNode,
+          companyNode,
+        ],
+      },
+    };
+  }
+
+  const canonicalUrl = `${origin}/about`;
+  const title = 'About LOWERVIBE Media House — Independent African Music';
+  const description = truncateText(
+    'Learn about LOWERVIBE Media House in Nsanje Boma, TA Ngabu, Malawi, founded by John Innocent George (brownjnr) for independent African musicians and listeners.',
+    160
+  );
+  return {
+    title,
+    description,
+    keywords: ABOUT_KEYWORDS,
+    canonicalUrl,
+    imageUrl: logoUrl,
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'AboutPage',
+          '@id': `${canonicalUrl}#webpage`,
+          url: canonicalUrl,
+          name: title,
+          description,
+          about: { '@id': companyId },
+          mainEntity: { '@id': companyId },
+        },
+        companyNode,
+        personNode,
+      ],
+    },
+  };
+}
+
+export function applyFounderSeoMeta(profile?: Partial<FounderProfile> | null): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  clearDynamicMediaMetaTags();
+  const origin = getPublicOrigin();
+  const seo = buildFounderAndCompanyGraph(origin, profile, 'founder');
+
+  document.title = seo.title;
+  setCanonicalLink(seo.canonicalUrl);
+  setMetaTag('name', 'author', 'John Innocent George (brownjnr)');
+  setMetaTag('name', 'description', seo.description);
+  setMetaTag(
+    'name',
+    'robots',
+    'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+  );
+  setMetaTag('name', 'keywords', seo.keywords);
+
+  setMetaTag('property', 'og:type', 'profile');
+  setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:site_name', 'LOWERVIBE');
+  setMetaTag('property', 'og:title', seo.title);
+  setMetaTag('property', 'og:description', seo.description);
+  setMetaTag('property', 'og:image', seo.imageUrl);
+  if (seo.imageUrl.startsWith('https://')) {
+    setMetaTag('property', 'og:image:secure_url', seo.imageUrl);
+  }
+  setMetaTag('property', 'og:image:width', '512');
+  setMetaTag('property', 'og:image:height', '512');
+  setMetaTag('property', 'og:image:alt', 'John Innocent George (brownjnr) — LOWERVIBE');
+  setMetaTag('property', 'og:url', seo.canonicalUrl);
+  setMetaTag('property', 'profile:first_name', 'John');
+  setMetaTag('property', 'profile:last_name', 'George');
+  setMetaTag('property', 'profile:username', 'brownjnr');
+
+  setMetaTag('name', 'twitter:card', 'summary_large_image');
+  setMetaTag('name', 'twitter:title', seo.title);
+  setMetaTag('name', 'twitter:description', seo.description);
+  setMetaTag('name', 'twitter:image', seo.imageUrl);
+  setMetaTag('name', 'twitter:image:alt', 'John Innocent George (brownjnr) — LOWERVIBE');
+
+  setStructuredData(seo.structuredData);
+}
+
+export function applyAboutSeoMeta(profile?: Partial<FounderProfile> | null): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  clearDynamicMediaMetaTags();
+  const origin = getPublicOrigin();
+  const seo = buildFounderAndCompanyGraph(origin, profile, 'about');
+
+  document.title = seo.title;
+  setCanonicalLink(seo.canonicalUrl);
+  setMetaTag('name', 'author', 'John Innocent George (brownjnr) — LOWERVIBE Media House');
+  setMetaTag('name', 'description', seo.description);
+  setMetaTag(
+    'name',
+    'robots',
+    'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+  );
+  setMetaTag('name', 'keywords', seo.keywords);
+
+  setMetaTag('property', 'og:type', 'website');
+  setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:site_name', 'LOWERVIBE Media House');
+  setMetaTag('property', 'og:title', seo.title);
+  setMetaTag('property', 'og:description', seo.description);
+  setMetaTag('property', 'og:image', seo.imageUrl);
+  if (seo.imageUrl.startsWith('https://')) {
+    setMetaTag('property', 'og:image:secure_url', seo.imageUrl);
+  }
+  setMetaTag('property', 'og:image:width', '512');
+  setMetaTag('property', 'og:image:height', '512');
+  setMetaTag('property', 'og:image:alt', 'LOWERVIBE Media House');
+  setMetaTag('property', 'og:url', seo.canonicalUrl);
+
+  setMetaTag('name', 'twitter:card', 'summary_large_image');
+  setMetaTag('name', 'twitter:title', seo.title);
+  setMetaTag('name', 'twitter:description', seo.description);
+  setMetaTag('name', 'twitter:image', seo.imageUrl);
+  setMetaTag('name', 'twitter:image:alt', 'LOWERVIBE Media House');
+
+  setStructuredData(seo.structuredData);
+}
+
 export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (route === 'artist_detail' || route === 'track_detail') return;
+  if (route === 'founder') {
+    applyFounderSeoMeta();
+    return;
+  }
+  if (route === 'about') {
+    applyAboutSeoMeta();
+    return;
+  }
   clearDynamicMediaMetaTags();
 
   const origin = getPublicOrigin();
@@ -625,6 +898,11 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
       title: 'About LOWERVIBE — African Independent Music',
       description:
         'Learn about LOWERVIBE, our Malawi and African independent music platform, creator tools, and direct support contacts.',
+    },
+    founder: {
+      title: 'John Innocent George (brownjnr) — Founder of LOWERVIBE',
+      description:
+        '18-year-old founder & developer of LOWERVIBE Media House from Nsanje Boma, TA Ngabu, Malawi. Chekerere CDSS alumnus — book software & music projects.',
     },
     thank_you: {
       title: 'Confirmation & Next Steps — LOWERVIBE',

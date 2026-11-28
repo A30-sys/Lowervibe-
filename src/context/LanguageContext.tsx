@@ -402,6 +402,50 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     intro_vibe_5_sub: 'Sound moving from Malawi across the continent',
     intro_vibe_6_title: 'After-Hours Echo',
     intro_vibe_6_sub: 'R&B, chill sessions & late-night replay',
+
+    // Founder & Booking Page (brownjnr)
+    founder_nav_title: 'Founder & Developer',
+    founder_role_line: 'Founder, Owner & Lead Developer at LOWERVIBE Media House',
+    founder_bio_default:
+      'John Innocent George, widely known as brownjnr, is the 18-year-old Malawian software developer and founder behind LOWERVIBE Media House. Born in Nsanje Boma, TA Ngabu and educated at Chekerere Community Day Secondary School, he builds mobile-first streaming technology that puts independent artists in Malawi and across Africa in direct control of their music, listeners, and revenue.',
+    founder_book_cta: 'Book John (brownjnr)',
+    founder_upload_photo: 'Upload profile photo',
+    founder_uploading_photo: 'Uploading photo...',
+    founder_photo_saved: 'Founder profile photo updated.',
+    booking_section_title: 'Book John Innocent George',
+    booking_section_sub:
+      'Need web or mobile app engineering, music platform partnerships, artist release campaigns, or event collaboration? Send a direct booking request.',
+    booking_submit_btn: 'Send booking request',
+    booking_submitting: 'Submitting request...',
+    booking_success_title: 'Booking request received',
+    booking_success_body:
+      'Thank you. Your booking reference has been logged directly for John Innocent George (brownjnr). Expect a reply via email or phone.',
+    footer_founder_link: 'John Innocent George (brownjnr)',
+    founder_socials_heading: 'Connect with brownjnr',
+    founder_edit_socials: 'Edit social links',
+    founder_no_socials_owner:
+      'Tap "Edit social links" above to add your official Facebook, Instagram, TikTok, YouTube, WhatsApp, GitHub, or X profile URLs.',
+    founder_engineering_heading: 'Built from Nsanje Boma for the continent',
+    founder_booking_steps_title: 'Direct Booking & Inquiries',
+    founder_biography_heading: 'Professional Biography',
+    founder_personal_mission_heading: 'Personal Mission',
+    founder_age_dob_label: 'Age & Date of Birth',
+    founder_birth_location_label: 'Birth Location',
+    founder_education_label: 'Educational Background',
+    founder_skills_heading: 'Skills & Expertise',
+    founder_skills_sub: 'Core engineering stack and music-tech leadership capabilities',
+    founder_skills_technical: 'Technical Engineering',
+    founder_skills_professional: 'Professional & Leadership',
+    founder_skills_all: 'All Skills',
+    founder_edit_skills: 'Edit skills',
+
+    // Albums & EPs
+    album_release_type: 'Release Type',
+    album_single_track_mode: 'Single Track',
+    album_multi_track_mode: 'Album / EP',
+    albums_and_eps: 'Albums & EPs',
+    albums_shelf_sub: 'Full albums, EPs, and mixtapes from independent creators',
+    album_play: 'Play album',
   },
   ny: {
     // Core Navigation (Chichewa)
@@ -791,6 +835,50 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     intro_vibe_5_sub: 'Phokoso la Malawi kupita mu Africa monse',
     intro_vibe_6_title: 'Nyimbo za Usiku',
     intro_vibe_6_sub: 'R&B, chill ndi nyimbo za usiku wabwino',
+
+    // Founder & Booking Page (brownjnr - Chichewa)
+    founder_nav_title: 'Woyambitsa & Wopanga',
+    founder_role_line: 'Woyambitsa, Mwiniwake & Wopanga wa LOWERVIBE Media House',
+    founder_bio_default:
+      'John Innocent George, wotchedwa brownjnr, ndi wopanga mapulogalamu wazaka 18 wochokera ku Malawi komanso woyambitsa LOWERVIBE Media House. Wobadwira ku Nsanje Boma, TA Ngabu ndipo adaphunzira ku Chekerere Community Day Secondary School, amapanga luso lapamwamba lothandiza oimba odziyimira okha a ku Malawi ndi mu Africa monse kulamulira nyimbo zawo ndi phindu lawo.',
+    founder_book_cta: 'Bwenzani / Konzani Ntchito',
+    founder_upload_photo: 'Kwezani chithunzi chanu',
+    founder_uploading_photo: 'Ikukweza chithunzi...',
+    founder_photo_saved: 'Chithunzi cha woyambitsa chasinthidwa.',
+    booking_section_title: 'Konzani Ntchito ndi John Innocent George',
+    booking_section_sub:
+      'Mukufuna kupangitsa webusaiti kapena app, mgwirizano wa nyimbo, kampeni ya oimba, kapena chochitika? Tumizani pempho lanu mwachindunji.',
+    booking_submit_btn: 'Tumizani pempho la booking',
+    booking_submitting: 'Ikutumiza pempho...',
+    booking_success_title: 'Pempho la booking lalandiridwa',
+    booking_success_body:
+      'Zikomo. Nambala ya pempho lanu yasungidwa mwachindunji kwa John Innocent George (brownjnr). Tikulankhulani posachedwa.',
+    footer_founder_link: 'John Innocent George (brownjnr)',
+    founder_socials_heading: 'Lumikizanani ndi brownjnr',
+    founder_edit_socials: 'Sinthani maulalo a social media',
+    founder_no_socials_owner:
+      'Dinani "Sinthani maulalo" pamwambapa kuti muwonjezere Facebook, Instagram, TikTok, YouTube, WhatsApp, GitHub, kapena X yanu.',
+    founder_engineering_heading: 'Zopangidwa kuchokera ku Nsanje Boma kaamba ka Africa',
+    founder_booking_steps_title: 'Kukonza Ntchito & Mafunso',
+    founder_biography_heading: 'Mbiri ya Ntchito & Moyo',
+    founder_personal_mission_heading: 'Cholinga Changa',
+    founder_age_dob_label: 'Zaka & Tsiku Lobadwa',
+    founder_birth_location_label: 'Malo Obadwira',
+    founder_education_label: 'Maphunziro',
+    founder_skills_heading: 'Maluso & Ukadaulo',
+    founder_skills_sub: 'Ukadaulo wa mapulogalamu ndi utsogoleri wa ntchito za nyimbo',
+    founder_skills_technical: 'Ukadaulo wa Mapulogalamu',
+    founder_skills_professional: 'Utsogoleri & Bizinesi',
+    founder_skills_all: 'Maluso Onse',
+    founder_edit_skills: 'Sinthani maluso',
+
+    // Albums & EPs (Chichewa)
+    album_release_type: 'Mtundu wa Chotulutsa',
+    album_single_track_mode: 'Nyimbo Imodzi',
+    album_multi_track_mode: 'Alubamu / EP',
+    albums_and_eps: 'Ma Alubamu & EP',
+    albums_shelf_sub: 'Ma alubamu athunthu, ma EP, ndi ma mixtape a oimba odziyimira okha',
+    album_play: 'Lizani alubamu',
   },
 };
 

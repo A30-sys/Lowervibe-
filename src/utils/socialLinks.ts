@@ -1,10 +1,17 @@
-import { PlatformSocialLinks } from '../types';
+import { FounderSocialLinks, PlatformSocialLinks } from '../types';
 
 export interface SocialPlatformField {
   key: keyof PlatformSocialLinks;
   label: string;
   placeholder: string;
   helperText: string;
+}
+
+export interface FounderSocialPlatformField {
+  key: keyof FounderSocialLinks;
+  label: string;
+  shortLabel: string;
+  placeholder: string;
 }
 
 export const PLATFORM_SOCIAL_FIELDS: SocialPlatformField[] = [
@@ -46,8 +53,59 @@ export const PLATFORM_SOCIAL_FIELDS: SocialPlatformField[] = [
   },
 ];
 
+export const FOUNDER_SOCIAL_FIELDS: FounderSocialPlatformField[] = [
+  {
+    key: 'facebook',
+    label: 'Facebook Profile / Page',
+    shortLabel: 'Facebook',
+    placeholder: 'https://facebook.com/your.profile',
+  },
+  {
+    key: 'instagram',
+    label: 'Instagram Profile',
+    shortLabel: 'Instagram',
+    placeholder: 'https://instagram.com/yourhandle',
+  },
+  {
+    key: 'tiktok',
+    label: 'TikTok Profile',
+    shortLabel: 'TikTok',
+    placeholder: 'https://tiktok.com/@yourhandle',
+  },
+  {
+    key: 'youtube',
+    label: 'YouTube Channel',
+    shortLabel: 'YouTube',
+    placeholder: 'https://youtube.com/@yourchannel',
+  },
+  {
+    key: 'x',
+    label: 'X (Twitter) Profile',
+    shortLabel: 'X',
+    placeholder: 'https://x.com/yourhandle',
+  },
+  {
+    key: 'whatsapp',
+    label: 'WhatsApp Direct / Channel',
+    shortLabel: 'WhatsApp',
+    placeholder: 'https://wa.me/265...',
+  },
+  {
+    key: 'github',
+    label: 'GitHub Profile',
+    shortLabel: 'GitHub',
+    placeholder: 'https://github.com/yourhandle',
+  },
+  {
+    key: 'website',
+    label: 'Portfolio / Website',
+    shortLabel: 'Website',
+    placeholder: 'https://...',
+  },
+];
+
 /**
- * Normalizes and validates an administrator-entered social URL.
+ * Normalizes and validates a social URL.
  * Allows only http:// or https:// links and rejects dangerous protocols (javascript:, data:, etc.).
  */
 export function sanitizeSocialUrl(raw?: string | null): string | undefined {
@@ -95,3 +153,19 @@ export function sanitizePlatformSocialLinks(
   }
   return out;
 }
+
+export function sanitizeFounderSocialLinks(
+  raw?: Partial<FounderSocialLinks> | null
+): FounderSocialLinks {
+  const out: FounderSocialLinks = {};
+  if (!raw || typeof raw !== 'object') return out;
+
+  for (const field of FOUNDER_SOCIAL_FIELDS) {
+    const cleaned = sanitizeSocialUrl(raw[field.key]);
+    if (cleaned) {
+      out[field.key] = cleaned;
+    }
+  }
+  return out;
+}
+

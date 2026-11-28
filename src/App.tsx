@@ -63,6 +63,9 @@ const LibraryView = lazyWithRetry(() => import('./components/views/LibraryView')
 const ArtistsRosterView = lazyWithRetry(() => import('./components/views/ArtistsRosterView').then((m) => ({ default: m.ArtistsRosterView })));
 const SearchResultsView = lazyWithRetry(() => import('./components/views/SearchResultsView').then((m) => ({ default: m.SearchResultsView })));
 const ThankYouView = lazyWithRetry(() => import('./components/views/ThankYouView').then((m) => ({ default: m.ThankYouView })));
+const FounderProfileView = lazyWithRetry(() =>
+  import('./components/views/FounderProfileView').then((m) => ({ default: m.FounderProfileView }))
+);
 const NotFoundView = lazyWithRetry(() => import('./components/views/NotFoundView').then((m) => ({ default: m.NotFoundView })));
 const ServerErrorView = lazyWithRetry(() => import('./components/views/ServerErrorView').then((m) => ({ default: m.ServerErrorView })));
 const FullscreenPlayerModal = lazyWithRetry(() =>
@@ -1000,6 +1003,8 @@ function AppContent() {
                       onSharePromo={setActiveSharePromo}
                     />
                   )}
+
+                  {currentRoute.route === 'founder' && <FounderProfileView />}
 
                   {currentRoute.route === 'thank_you' && <ThankYouView />}
 

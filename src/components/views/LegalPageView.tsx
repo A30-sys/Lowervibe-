@@ -1,5 +1,7 @@
 import {
   ArrowLeft,
+  ArrowRight,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -7,17 +9,20 @@ import {
   FileText,
   Lock,
   Mail,
+  MapPin,
   Music2,
   Send,
   Shield,
+  UserCheck,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LEGAL_CONFIG } from '../../config/legalConfig';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
+import { applyAboutSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
 
 interface LegalPageViewProps {
   docType: 'terms' | 'privacy' | 'copyright' | 'about';
@@ -50,6 +55,15 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
   const toggleSection = (id: string) => {
     setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  useEffect(() => {
+    if (docType === 'about') {
+      applyAboutSeoMeta();
+      return () => {
+        resetDefaultSeoMeta();
+      };
+    }
+  }, [docType]);
 
   const title =
     docType === 'terms'
@@ -116,7 +130,7 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
             'LOWERVIBE ndi malo omvera nyimbo za oimba odziyimira okha a ku Malawi ndi mu Africa monse.',
             'Oimba amasunga ufulu wawo 100% wa nyimbo zawo ndi kupeza chiwerengero chenicheni cha omvera.',
             'Omvera amamvera nyimbo mwachangu, kusunga nyimbo popanda intaneti, ndi kupanga mindandanda.',
-            'Tikukhazikika ku Nsanje, M1 Road, Malawi, ndipo timalankhulana mwachindunji kudzera pa odulamw@gmail.com.',
+            'Tikukhazikika ku LOWERVIBE Media House, Nsanje Boma, TA Ngabu, M1 Road, Malawi, ndipo timalankhulana mwachindunji kudzera pa odulamw@gmail.com.',
           ]
         : [
             'LOWERVIBE is an independent African music streaming platform rooted in Malawi and built for creators across Africa.',
@@ -515,8 +529,56 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
       ),
     },
     {
+      id: 'about-company-founder',
+      title: isNy ? '3. Kampani ya LOWERVIBE Media House & Woyambitsa' : '3. LOWERVIBE Media House & Founder',
+      body: (
+        <div className="space-y-4">
+          <p>
+            {isNy
+              ? 'LOWERVIBE Media House idayambitsidwa ndi John Innocent George (wotchedwa brownjnr), wopanga mapulogalamu wazaka 18 wobadwira ku Nsanje Boma, TA Ngabu ndipo adaphunzira ku Chekerere Community Day Secondary School.'
+              : 'LOWERVIBE Media House was founded and engineered by John Innocent George (AKA brownjnr), an 18-year-old software developer born in Nsanje Boma, Traditional Authority Ngabu, and an alumnus of Chekerere Community Day Secondary School.'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-2.5">
+              <Building2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+              <div>
+                <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                  {isNy ? 'Kampani' : 'Company'}
+                </div>
+                <div className="font-semibold text-[var(--text)]">LOWERVIBE Media House</div>
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-2.5">
+              <MapPin className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+              <div>
+                <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                  {isNy ? 'Likulu' : 'Headquarters'}
+                </div>
+                <div className="font-semibold text-[var(--text)]">{LEGAL_CONFIG.physicalAddress}</div>
+              </div>
+            </div>
+          </div>
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => navigate('/brownjnr')}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:brightness-95 text-[var(--accent-contrast)] text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition cursor-pointer"
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>
+                {isNy
+                  ? 'Onani Tsamba la Woyambitsa: John Innocent George (brownjnr)'
+                  : 'Meet Founder John Innocent George (brownjnr)'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ),
+    },
+    {
       id: 'about-contact',
-      title: isNy ? '3. Kulumikizana nafe' : '3. Direct support & office',
+      title: isNy ? '4. Kulumikizana nafe' : '4. Direct support & office',
       body: (
         <div className="space-y-2">
           <p>

@@ -464,6 +464,9 @@ export interface Track {
   artistName: string;
   artistAvatar: string;
   coverArt: string;
+  albumId?: string;
+  albumTitle?: string;
+  trackNumber?: number;
   audioUrl?: string;
   storageAudioPath?: string;
   storageCoverPath?: string;
@@ -725,3 +728,125 @@ export interface PlatformBanner {
   createdBy?: string;
   retryId?: string;
 }
+
+export interface FounderSocialLinks {
+  whatsapp?: string;
+  facebook?: string;
+  instagram?: string;
+  tiktok?: string;
+  youtube?: string;
+  x?: string;
+  github?: string;
+  website?: string;
+}
+
+export interface FounderProfile {
+  id: string;
+  fullName: string;
+  alias: string;
+  dateOfBirth: string;
+  hometown: string;
+  secondarySchool: string;
+  companyName: string;
+  roleTitle: string;
+  bio: string;
+  personalMission?: string;
+  skills?: {
+    technical?: string[];
+    professional?: string[];
+  };
+  photoUrl?: string;
+  storagePhotoPath?: string;
+  email: string;
+  socials?: FounderSocialLinks;
+  updatedAt?: string;
+}
+
+export type AlbumType = 'album' | 'ep' | 'mixtape' | 'single_collection';
+
+export interface Album {
+  id: string;
+  title: string;
+  artistId: string;
+  artistName: string;
+  artistAvatar?: string;
+  uploadedByUserId: string;
+  albumType: AlbumType;
+  coverArt: string;
+  storageCoverPath?: string;
+  genre: string;
+  mood?: string;
+  region?: string;
+  releaseDate: string;
+  description?: string;
+  trackIds: string[];
+  trackCount: number;
+  plays?: number;
+  likes?: number;
+  isDraft?: boolean;
+  moderationStatus?: Track['moderationStatus'];
+  artworkRightsConfirmed?: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type BookingServiceType =
+  | 'web_app_development'
+  | 'music_platform_partnership'
+  | 'artist_promotion_event'
+  | 'brand_collaboration'
+  | 'other';
+
+export type BookingStatus = 'new' | 'reviewed' | 'confirmed' | 'completed' | 'archived';
+
+export interface FounderBooking {
+  id: string;
+  clientName: string;
+  contact: string;
+  organization?: string;
+  serviceType: BookingServiceType;
+  preferredDate?: string;
+  budget?: string;
+  message: string;
+  status: BookingStatus;
+  userId?: string | null;
+  adminNote?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type StoragePrimaryProvider =
+  | 'auto'
+  | 'remote_node'
+  | 'supabase_pool'
+  | 'cloudinary_pool'
+  | 'firestore_emergency';
+
+export interface CloudinaryBucketConfig {
+  id: string;
+  label: string;
+  cloudName: string;
+  uploadPreset: string;
+  maxFileMb?: number;
+  active: boolean;
+}
+
+export interface SupabaseStorageConfig {
+  id: string;
+  label: string;
+  url: string;
+  anonKey: string;
+  bucket: string;
+  maxFileMb?: number;
+  active: boolean;
+}
+
+export interface StoragePoolConfig {
+  id: 'storage';
+  primaryProvider: StoragePrimaryProvider;
+  remoteMediaServerUrl?: string;
+  cloudinaryBuckets?: CloudinaryBucketConfig[];
+  supabaseBuckets?: SupabaseStorageConfig[];
+  updatedAt?: string;
+}
+

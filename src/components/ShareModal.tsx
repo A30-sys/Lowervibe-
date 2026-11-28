@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -117,7 +119,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [exportingCard, setExportingCard] = useState<'square' | 'story' | null>(null);
   const [serverPreview, setServerPreview] = useState<VerifiedServerPreview | null>(null);
   const [isVerifyingPreview, setIsVerifyingPreview] = useState(false);
-  const [previewEndpointMissing, setPreviewEndpointMissing] = useState(false);
 
   const resolvedArtist =
     artist ||
@@ -127,16 +128,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   useEffect(() => {
     if (!track && !artist && !promoShare) {
       setServerPreview(null);
-      setPreviewEndpointMissing(false);
       return;
     }
 
     let cancelled = false;
     const controller = new AbortController();
     setIsVerifyingPreview(true);
-    setPreviewEndpointMissing(false);
 
-    let endpoint = '';
+    let apiEndpoint = '';
+    let staticMetaEndpoint = '';
     if (promoShare) {
       const qs = new URLSearchParams({ type: 'charts' });
       try {
@@ -148,45 +148,114 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         if (genreParam) qs.set('genre', genreParam);
         if (trackParam) qs.set('track', trackParam);
       } catch {}
-      endpoint = `/api/share-preview?${qs.toString()}`;
+      apiEndpoint = `/api/share-preview?${qs.toString()}`;
+      staticMetaEndpoint = '/share-meta/charts.json';
     } else if (track) {
       const qs = new URLSearchParams({ type: 'track', id: track.id });
       if (track.isDraft) qs.set('includeDraft', '1');
-      endpoint = `/api/share-preview?${qs.toString()}`;
+      apiEndpoint = `/api/share-preview?${qs.toString()}`;
+      staticMetaEndpoint = `/share-meta/track/${encodeURIComponent(track.id)}.json`;
     } else if (artist) {
+      const key = (artist.slug || artist.id).trim();
       const qs = new URLSearchParams({
         type: 'artist',
-        id: (artist.slug || artist.id).trim(),
+        id: key,
       });
-      endpoint = `/api/share-preview?${qs.toString()}`;
+      apiEndpoint = `/api/share-preview?${qs.toString()}`;
+      staticMetaEndpoint = `/share-meta/artist/${encodeURIComponent(key)}.json`;
     }
 
-    fetch(endpoint, { signal: controller.signal })
-      .then(async (res) => {
+    const verifyPreview = async () => {
+      try {
+        const res = await fetch(apiEndpoint, { signal: controller.signal });
         const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (res.status === 404 && !contentType.includes('application/json')) {
-          if (!cancelled) setPreviewEndpointMissing(true);
-          return null;
+        if (res.ok && contentType.includes('application/json')) {
+          const data = (await res.json()) as VerifiedServerPreview;
+          if (!cancelled && data?.ok) {
+            setServerPreview(data);
+            return;
+          }
         }
-        return res.ok ? res.json() : null;
-      })
-      .then((data: VerifiedServerPreview | null) => {
-        if (!cancelled) {
-          setServerPreview(data && data.ok ? data : null);
+      } catch {
+        // Fall through to static hosting manifest / live Firestore check
+      }
+
+      if (staticMetaEndpoint) {
+        try {
+          const staticRes = await fetch(staticMetaEndpoint, { signal: controller.signal });
+          const contentType = (staticRes.headers.get('content-type') || '').toLowerCase();
+          if (staticRes.ok && contentType.includes('application/json')) {
+            const data = (await staticRes.json()) as VerifiedServerPreview;
+            if (!cancelled && data?.ok) {
+              setServerPreview(data);
+              return;
+            }
+          }
+        } catch {
+          // Fall through to live Firestore lookup
         }
-      })
-      .catch(() => {
-        if (!cancelled) setServerPreview(null);
-      })
-      .finally(() => {
-        if (!cancelled) setIsVerifyingPreview(false);
-      });
+      }
+
+      try {
+        if (track) {
+          const snap = await getDoc(doc(db, 'tracks', track.id));
+          if (!cancelled && snap.exists()) {
+            const data = snap.data() as Record<string, any>;
+            setServerPreview({
+              ok: true,
+              found: true,
+              isDraft: Boolean(data.isDraft),
+              id: track.id,
+              title: String(data.title || track.title),
+              artistName: String(data.artistName || track.artistName || resolvedArtist?.name || 'Independent Artist'),
+              imageUrl: typeof data.coverArt === 'string' ? data.coverArt : track.coverArt,
+            });
+            return;
+          }
+        } else if (artist) {
+          const snap = await getDoc(doc(db, 'artists', artist.id));
+          if (!cancelled && snap.exists()) {
+            const data = snap.data() as Record<string, any>;
+            setServerPreview({
+              ok: true,
+              found: true,
+              id: artist.id,
+              title: String(data.name || artist.name),
+              artistName: String(data.name || artist.name),
+              imageUrl: typeof data.avatar === 'string' ? data.avatar : artist.avatar,
+            });
+            return;
+          }
+        } else if (promoShare) {
+          if (!cancelled) {
+            setServerPreview({
+              ok: true,
+              found: true,
+              title: promoShare.title,
+              artistName: promoShare.subtitle,
+              imageUrl: promoShare.artworkUrl,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Ignore offline lookup error
+      }
+
+      if (!cancelled) {
+        setServerPreview(null);
+      }
+    };
+
+    void verifyPreview().finally(() => {
+      if (!cancelled) setIsVerifyingPreview(false);
+    });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [track, artist, promoShare]);
+  }, [track, artist, promoShare, resolvedArtist?.name]);
 
   if (!track && !artist && !promoShare) return null;
 
@@ -429,21 +498,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         <div className="p-6 overflow-y-auto max-h-[75vh]">
           {activeTab === 'card' && (
             <div className="space-y-4">
-              {previewEndpointMissing && (
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs">
-                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-amber-400">
-                      {isNy ? 'Ma Cloud Functions sanayikidwe' : 'Social crawler endpoint not deployed on this host'}
-                    </div>
-                    <p className="text-[var(--text-muted)] text-[11px] leading-relaxed">
-                      {isNy
-                        ? 'Ikani Firebase Hosting ndi Cloud Functions (firebase deploy --only hosting,functions) kuti Facebook ndi WhatsApp zione chithunzi ndi dzina la nyimbo m’malo mwa 404.'
-                        : 'Deploy Cloud Functions (firebase deploy --only hosting,functions) so Facebook and WhatsApp crawlers receive live OpenGraph song cards instead of 404.'}
-                    </p>
-                  </div>
-                </div>
-              )}
 
               {track?.isDraft && (
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs">

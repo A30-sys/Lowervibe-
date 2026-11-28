@@ -12,6 +12,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Disc3,
   DollarSign,
   Download,
   Edit3,
@@ -77,6 +78,7 @@ import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from '../common/MoodSelectOrCustom';
 import { RegionSelect } from '../common/RegionSelect';
+import { AlbumUploadForm } from '../studio/AlbumUploadForm';
 import { CountUpValue } from '../studio/CountUpValue';
 import { StudioSongEarningsPanel } from '../studio/StudioSongEarningsPanel';
 import { StudioStatsTab } from '../studio/StudioStatsTab';
@@ -106,16 +108,20 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
   } = useAuth();
   const {
     tracks,
+    albums,
     artists,
     currentTrack,
     isPlaying,
     playTrack,
+    playTrackList,
     togglePlayPause,
     saveNewTrack,
     updateArtistProfile,
     updateTrack,
     deleteTrack,
     toggleDraftTrack,
+    updateAlbum,
+    deleteAlbum,
     upsertGenre,
     monetizationConfig,
     payoutMethods,
@@ -396,6 +402,16 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     );
   }, [tracks, currentArtist?.id, currentUser]);
 
+  const myAlbums = useMemo(() => {
+    if (!currentUser) return [];
+    const artistId = currentArtist?.id;
+    return albums.filter(
+      (a) =>
+        a.uploadedByUserId === currentUser.id ||
+        (Boolean(artistId) && a.artistId === artistId)
+    );
+  }, [albums, currentArtist?.id, currentUser]);
+
   // Strict Monetization Gate
   const monetizationStatus = currentArtist?.monetizationStatus || 'locked';
   const isMonetized = Boolean(
@@ -469,7 +485,9 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
   const allEligible = eligibilityChecks.every((c) => c.met);
 
   // ================== 3-STEP UPLOAD WIZARD STATE ==================
+  const [uploadMode, setUploadMode] = useState<'single' | 'album'>('single');
   const [uploadStep, setUploadStep] = useState<1 | 2 | 3>(1);
+  const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -2237,6 +2255,65 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
         return (
           <div className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-6">
+            {/* Release Mode Segmented Toggle (Single Track vs Album / EP) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+              <div>
+                <h2 className="text-base font-bold text-[var(--text)]">
+                  {translate('album_release_type', 'Release Type')}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {isNy
+                    ? 'Sankhani pakati pa nyimbo imodzi kapena alubamu / EP yokhala ndi nyimbo zambiri.'
+                    : 'Choose between releasing a single song or a multi-track Album / EP / Mixtape.'}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setUploadMode('single')}
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    uploadMode === 'single'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>{translate('album_single_track_mode', 'Single Track')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadMode('album')}
+                  className={`min-h-[40px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    uploadMode === 'album'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Disc3 className="w-3.5 h-3.5" />
+                  <span>{translate('album_multi_track_mode', 'Album / EP')}</span>
+                </button>
+              </div>
+            </div>
+
+            {uploadMode === 'album' ? (
+              <AlbumUploadForm
+                mode="studio"
+                lockedArtist={currentArtist}
+                defaultRegion={region || currentArtist?.country || 'Malawi'}
+                onSuccess={(savedAlbum, savedTracks) => {
+                  showNotice(
+                    isNy
+                      ? `Alubamu "${savedAlbum.title}" (${savedTracks.length} nyimbo) yasungidwa!`
+                      : `Album "${savedAlbum.title}" (${savedTracks.length} tracks) saved!`,
+                    'ok'
+                  );
+                  setUploadMode('single');
+                  setActiveTab('tracks');
+                }}
+                onCancel={() => setUploadMode('single')}
+              />
+            ) : (
+              <>
             {/* Simple 3-Step Publish Overview */}
             <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="space-y-0.5">
@@ -2886,6 +2963,8 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                 </div>
               </div>
             )}
+              </>
+            )}
           </div>
         );
       })()}
@@ -3007,6 +3086,125 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               </div>
             )}
           </div>
+
+          {myAlbums.length > 0 && (
+            <div className="p-4 sm:p-5 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
+                  <Disc3 className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>
+                    {translate('albums_and_eps', 'Albums & EPs')} ({myAlbums.length})
+                  </span>
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {myAlbums.map((album) => {
+                  const albumTrackList = myTracks
+                    .filter((t) => t.albumId === album.id || album.trackIds.includes(t.id))
+                    .sort((a, b) => (a.trackNumber || 999) - (b.trackNumber || 999));
+                  const isConfirmDel = confirmDeleteAlbumId === album.id;
+                  return (
+                    <div
+                      key={album.id}
+                      className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-3.5"
+                    >
+                      <img
+                        src={album.coverArt || LOWERVIBE_ICON_ARTWORK}
+                        alt={album.title}
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-16 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-sm font-bold text-[var(--text)] truncate">{album.title}</div>
+                        <div className="text-xs text-[var(--text-muted)]">
+                          {album.albumType.toUpperCase()} · {albumTrackList.length || album.trackCount || album.trackIds.length}{' '}
+                          {isNy ? 'nyimbo' : 'tracks'} ·{' '}
+                          {album.isDraft ? (isNy ? 'Zolembedwa' : 'Draft') : isNy ? 'Yafalitsidwa' : 'Published'}
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                          {albumTrackList.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => playTrackList(albumTrackList, 0)}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Play className="w-3 h-3 fill-current" />
+                              <span>{translate('album_play', 'Play album')}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void updateAlbum(album.id, { isDraft: !album.isDraft })
+                                .then(() => {
+                                  showNotice(
+                                    album.isDraft
+                                      ? isNy
+                                        ? 'Alubamu yafalitsidwa'
+                                        : 'Album published'
+                                      : isNy
+                                      ? 'Alubamu yaikidwa mu zolembedwa'
+                                      : 'Album moved to draft',
+                                    'ok'
+                                  );
+                                })
+                                .catch((err) => {
+                                  showNotice(
+                                    err instanceof Error ? err.message : 'Failed to update album',
+                                    'err'
+                                  );
+                                });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer"
+                          >
+                            {album.isDraft ? (isNy ? 'Falitsani' : 'Publish') : isNy ? 'Chotsani' : 'Set draft'}
+                          </button>
+                          {isConfirmDel ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await deleteAlbum(album.id);
+                                  setConfirmDeleteAlbumId(null);
+                                  showNotice(
+                                    res.success
+                                      ? isNy
+                                        ? 'Alubamu yafufutidwa'
+                                        : 'Album deleted'
+                                      : res.error || 'Could not delete album',
+                                    res.success ? 'ok' : 'err'
+                                  );
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--danger)] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                {isNy ? 'Tsimikizirani' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAlbumId(null)}
+                                className="px-2 py-1 text-[11px] text-[var(--text-muted)] cursor-pointer"
+                              >
+                                {translate('cancel', 'Cancel')}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAlbumId(album.id)}
+                              className="p-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                              title={isNy ? 'Fufutani alubamu' : 'Delete album'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
             {liveTrackMetrics.songs.length === 0 ? (

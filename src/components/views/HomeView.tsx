@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Disc3,
   HardDrive,
   Heart,
   ListMusic,
@@ -177,6 +178,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const {
     tracks,
+    albums,
     artists,
     playlists,
     offlineTrackIds,
@@ -345,6 +347,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )
       .slice(0, 8);
   }, [playlists, publicTracks]);
+
+  // Published Albums & EPs with real resolved tracks
+  const publicAlbums = useMemo(() => {
+    const trackMap = new Map(publicTracks.map((tr) => [tr.id, tr]));
+    return albums
+      .filter((al) => !al.isDraft)
+      .map((al) => {
+        const byId = al.trackIds
+          .map((id) => trackMap.get(id))
+          .filter((tr): tr is Track => Boolean(tr));
+        const byRef = publicTracks
+          .filter((tr) => tr.albumId === al.id && !al.trackIds.includes(tr.id))
+          .sort((a, b) => (a.trackNumber || 999) - (b.trackNumber || 999));
+        const resolvedTracks = [...byId, ...byRef];
+        return { album: al, resolvedTracks };
+      })
+      .filter((item) => item.resolvedTracks.length > 0)
+      .slice(0, 10);
+  }, [albums, publicTracks]);
 
   // Fresh mixed recommendations on every visit (prioritizes user's liked/history/preferred genres + fresh discovery)
   const recommendedTracks = useMemo(() => {
@@ -1207,6 +1228,80 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </>
                     )}
                   </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Uploaded Albums & EPs (hidden automatically when none exist) */}
+      {publicAlbums.length > 0 && (
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
+              <Disc3 className="w-5 h-5 text-[var(--accent-text)]" />
+              <span>{t('albums_and_eps', 'Albums & EPs')}</span>
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              {t('albums_shelf_sub', 'Full albums, EPs, and mixtapes from independent creators')}
+            </p>
+          </div>
+
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+            {publicAlbums.map(({ album, resolvedTracks }) => {
+              const cover =
+                album.coverArt || resolvedTracks[0]?.coverArt || DEFAULT_ARTWORK_SVG;
+              const typeLabel =
+                album.albumType === 'ep'
+                  ? 'EP'
+                  : album.albumType === 'mixtape'
+                  ? 'Mixtape'
+                  : 'Album';
+              return (
+                <div
+                  key={album.id}
+                  onClick={() => {
+                    playTrackList(resolvedTracks, 0);
+                    showToast(album.title);
+                  }}
+                  className="group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2.5">
+                    <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
+                      <LazySlideImage
+                        src={cover}
+                        alt={album.title}
+                        containerClassName="w-full h-full"
+                        className="group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg">
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      </div>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <h3 className="text-xs sm:text-sm font-bold text-[var(--text)] line-clamp-1">
+                        {album.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectArtist(album.artistId);
+                        }}
+                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
+                      >
+                        {album.artistName}
+                      </button>
+                      <p className="text-[11px] text-[var(--text-muted)] truncate">
+                        {typeLabel} · {resolvedTracks.length}{' '}
+                        {resolvedTracks.length === 1
+                          ? t('song_singular', 'song')
+                          : t('song_plural', 'songs')}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               );
             })}

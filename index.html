@@ -14,7 +14,7 @@
       name="keywords"
       content="LOWERVIBE, Malawi music, African independent music, Afro-Fusion, Amapiano, Chichewa music, trending African songs, stream African artists, offline music app"
     />
-    <meta name="author" content="LOWERVIBE" />
+    <meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://lowervibemusic.web.app/" />
 
@@ -69,9 +69,23 @@
           },
           {
             "@type": "Organization",
-            "name": "LOWERVIBE",
+            "name": "LOWERVIBE Media House",
+            "alternateName": "LOWERVIBE",
             "url": "https://lowervibemusic.web.app/",
-            "logo": "https://lowervibemusic.web.app/icons/pwa-512x512.png"
+            "logo": "https://lowervibemusic.web.app/icons/pwa-512x512.png",
+            "email": "odulamw@gmail.com",
+            "founder": {
+              "@type": "Person",
+              "name": "John Innocent George",
+              "alternateName": "brownjnr",
+              "url": "https://lowervibemusic.web.app/brownjnr"
+            },
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "Nsanje Boma, TA Ngabu, M1 Road",
+              "addressLocality": "Nsanje",
+              "addressCountry": "MW"
+            }
           },
           {
             "@type": "WebApplication",
@@ -162,69 +176,58 @@
       }
       .lv-boot-logo-stage {
         position: relative;
-        width: 108px;
-        height: 108px;
+        width: 224px;
+        height: 92px;
         display: flex;
         align-items: center;
         justify-content: center;
       }
       .lv-boot-halo {
         position: absolute;
-        inset: -10px;
-        border-radius: 34px;
+        inset: -10px 6px;
+        border-radius: 30px;
         background: radial-gradient(circle, rgba(124, 92, 255, 0.28) 0%, rgba(198, 255, 61, 0.14) 48%, transparent 72%);
         animation: lv-halo-breathe 2.2s ease-in-out infinite;
         pointer-events: none;
       }
       .lv-boot-ring {
         position: absolute;
-        inset: 0;
-        border-radius: 28px;
+        inset: 4px 10px;
+        border-radius: 22px;
         border: 1.5px solid rgba(198, 255, 61, 0.36);
         animation: lv-ring-pulse 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
         pointer-events: none;
       }
       .lv-boot-ring-2 {
         position: absolute;
-        inset: 0;
-        border-radius: 28px;
+        inset: 4px 10px;
+        border-radius: 22px;
         border: 1px solid rgba(124, 92, 255, 0.42);
         animation: lv-ring-pulse 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite 0.7s;
         pointer-events: none;
       }
       .lv-boot-emblem {
         position: relative;
-        width: 88px;
-        height: 88px;
-        border-radius: 24px;
-        background: #0A0B0A;
-        border: 1px solid rgba(198, 255, 61, 0.34);
+        width: 204px;
+        height: 64px;
+        padding: 0 10px;
+        border-radius: 18px;
+        background: #ffffff;
+        border: 1px solid rgba(198, 255, 61, 0.42);
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow:
-          0 20px 44px rgba(0, 0, 0, 0.42),
-          inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.42);
         overflow: hidden;
       }
-      .lv-boot-svg {
+      .lv-boot-logo-img {
         width: 100%;
         height: 100%;
+        object-fit: cover;
+        object-position: 50% 52.5%;
+        transform: scale(1.3);
         display: block;
       }
-      .lv-boot-svg-ring {
-        transform-origin: 96px 96px;
-        animation: lv-svg-ring-breathe 2.2s ease-in-out infinite;
-      }
-      .lv-boot-svg-bar {
-        transform-box: fill-box;
-        transform-origin: center;
-      }
-      .lv-boot-svg-bar-1 { animation: lv-wave 0.84s ease-in-out infinite 0ms; }
-      .lv-boot-svg-bar-2 { animation: lv-wave 0.72s ease-in-out infinite 120ms; }
-      .lv-boot-svg-bar-3 { animation: lv-wave 0.90s ease-in-out infinite 220ms; }
-      .lv-boot-svg-bar-4 { animation: lv-wave 0.76s ease-in-out infinite 100ms; }
-      .lv-boot-svg-bar-5 { animation: lv-wave 0.86s ease-in-out infinite 180ms; }
       .lv-boot-wordmark {
         font-size: 21px;
         font-weight: 800;
@@ -260,18 +263,10 @@
         0%, 100% { opacity: 0.65; transform: scale(0.96); }
         50% { opacity: 1; transform: scale(1.06); }
       }
-      @keyframes lv-svg-ring-breathe {
-        0%, 100% { opacity: 0.34; transform: scale(0.97); }
-        50% { opacity: 0.68; transform: scale(1.03); }
-      }
-      @keyframes lv-wave {
-        0%, 100% { transform: scaleY(0.56); opacity: 0.78; }
-        50% { transform: scaleY(1.08); opacity: 1; }
-      }
       @keyframes lv-ring-pulse {
-        0% { transform: scale(0.84); opacity: 0.65; }
-        75% { transform: scale(1.2); opacity: 0; }
-        100% { transform: scale(1.2); opacity: 0; }
+        0% { transform: scale(0.88); opacity: 0.65; }
+        75% { transform: scale(1.16); opacity: 0; }
+        100% { transform: scale(1.16); opacity: 0; }
       }
       @keyframes lv-slide-bar {
         0% { transform: translateX(-115%); }
@@ -282,8 +277,6 @@
         .lv-boot-halo,
         .lv-boot-ring,
         .lv-boot-ring-2,
-        .lv-boot-svg-ring,
-        .lv-boot-svg-bar,
         .lv-boot-progress {
           animation: none !important;
         }
@@ -306,19 +299,14 @@
           <span class="lv-boot-ring"></span>
           <span class="lv-boot-ring-2"></span>
           <div class="lv-boot-emblem">
-            <svg class="lv-boot-svg" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <rect width="192" height="192" rx="42" fill="#0A0B0A" />
-              <circle class="lv-boot-svg-ring" cx="96" cy="96" r="64" fill="none" stroke="#C6FF3D" stroke-opacity="0.38" stroke-width="3" />
-              <rect class="lv-boot-svg-bar lv-boot-svg-bar-1" x="46" y="76" width="11" height="40" rx="5.5" fill="#7C5CFF" />
-              <rect class="lv-boot-svg-bar lv-boot-svg-bar-2" x="68" y="62" width="11" height="68" rx="5.5" fill="#A5BE78" />
-              <rect class="lv-boot-svg-bar lv-boot-svg-bar-3" x="90.5" y="50" width="11" height="92" rx="5.5" fill="#C6FF3D" />
-              <rect class="lv-boot-svg-bar lv-boot-svg-bar-4" x="113" y="64" width="11" height="64" rx="5.5" fill="#C6FF3D" />
-              <rect class="lv-boot-svg-bar lv-boot-svg-bar-5" x="135" y="78" width="11" height="36" rx="5.5" fill="#7C5CFF" />
-            </svg>
+            <img
+              class="lv-boot-logo-img"
+              src="/assets/aistudio/hf_20261027_065809_f2446c35-920d-4d5a-a97a-dcfad0262ef1_802ab9c5.png"
+              alt="LOWERVIBE"
+            />
           </div>
         </div>
         <div>
-          <div class="lv-boot-wordmark">LOWERVIBE</div>
           <div class="lv-boot-sub">Independent African Music</div>
         </div>
         <div class="lv-boot-track">

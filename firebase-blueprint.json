@@ -116,9 +116,42 @@
         "isDraft": { "type": "boolean" },
         "moderationStatus": { "type": "string", "enum": ["draft", "validation", "submitted", "in_review", "approved", "rejected", "published"] },
         "moderationFeedback": { "type": "string" },
+        "albumId": { "type": "string" },
+        "albumTitle": { "type": "string" },
+        "trackNumber": { "type": "number" },
         "releaseDate": { "type": "string" }
       },
       "required": ["id", "title", "artistId", "artistName", "durationSeconds"]
+    },
+    "AlbumRecord": {
+      "title": "AlbumRecord",
+      "description": "Uploaded artist album, EP, or mixtape grouping multiple ordered tracks under shared artwork",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "artistId": { "type": "string", "maxLength": 128 },
+        "artistName": { "type": "string", "maxLength": 120 },
+        "uploadedByUserId": { "type": "string", "maxLength": 128 },
+        "albumType": { "type": "string", "enum": ["album", "ep", "mixtape", "single_collection"] },
+        "coverArt": { "type": "string" },
+        "storageCoverPath": { "type": "string" },
+        "genre": { "type": "string" },
+        "mood": { "type": "string" },
+        "region": { "type": "string" },
+        "releaseDate": { "type": "string" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "trackIds": { "type": "array" },
+        "trackCount": { "type": "number" },
+        "plays": { "type": "number" },
+        "likes": { "type": "number" },
+        "isDraft": { "type": "boolean" },
+        "moderationStatus": { "type": "string", "enum": ["draft", "validation", "submitted", "in_review", "approved", "rejected", "published"] },
+        "artworkRightsConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "artistId", "artistName", "uploadedByUserId", "albumType", "coverArt", "genre", "releaseDate", "trackIds", "trackCount", "createdAt"]
     },
     "PlayRecord": {
       "title": "PlayRecord",
@@ -291,6 +324,74 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "userId", "token", "enabled"]
+    },
+    "FounderProfile": {
+      "title": "FounderProfile",
+      "description": "Public profile and company showcase record for John Innocent George (brownjnr), founder and developer of LOWERVIBE",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "alias": { "type": "string", "maxLength": 60 },
+        "dateOfBirth": { "type": "string", "maxLength": 20 },
+        "hometown": { "type": "string", "maxLength": 140 },
+        "secondarySchool": { "type": "string", "maxLength": 160 },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "roleTitle": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 1200 },
+        "personalMission": { "type": "string", "maxLength": 800 },
+        "skills": { "type": "object" },
+        "photoUrl": { "type": "string", "maxLength": 350000 },
+        "storagePhotoPath": { "type": "string", "maxLength": 256 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "socials": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "fullName", "alias"]
+    },
+    "FounderBooking": {
+      "title": "FounderBooking",
+      "description": "Client booking request submitted on the brownjnr founder & developer page",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contact": { "type": "string", "minLength": 4, "maxLength": 120 },
+        "organization": { "type": "string", "maxLength": 120 },
+        "serviceType": {
+          "type": "string",
+          "enum": [
+            "web_app_development",
+            "music_platform_partnership",
+            "artist_promotion_event",
+            "brand_collaboration",
+            "other"
+          ]
+        },
+        "preferredDate": { "type": "string", "maxLength": 40 },
+        "budget": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "confirmed", "completed", "archived"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "clientName", "contact", "serviceType", "message", "status", "createdAt"]
+    },
+    "StoragePoolConfig": {
+      "title": "StoragePoolConfig",
+      "description": "Zero-budget multi-provider media storage routing config (remote Node/Termux tunnel, Supabase free buckets, multi-account Cloudinary pool)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "primaryProvider": { "type": "string", "enum": ["auto", "remote_node", "supabase_pool", "cloudinary_pool", "firestore_emergency"] },
+        "remoteMediaServerUrl": { "type": "string", "maxLength": 300 },
+        "cloudinaryBuckets": { "type": "array" },
+        "supabaseBuckets": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "primaryProvider"]
     }
   },
   "firestore": {
@@ -299,11 +400,13 @@
     "/handles/{handle}": { "schema": "HandleLookup", "description": "Public username availability lookup" },
     "/artists/{artistId}": { "schema": "ArtistProfile", "description": "Artist profiles & monetization gating" },
     "/tracks/{trackId}": { "schema": "TrackRecord", "description": "Song catalog" },
+    "/albums/{albumId}": { "schema": "AlbumRecord", "description": "Artist albums, EPs, and mixtapes" },
     "/plays/{playId}": { "schema": "PlayRecord", "description": "Verified >=30s stream events" },
     "/payoutMethods/{methodId}": { "schema": "PayoutMethod", "description": "Owner payout methods" },
     "/payoutRequests/{requestId}": { "schema": "PayoutRequest", "description": "Withdrawal requests" },
-    "/config/{configId}": { "schema": "MonetizationConfig", "description": "Platform monetization config" },
+    "/config/{configId}": { "schema": "MonetizationConfig", "description": "Platform monetization, zero-budget storage pool, and founder profile configuration" },
     "/tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets" },
+    "/bookings/{bookingId}": { "schema": "FounderBooking", "description": "Booking requests sent to John Innocent George (brownjnr) and LOWERVIBE Media House" },
     "/banners/{bannerId}": { "schema": "PlatformBanner", "description": "Platform banners and maintenance announcements" },
     "/mediaAssets/{assetId}": { "schema": "MediaAsset", "description": "Uploaded audio and artwork metadata manifests" },
     "/mediaAssets/{assetId}/chunks/{chunkId}": { "schema": "MediaChunk", "description": "Uploaded binary media chunks" },

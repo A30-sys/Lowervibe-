@@ -4,14 +4,17 @@ import {
   Ban,
   BarChart3,
   Bell,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
+  Disc3,
   DollarSign,
   Download,
   ExternalLink,
   FileAudio,
   FileCheck,
+  HardDrive,
   HelpCircle,
   Image as ImageIcon,
   Link2,
@@ -19,9 +22,12 @@ import {
   LogOut,
   Music,
   Play,
+  Plus,
+  RefreshCw,
   Save,
   Search,
   Send,
+  Server,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -42,10 +48,16 @@ import { useToast } from '../context/ToastContext';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG, LOWERVIBE_ICON_ARTWORK } from '../utils/artworkFallback';
 import {
   AdminConfig,
+  BookingStatus,
+  CloudinaryBucketConfig,
   DEFAULT_MONETIZATION_CONFIG,
   FirestoreGenre,
+  FounderBooking,
   MonetizationConfig,
   PlatformSocialLinks,
+  StoragePoolConfig,
+  StoragePrimaryProvider,
+  SupabaseStorageConfig,
   Track,
   User,
 } from '../types';
@@ -56,6 +68,12 @@ import {
   uploadTrackAudioToFirebaseStorage,
   uploadTrackCoverToFirebaseStorage,
 } from '../services/firebaseStorage';
+import {
+  DEFAULT_STORAGE_POOL_CONFIG,
+  loadStoragePoolConfig,
+  normalizeMediaServerUrl,
+  setCachedStoragePoolConfig,
+} from '../services/uploadService';
 import { CANONICAL_GENRES, subscribeToFirestoreGenres } from '../services/genresService';
 import { detectDefaultCountry } from '../data/regions';
 import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
@@ -63,6 +81,7 @@ import { LowervibeBanner } from './common/LowervibeBanner';
 import { MoodSelectOrCustom } from './common/MoodSelectOrCustom';
 import { RegionSelect } from './common/RegionSelect';
 import { exportAlertBannerPng } from '../utils/promoBannerExport';
+import { AlbumUploadForm } from './studio/AlbumUploadForm';
 import {
   PLATFORM_SOCIAL_FIELDS,
   sanitizePlatformSocialLinks,
@@ -76,10 +95,13 @@ interface AdminPortalProps {
 export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => {
   const {
     tracks,
+    albums,
     artists,
     addNewTrack,
     deleteTrack,
+    deleteAlbum,
     playTrack,
+    playTrackList,
     auditLogs,
     toggleDerankTrack,
     setTrackModerationStatus,
@@ -124,11 +146,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'users' | 'applications' | 'catalog' | 'banners' | 'reports' | 'royalties' | 'support' | 'audit' | 'settings'
+    'overview' | 'users' | 'applications' | 'catalog' | 'banners' | 'reports' | 'royalties' | 'support' | 'bookings' | 'audit' | 'settings'
   >('overview');
 
-  // Firestore Real-time Users & Reports
+  // Firestore Real-time Users, Reports & Founder Bookings
   const [dbUsers, setDbUsers] = useState<User[]>([]);
+  const [bookings, setBookings] = useState<FounderBooking[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [selectedUserFilter, setSelectedUserFilter] = useState<'all' | 'listener' | 'artist' | 'admin'>('all');
   const [confirmDeactivateUserId, setConfirmDeactivateUserId] = useState<string | null>(null);
@@ -159,11 +182,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   }));
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [isSavingSocials, setIsSavingSocials] = useState(false);
+  const [storagePoolForm, setStoragePoolForm] = useState<StoragePoolConfig>(
+    DEFAULT_STORAGE_POOL_CONFIG
+  );
+  const [isSavingStoragePool, setIsSavingStoragePool] = useState(false);
+  const [isTestingRemoteNode, setIsTestingRemoteNode] = useState(false);
+  const [remoteNodeStatusText, setRemoteNodeStatusText] = useState<string>('');
 
   useEffect(() => {
     setMonConfigForm({ ...DEFAULT_MONETIZATION_CONFIG, ...monetizationConfig });
-    setSocialLinksForm({ ...(monetizationConfig.socialLinks || {}) });
+    setSocialLinksForm({ ...(monConfigForm.socialLinks || monetizationConfig.socialLinks || {}) });
   }, [monetizationConfig]);
+
+  useEffect(() => {
+    void loadStoragePoolConfig(true).then((cfg) => {
+      setStoragePoolForm(cfg);
+    });
+  }, []);
 
   useEffect(() => {
     const prevTitle = document.title;
@@ -173,8 +208,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     };
   }, []);
 
-  // Real Certified Track Upload State
+  // Real Certified Track & Album Upload State
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [adminUploadMode, setAdminUploadMode] = useState<'single' | 'album'>('single');
+  const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioStreamUrl, setAudioStreamUrl] = useState('');
   const [announceNewRelease, setAnnounceNewRelease] = useState(true);
@@ -575,6 +612,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
     let unsubUsers = () => {};
     let unsubReports = () => {};
+    let unsubBookings = () => {};
     let unsubConfig = () => {};
     let unsubGenres = () => {};
 
@@ -599,9 +637,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             console.warn('Admin reports listener error:', formatFirebaseError(err));
           }
         );
+
+        unsubBookings = onSnapshot(
+          collection(db, 'bookings'),
+          (snapshot) => {
+            const rows = snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
+            rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+            setBookings(rows);
+          },
+          (err) => {
+            console.warn('Admin bookings listener error:', formatFirebaseError(err));
+          }
+        );
       } else {
         setDbUsers([]);
         setReports([]);
+        setBookings([]);
       }
 
       unsubConfig = onSnapshot(
@@ -623,6 +674,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       return () => {
         unsubUsers();
         unsubReports();
+        unsubBookings();
         unsubConfig();
         unsubGenres();
       };
@@ -638,6 +690,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   ).length;
   const pendingReportsCount = reports.filter((r) => r.status === 'pending').length;
   const openTicketsCount = supportTickets.filter((t) => t.status === 'open').length;
+  const newBookingsCount = bookings.filter((b) => b.status === 'new').length;
 
   const totalStreams = tracks.reduce((acc, t) => acc + (t.plays || 0), 0);
   const rateMwk = monetizationConfig.ratePerPlayMwk || 4.5;
@@ -728,6 +781,91 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       showToast('Failed to save social media links.');
     } finally {
       setIsSavingSocials(false);
+    }
+  };
+
+  const handleTestRemoteMediaNode = async () => {
+    const cleanUrl = normalizeMediaServerUrl(storagePoolForm.remoteMediaServerUrl);
+    if (!cleanUrl) {
+      setRemoteNodeStatusText('Enter a valid https:// URL first (e.g. your Cloudflare Tunnel URL).');
+      return;
+    }
+    setIsTestingRemoteNode(true);
+    setRemoteNodeStatusText('');
+    try {
+      const res = await fetch(`${cleanUrl}/api/media-stats`, { method: 'GET' });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        filesCount?: number;
+        totalMb?: number;
+        storageMode?: string;
+      };
+      if (res.ok && data.ok) {
+        setRemoteNodeStatusText(
+          `Connected! Disk node live (${data.filesCount ?? 0} files stored · ${data.totalMb ?? 0} MB used).`
+        );
+      } else {
+        setRemoteNodeStatusText(`Node responded with HTTP ${res.status}. Verify server.ts is running.`);
+      }
+    } catch (err) {
+      setRemoteNodeStatusText(
+        `Could not reach ${cleanUrl}/api/media-stats: ${err instanceof Error ? err.message : 'Network error'}`
+      );
+    } finally {
+      setIsTestingRemoteNode(false);
+    }
+  };
+
+  const handleSaveStoragePool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rawRemote = (storagePoolForm.remoteMediaServerUrl || '').trim();
+    const cleanRemote = normalizeMediaServerUrl(rawRemote);
+    if (rawRemote && !cleanRemote) {
+      showToast('Remote Media Node URL must start with https:// or http://');
+      return;
+    }
+
+    const cleanCloudinary: CloudinaryBucketConfig[] = (storagePoolForm.cloudinaryBuckets || [])
+      .filter((b) => b.cloudName.trim() && b.uploadPreset.trim())
+      .map((b, idx) => ({
+        id: b.id || `cld-${idx}-${Date.now()}`,
+        label: b.label.trim() || `Cloudinary #${idx + 1}`,
+        cloudName: b.cloudName.trim(),
+        uploadPreset: b.uploadPreset.trim(),
+        maxFileMb: Math.max(1, Math.min(100, Number(b.maxFileMb) || 10)),
+        active: Boolean(b.active),
+      }));
+
+    const cleanSupabase: SupabaseStorageConfig[] = (storagePoolForm.supabaseBuckets || [])
+      .filter((b) => normalizeMediaServerUrl(b.url) && b.anonKey.trim() && b.bucket.trim())
+      .map((b, idx) => ({
+        id: b.id || `supa-${idx}-${Date.now()}`,
+        label: b.label.trim() || `Supabase #${idx + 1}`,
+        url: normalizeMediaServerUrl(b.url),
+        anonKey: b.anonKey.trim(),
+        bucket: b.bucket.trim(),
+        maxFileMb: Math.max(1, Math.min(500, Number(b.maxFileMb) || 50)),
+        active: Boolean(b.active),
+      }));
+
+    setIsSavingStoragePool(true);
+    try {
+      const payload: StoragePoolConfig = {
+        id: 'storage',
+        primaryProvider: storagePoolForm.primaryProvider || 'auto',
+        remoteMediaServerUrl: cleanRemote,
+        cloudinaryBuckets: cleanCloudinary,
+        supabaseBuckets: cleanSupabase,
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(doc(db, 'config', 'storage'), payload, { merge: true });
+      setStoragePoolForm(payload);
+      setCachedStoragePoolConfig(payload);
+      showToast('Zero-budget storage pool saved and activated live.');
+    } catch (err) {
+      showToast(formatFirebaseError(err));
+    } finally {
+      setIsSavingStoragePool(false);
     }
   };
 
@@ -882,6 +1020,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           { id: 'royalties', label: `Monetization & Payouts (${pendingMonetizationCount + pendingPayoutsCount})`, icon: DollarSign },
           { id: 'reports', label: `Reports (${pendingReportsCount})`, icon: ShieldAlert },
           { id: 'support', label: `Support (${openTicketsCount})`, icon: HelpCircle },
+          { id: 'bookings', label: `Bookings (${newBookingsCount})`, icon: Calendar },
           { id: 'audit', label: `Activity Log (${auditLogs.length})`, icon: Clock },
           { id: 'settings', label: 'Settings & Socials', icon: Settings },
         ].map((tab) => {
@@ -1410,11 +1549,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             <div className="flex items-center gap-2.5 flex-wrap">
               <button
                 type="button"
-                onClick={() => setIsUploadModalOpen(true)}
+                onClick={() => {
+                  setAdminUploadMode('single');
+                  setIsUploadModalOpen(true);
+                }}
                 className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Upload Song</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminUploadMode('album');
+                  setIsUploadModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-strong)] hover:border-[var(--accent)] text-[var(--text)] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Disc3 className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                <span>Upload Album / EP</span>
               </button>
 
               {confirmPurgeCatalog ? (
@@ -1447,6 +1600,85 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               )}
             </div>
           </div>
+
+          {albums.length > 0 && (
+            <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
+                  <Disc3 className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>Uploaded Albums & EPs ({albums.length})</span>
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {albums.map((album) => {
+                  const albumTracks = tracks
+                    .filter((tr) => tr.albumId === album.id || album.trackIds.includes(tr.id))
+                    .sort((a, b) => (a.trackNumber || 999) - (b.trackNumber || 999));
+                  return (
+                    <div
+                      key={album.id}
+                      className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-3"
+                    >
+                      <img
+                        src={album.coverArt || LOWERVIBE_ICON_ARTWORK}
+                        alt={album.title}
+                        referrerPolicy="no-referrer"
+                        className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-xs font-bold text-[var(--text)] truncate">{album.title}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {album.artistName} · {album.albumType.toUpperCase()} · {albumTracks.length || album.trackCount || album.trackIds.length} tracks
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          {albumTracks.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => playTrackList(albumTracks, 0)}
+                              className="px-2 py-1 rounded-lg bg-[var(--accent)]/15 text-[var(--accent-text)] text-[10px] font-bold cursor-pointer"
+                            >
+                              Play
+                            </button>
+                          )}
+                          {confirmDeleteAlbumId === album.id ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await deleteAlbum(album.id);
+                                  setConfirmDeleteAlbumId(null);
+                                  showToast(res.success ? `Deleted album "${album.title}"` : res.error || 'Delete failed');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-[var(--danger)] text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAlbumId(null)}
+                                className="px-2 py-1 text-[10px] text-[var(--text-muted)] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAlbumId(album.id)}
+                              className="p-1 rounded-lg bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                              title="Delete album"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {tracks.length === 0 ? (
             <div className="p-10 text-center rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
@@ -2385,6 +2617,99 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
       )}
 
+      {/* TAB 7B: FOUNDER & COMPANY BOOKINGS */}
+      {activeTab === 'bookings' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold font-heading text-[var(--text)]">
+                Bookings — John Innocent George (brownjnr)
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Direct development, music partnership, and event booking requests submitted via /brownjnr.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-[var(--accent-text)]">
+              {newBookingsCount} new · {bookings.length} total
+            </span>
+          </div>
+
+          {bookings.length === 0 ? (
+            <div className="p-10 rounded-3xl bg-[var(--surface)] border border-[var(--border)] text-center space-y-2">
+              <Calendar className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
+              <p className="text-sm font-bold text-[var(--text)]">No booking requests yet</p>
+              <p className="text-xs text-[var(--text-muted)]">
+                Requests submitted on /brownjnr appear here in real time.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {bookings.map((b) => (
+                <div
+                  key={b.id}
+                  className="p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-[var(--text)]">{b.clientName}</span>
+                        {b.organization && (
+                          <span className="text-xs text-[var(--text-muted)]">· {b.organization}</span>
+                        )}
+                        <span className="text-[11px] font-mono font-semibold text-[var(--accent-text)] uppercase">
+                          · {b.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Contact: <span className="text-[var(--text)] font-medium">{b.contact}</span> ·{' '}
+                        Service: <span className="font-mono">{b.serviceType}</span>
+                        {b.preferredDate ? ` · Date: ${b.preferredDate}` : ''}
+                        {b.budget ? ` · Budget: ${b.budget}` : ''}
+                      </p>
+                      <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                        Submitted {b.createdAt ? new Date(b.createdAt).toLocaleString() : '—'} · ID: {b.id}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap shrink-0">
+                      {(['confirmed', 'completed', 'archived'] as BookingStatus[]).map((nextStatus) => (
+                        <button
+                          key={nextStatus}
+                          type="button"
+                          disabled={b.status === nextStatus}
+                          onClick={async () => {
+                            try {
+                              await updateDoc(doc(db, 'bookings', b.id), {
+                                status: nextStatus,
+                                updatedAt: new Date().toISOString(),
+                              });
+                              showToast(`Booking marked as ${nextStatus}.`);
+                            } catch (err) {
+                              showToast(formatFirebaseError(err));
+                            }
+                          }}
+                          className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize cursor-pointer disabled:opacity-40 ${
+                            nextStatus === 'confirmed'
+                              ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                              : 'bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)]'
+                          }`}
+                        >
+                          {nextStatus}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] leading-relaxed">
+                    {b.message}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 8: AUDIT LOG */}
       {activeTab === 'audit' && (
         <div className="space-y-4">
@@ -2414,9 +2739,368 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
       )}
 
-      {/* TAB 9: PLATFORM SETTINGS & OFFICIAL SOCIAL LINKS */}
+      {/* TAB 9: PLATFORM SETTINGS, ZERO-BUDGET STORAGE ENGINE & OFFICIAL SOCIAL LINKS */}
       {activeTab === 'settings' && (
         <div className="space-y-6 max-w-3xl">
+          {/* Zero-Budget High-Capacity Storage Pool */}
+          <form onSubmit={handleSaveStoragePool} className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold font-heading text-[var(--text)] flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>Zero-Budget Multi-Storage Engine</span>
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+                  Bypass Firebase Spark&apos;s 1 GiB database ceiling at $0 cost with no credit card. Connect your own disk server (Termux / PC / free VPS via Cloudflare Tunnel), free Supabase 1 GB buckets (50 MB/file), and multiple free Cloudinary presets (25 GB each).
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="storage-primary-provider" className="text-xs font-mono font-bold text-[var(--text)] block">
+                Upload Routing Priority
+              </label>
+              <select
+                id="storage-primary-provider"
+                value={storagePoolForm.primaryProvider}
+                onChange={(e) =>
+                  setStoragePoolForm((prev) => ({
+                    ...prev,
+                    primaryProvider: e.target.value as StoragePrimaryProvider,
+                  }))
+                }
+                className="w-full px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+              >
+                <option value="auto">Auto Failover (Remote Node -&gt; Supabase -&gt; Cloudinary -&gt; Firestore Emergency)</option>
+                <option value="remote_node">Remote Media Node First (Termux / Free VPS Disk)</option>
+                <option value="supabase_pool">Supabase Free Pool First (50 MB/file, No Card)</option>
+                <option value="cloudinary_pool">Cloudinary Multi-Bucket Pool First (10 MB/file, 25 GB/acct)</option>
+                <option value="firestore_emergency">Firestore Emergency Only (&lt;= 12 MB, 1 GiB Total)</option>
+              </select>
+            </div>
+
+            {/* 1. Self-Hosted / Termux / VPS Disk Node via Free Cloudflare Tunnel */}
+            <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Server className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span className="text-xs font-bold text-[var(--text)]">
+                    Remote Self-Hosted Media Node (64 GB – 1 TB+ Free on Your Disk)
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                Run <span className="font-mono text-[var(--text)]">npm run start</span> on Termux, an old laptop, or Oracle Always Free VPS (200 GB free disk) and expose it via free <span className="font-mono text-[var(--text)]">cloudflared tunnel --url http://localhost:3000</span>. Songs up to 120 MB upload straight to disk and use 0 bytes of Firestore quota.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={storagePoolForm.remoteMediaServerUrl || ''}
+                  onChange={(e) =>
+                    setStoragePoolForm((prev) => ({
+                      ...prev,
+                      remoteMediaServerUrl: e.target.value,
+                    }))
+                  }
+                  placeholder="https://media.yourdomain.com or https://your-tunnel.trycloudflare.com"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleTestRemoteMediaNode}
+                  disabled={isTestingRemoteNode}
+                  className="min-h-[40px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isTestingRemoteNode ? 'animate-spin' : ''}`} />
+                  <span>{isTestingRemoteNode ? 'Testing...' : 'Test Node'}</span>
+                </button>
+              </div>
+              {remoteNodeStatusText && (
+                <p className="text-[11px] font-medium text-[var(--accent-text)]">{remoteNodeStatusText}</p>
+              )}
+            </div>
+
+            {/* 2. Supabase Storage Pool (No Credit Card, 50 MB max/file) */}
+            <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[var(--text)]">
+                    Supabase Free Storage Pool (No Credit Card · up to 50 MB/track)
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Create a public bucket on supabase.com (1 GB free per project) and paste public Project URL + Anon Key.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStoragePoolForm((prev) => ({
+                      ...prev,
+                      supabaseBuckets: [
+                        ...(prev.supabaseBuckets || []),
+                        {
+                          id: `supa-${Date.now()}`,
+                          label: `Supabase Pool ${(prev.supabaseBuckets?.length || 0) + 1}`,
+                          url: '',
+                          anonKey: '',
+                          bucket: 'lowervibe-media',
+                          maxFileMb: 50,
+                          active: true,
+                        },
+                      ],
+                    }))
+                  }
+                  className="min-h-[36px] px-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--accent-text)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Bucket</span>
+                </button>
+              </div>
+
+              {(storagePoolForm.supabaseBuckets || []).map((bucket, idx) => (
+                <div key={bucket.id || idx} className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={bucket.label}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          supabaseBuckets: (prev.supabaseBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="Label"
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)]"
+                    />
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bucket.active}
+                          onChange={(e) =>
+                            setStoragePoolForm((prev) => ({
+                              ...prev,
+                              supabaseBuckets: (prev.supabaseBuckets || []).map((item, i) =>
+                                i === idx ? { ...item, active: e.target.checked } : item
+                              ),
+                            }))
+                          }
+                          className="accent-[var(--accent)]"
+                        />
+                        <span>Active</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStoragePoolForm((prev) => ({
+                            ...prev,
+                            supabaseBuckets: (prev.supabaseBuckets || []).filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-xs text-red-400 hover:text-red-300 cursor-pointer"
+                        aria-label="Remove Supabase bucket"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="url"
+                      value={bucket.url}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          supabaseBuckets: (prev.supabaseBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, url: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="https://xxxx.supabase.co"
+                      className="px-2.5 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={bucket.bucket}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          supabaseBuckets: (prev.supabaseBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, bucket: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="Bucket name (e.g. lowervibe-media)"
+                      className="px-2.5 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={bucket.anonKey}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          supabaseBuckets: (prev.supabaseBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, anonKey: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="Public anon key"
+                      className="px-2.5 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 3. Multi-Account Cloudinary Pool (25 GB each, No Credit Card) */}
+            <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[var(--text)]">
+                    Multi-Account Cloudinary Pool (25 GB Free per Account · Auto-Failover)
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Add 1 or more free unsigned Cloudinary upload presets (public cloud name + unsigned preset only).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStoragePoolForm((prev) => ({
+                      ...prev,
+                      cloudinaryBuckets: [
+                        ...(prev.cloudinaryBuckets || []),
+                        {
+                          id: `cld-${Date.now()}`,
+                          label: `Cloudinary Pool ${(prev.cloudinaryBuckets?.length || 0) + 1}`,
+                          cloudName: '',
+                          uploadPreset: '',
+                          maxFileMb: 10,
+                          active: true,
+                        },
+                      ],
+                    }))
+                  }
+                  className="min-h-[36px] px-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--accent-text)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Preset</span>
+                </button>
+              </div>
+
+              {(storagePoolForm.cloudinaryBuckets || []).map((bucket, idx) => (
+                <div key={bucket.id || idx} className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={bucket.label}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          cloudinaryBuckets: (prev.cloudinaryBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="Label"
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)]"
+                    />
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bucket.active}
+                          onChange={(e) =>
+                            setStoragePoolForm((prev) => ({
+                              ...prev,
+                              cloudinaryBuckets: (prev.cloudinaryBuckets || []).map((item, i) =>
+                                i === idx ? { ...item, active: e.target.checked } : item
+                              ),
+                            }))
+                          }
+                          className="accent-[var(--accent)]"
+                        />
+                        <span>Active</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStoragePoolForm((prev) => ({
+                            ...prev,
+                            cloudinaryBuckets: (prev.cloudinaryBuckets || []).filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-xs text-red-400 hover:text-red-300 cursor-pointer"
+                        aria-label="Remove Cloudinary preset"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={bucket.cloudName}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          cloudinaryBuckets: (prev.cloudinaryBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, cloudName: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="Cloud Name"
+                      className="px-2.5 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={bucket.uploadPreset}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          cloudinaryBuckets: (prev.cloudinaryBuckets || []).map((item, i) =>
+                            i === idx ? { ...item, uploadPreset: e.target.value } : item
+                          ),
+                        }))
+                      }
+                      placeholder="Unsigned Upload Preset"
+                      className="px-2.5 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={bucket.maxFileMb || 10}
+                      onChange={(e) =>
+                        setStoragePoolForm((prev) => ({
+                          ...prev,
+                          cloudinaryBuckets: (prev.cloudinaryBuckets || []).map((item, i) =>
+                            i === idx
+                              ? { ...item, maxFileMb: parseInt(e.target.value, 10) || 10 }
+                              : item
+                          ),
+                        }))
+                      }
+                      placeholder="Max MB (10 free)"
+                      className="px-2.5 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSavingStoragePool}
+              className="px-6 py-3 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer flex items-center gap-2 disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              <span>{isSavingStoragePool ? 'Saving Storage Engine...' : 'Save Zero-Budget Storage Pool'}</span>
+            </button>
+          </form>
+
           <form onSubmit={handleSaveSocialLinks} className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -2641,14 +3325,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
       )}
 
-      {/* MODAL: UPLOAD SONG */}
+      {/* MODAL: UPLOAD SONG OR ALBUM */}
       {isUploadModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-          <div className="relative w-full max-w-2xl rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-7 shadow-2xl space-y-5 my-8">
+          <div className="relative w-full max-w-3xl rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-7 shadow-2xl space-y-5 my-8">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <h2 className="text-xl sm:text-2xl font-black font-heading text-[var(--text)]">
-                  Upload Song
+                  {adminUploadMode === 'album' ? 'Upload Album / EP / Mixtape' : 'Upload Song'}
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
                   Files upload directly to Firebase Storage and publish to the catalog.
@@ -2658,6 +3342,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 type="button"
                 onClick={() => {
                   setIsUploadModalOpen(false);
+                  setAdminUploadMode('single');
                   resetUploadForm();
                 }}
                 className="p-2 rounded-full bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
@@ -2666,6 +3351,50 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               </button>
             </div>
 
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => setAdminUploadMode('single')}
+                className={`min-h-[38px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  adminUploadMode === 'single'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Music className="w-3.5 h-3.5" />
+                <span>Single Track</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminUploadMode('album')}
+                className={`min-h-[38px] px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  adminUploadMode === 'album'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Disc3 className="w-3.5 h-3.5" />
+                <span>Album / EP / Mixtape</span>
+              </button>
+            </div>
+
+            {adminUploadMode === 'album' ? (
+              <AlbumUploadForm
+                mode="admin"
+                defaultRegion={selectedCountry || 'Malawi'}
+                onSuccess={(album, savedTracks) => {
+                  setIsUploadModalOpen(false);
+                  setAdminUploadMode('single');
+                  resetUploadForm();
+                  showToast(`Published album "${album.title}" with ${savedTracks.length} tracks!`);
+                }}
+                onCancel={() => {
+                  setIsUploadModalOpen(false);
+                  setAdminUploadMode('single');
+                  resetUploadForm();
+                }}
+              />
+            ) : (
             <form onSubmit={handleAdminUploadSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-mono font-bold text-[var(--text)] flex items-center justify-between">
@@ -2879,6 +3608,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

@@ -23,6 +23,7 @@ export interface RouteMatch {
     | 'privacy'
     | 'copyright'
     | 'about'
+    | 'founder'
     | 'thank_you'
     | 'not_found'
     | 'server_error';
@@ -62,6 +63,9 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   }
   if (cleanPath === '/about') {
     return { route: 'about', params: {}, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath === '/brownjnr' || cleanPath === '/founder' || cleanPath === '/developer') {
+    return { route: 'founder', params: {}, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath === '/thank-you') {
     return { route: 'thank_you', params: {}, pathname: cleanPath, searchQuery, hash };

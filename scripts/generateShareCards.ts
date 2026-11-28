@@ -1,0 +1,784 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
+const DIST_INDEX = path.join(DIST_DIR, 'index.html');
+const CONFIG_PATH = path.join(ROOT_DIR, 'firebase-applet-config.json');
+
+const PRODUCTION_ORIGIN = (
+  process.env.VITE_PUBLIC_SITE_URL ||
+  'https://lowervibemusic.web.app'
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+interface FirebaseConfig {
+  projectId: string;
+  apiKey: string;
+  firestoreDatabaseId: string;
+}
+
+type FirestoreRestValue = {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  booleanValue?: boolean;
+  nullValue?: null;
+  timestampValue?: string;
+  arrayValue?: { values?: FirestoreRestValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
+};
+
+function decodeFirestoreValue(val?: FirestoreRestValue): unknown {
+  if (!val) return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('nullValue' in val) return null;
+  if ('timestampValue' in val) return val.timestampValue;
+  if ('arrayValue' in val) {
+    return (val.arrayValue?.values || []).map((v) => decodeFirestoreValue(v));
+  }
+  if ('mapValue' in val) {
+    return decodeFirestoreFields(val.mapValue?.fields);
+  }
+  return undefined;
+}
+
+function decodeFirestoreFields(
+  fields?: Record<string, FirestoreRestValue>
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  if (!fields) return out;
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = decodeFirestoreValue(v);
+  }
+  return out;
+}
+
+function readFirebaseConfig(): FirebaseConfig {
+  const fallback: FirebaseConfig = {
+    projectId: 'lowervibemusic',
+    apiKey: '',
+    firestoreDatabaseId: 'ai-studio-lowervibe-b2e45d28-38e1-4e03-bbe9-11eddd11a756',
+  };
+  try {
+    if (!fs.existsSync(CONFIG_PATH)) return fallback;
+    const parsed = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    return {
+      projectId: parsed.projectId || fallback.projectId,
+      apiKey: parsed.apiKey || '',
+      firestoreDatabaseId: parsed.firestoreDatabaseId || fallback.firestoreDatabaseId,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+async function listFirestoreCollection(
+  cfg: FirebaseConfig,
+  collectionId: string,
+  limitCount: number = 500
+): Promise<Array<Record<string, any>>> {
+  const base = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/${cfg.firestoreDatabaseId}/documents`;
+  const url = `${base}:runQuery${cfg.apiKey ? `?key=${encodeURIComponent(cfg.apiKey)}` : ''}`;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          limit: limitCount,
+        },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as Array<{
+      document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
+    }>;
+    return rows
+      .filter((r) => Boolean(r.document?.fields))
+      .map((r) => {
+        const docId = r.document?.name?.split('/').pop() || '';
+        return { id: docId, ...decodeFirestoreFields(r.document?.fields) };
+      });
+  } catch {
+    return [];
+  }
+}
+
+async function getFirestoreDoc(
+  cfg: FirebaseConfig,
+  docPath: string
+): Promise<Record<string, any> | null> {
+  const base = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/${cfg.firestoreDatabaseId}/documents`;
+  const url = `${base}/${docPath}${cfg.apiKey ? `?key=${encodeURIComponent(cfg.apiKey)}` : ''}`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      name?: string;
+      fields?: Record<string, FirestoreRestValue>;
+    };
+    if (!json.fields) return null;
+    const docId = json.name?.split('/').pop() || '';
+    return { id: docId, ...decodeFirestoreFields(json.fields) };
+  } catch {
+    return null;
+  }
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeJsonLd(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
+function truncateSeoText(text: string, maxLen: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${(lastSpace > 40 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+}
+
+function sanitizePathSegment(value: string): string {
+  const cleaned = value.trim().replace(/[\\/:*?"<>|\0]/g, '_');
+  if (!cleaned || cleaned === '.' || cleaned === '..') return '';
+  return cleaned;
+}
+
+function toShareableSocialImageUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const cldMatch = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.+)$/i.exec(trimmed);
+  if (!cldMatch) return trimmed;
+  const prefix = cldMatch[1];
+  let rest = cldMatch[2];
+  if (!/^f_(?:jpg|jpeg|png)/i.test(rest)) {
+    rest = `f_jpg,q_90,w_1200,h_1200,c_limit/${rest}`;
+  }
+  rest = rest.replace(/\.(?:webp|avif)(\?.*)?$/i, '.jpg$1');
+  return `${prefix}${rest}`;
+}
+
+function inferImageMime(url: string): string {
+  const lower = url.toLowerCase().split('?')[0];
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'image/jpeg';
+}
+
+function pickFirstValidArtwork(candidates: unknown[]): string | undefined {
+  for (const c of candidates) {
+    if (typeof c !== 'string') continue;
+    const trimmed = c.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith('data:image/svg+xml') ||
+      trimmed.startsWith('blob:') ||
+      trimmed.includes('pwa-512x512.png')
+    ) {
+      continue;
+    }
+    return trimmed;
+  }
+  return undefined;
+}
+
+function writeStaticImageFromDataUri(
+  dataUri: string,
+  slugPrefix: string
+): string | null {
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+    dataUri.trim()
+  );
+  if (!match) return null;
+  const mime = match[1].toLowerCase();
+  const ext =
+    mime === 'image/png'
+      ? 'png'
+      : mime === 'image/webp'
+      ? 'webp'
+      : mime === 'image/gif'
+      ? 'gif'
+      : 'jpg';
+  const safeName = `${sanitizePathSegment(slugPrefix)}.${ext}`;
+  const outDir = path.join(DIST_DIR, 'og-static');
+  fs.mkdirSync(outDir, { recursive: true });
+  const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  fs.writeFileSync(path.join(outDir, safeName), buf);
+  return `${PRODUCTION_ORIGIN}/og-static/${encodeURIComponent(safeName)}`;
+}
+
+async function resolveStaticShareImage(
+  cfg: FirebaseConfig,
+  candidates: unknown[],
+  slugPrefix: string
+): Promise<string> {
+  const fallback = `${PRODUCTION_ORIGIN}/icons/pwa-512x512.png`;
+  const raw = pickFirstValidArtwork(candidates);
+  if (!raw) return fallback;
+
+  if (raw.startsWith('data:image/')) {
+    return writeStaticImageFromDataUri(raw, slugPrefix) || fallback;
+  }
+
+  if (raw.startsWith('/api/media/')) {
+    const assetId = raw.slice('/api/media/'.length).split('?')[0].trim();
+    if (assetId && !assetId.includes('/')) {
+      const assetDoc = await getFirestoreDoc(cfg, `mediaAssets/${encodeURIComponent(assetId)}`);
+      if (assetDoc && typeof assetDoc.dataBase64 === 'string' && assetDoc.dataBase64.trim()) {
+        const mime =
+          typeof assetDoc.contentType === 'string' && assetDoc.contentType.startsWith('image/')
+            ? assetDoc.contentType
+            : 'image/jpeg';
+        const dataUri = `data:${mime};base64,${assetDoc.dataBase64.trim()}`;
+        return writeStaticImageFromDataUri(dataUri, slugPrefix) || fallback;
+      }
+    }
+    return fallback;
+  }
+
+  if (raw.startsWith('https://') || raw.startsWith('http://')) {
+    return toShareableSocialImageUrl(raw);
+  }
+
+  if (raw.startsWith('/')) {
+    return `${PRODUCTION_ORIGIN}${raw}`;
+  }
+
+  return `${PRODUCTION_ORIGIN}/${raw}`;
+}
+
+function stripExistingSeoTags(html: string): string {
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/i, '')
+    .replace(/<link\s+rel="canonical"[^>]*>/gi, '')
+    .replace(/<meta\s+name="description"[^>]*>/gi, '')
+    .replace(/<meta\s+name="keywords"[^>]*>/gi, '')
+    .replace(/<meta\s+name="author"[^>]*>/gi, '')
+    .replace(/<meta\s+name="robots"[^>]*>/gi, '')
+    .replace(/<meta\s+property="og:[^"]+"[^>]*>/gi, '')
+    .replace(/<meta\s+property="profile:[^"]+"[^>]*>/gi, '')
+    .replace(/<meta\s+property="music:[^"]+"[^>]*>/gi, '')
+    .replace(/<meta\s+name="twitter:[^"]+"[^>]*>/gi, '')
+    .replace(/<script\s+id="lv-structured-data"[\s\S]*?<\/script>/gi, '');
+}
+
+interface StaticSeoPageOptions {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  imageUrl: string;
+  ogType: string;
+  robots?: string;
+  extraMeta?: string[];
+  structuredData: Record<string, unknown>;
+}
+
+function buildInjectedHtml(templateHtml: string, opts: StaticSeoPageOptions): string {
+  const mime = inferImageMime(opts.imageUrl);
+  const headTags = [
+    `    <title>${escapeHtmlAttr(opts.title)}</title>`,
+    `    <meta name="description" content="${escapeHtmlAttr(opts.description)}" />`,
+    opts.robots ? `    <meta name="robots" content="${escapeHtmlAttr(opts.robots)}" />` : '',
+    `    <link rel="canonical" href="${escapeHtmlAttr(opts.canonicalUrl)}" />`,
+    `    <meta property="og:type" content="${escapeHtmlAttr(opts.ogType)}" />`,
+    `    <meta property="og:site_name" content="LOWERVIBE" />`,
+    `    <meta property="og:locale" content="en_US" />`,
+    `    <meta property="og:title" content="${escapeHtmlAttr(opts.title)}" />`,
+    `    <meta property="og:description" content="${escapeHtmlAttr(opts.description)}" />`,
+    `    <meta property="og:url" content="${escapeHtmlAttr(opts.canonicalUrl)}" />`,
+    `    <meta property="og:image" content="${escapeHtmlAttr(opts.imageUrl)}" />`,
+    opts.imageUrl.startsWith('https://')
+      ? `    <meta property="og:image:secure_url" content="${escapeHtmlAttr(opts.imageUrl)}" />`
+      : '',
+    `    <meta property="og:image:type" content="${escapeHtmlAttr(mime)}" />`,
+    `    <meta property="og:image:width" content="1200" />`,
+    `    <meta property="og:image:height" content="1200" />`,
+    `    <meta property="og:image:alt" content="${escapeHtmlAttr(opts.title)}" />`,
+    ...(opts.extraMeta || []),
+    `    <meta name="twitter:card" content="summary_large_image" />`,
+    `    <meta name="twitter:title" content="${escapeHtmlAttr(opts.title)}" />`,
+    `    <meta name="twitter:description" content="${escapeHtmlAttr(opts.description)}" />`,
+    `    <meta name="twitter:image" content="${escapeHtmlAttr(opts.imageUrl)}" />`,
+    `    <meta name="twitter:image:alt" content="${escapeHtmlAttr(opts.title)}" />`,
+    `    <script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(
+      opts.structuredData
+    )}</script>`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const stripped = stripExistingSeoTags(templateHtml);
+  return stripped.replace('</head>', `${headTags}\n  </head>`);
+}
+
+function writeRouteHtml(relativeRoutePath: string, html: string) {
+  const cleanRel = relativeRoutePath.replace(/^\/+|\/+$/g, '');
+  if (!cleanRel) return;
+  const targetDir = path.join(DIST_DIR, cleanRel);
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(path.join(targetDir, 'index.html'), html, 'utf8');
+}
+
+function writeShareMetaJson(relativeJsonPath: string, payload: Record<string, unknown>) {
+  const cleanRel = relativeJsonPath.replace(/^\/+/, '');
+  const fullPath = path.join(DIST_DIR, 'share-meta', cleanRel);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, JSON.stringify(payload), 'utf8');
+}
+
+const EXCLUDED_DEMO_KEYS = new Set([
+  'dontoliver',
+  'zezekingston',
+  'emkay',
+  'artistdontoliver',
+  'artistzezekingston',
+  'artistemkay',
+]);
+
+function isExcludedDemo(item: Record<string, any>): boolean {
+  return [item.name, item.slug, item.id, item.artistName].some((v) => {
+    if (typeof v !== 'string') return false;
+    return EXCLUDED_DEMO_KEYS.has(v.toLowerCase().replace(/[^a-z0-9]/g, ''));
+  });
+}
+
+async function main() {
+  if (!fs.existsSync(DIST_INDEX)) {
+    console.warn('[generateShareCards] dist/index.html not found; skipping.');
+    return;
+  }
+
+  const templateHtml = fs.readFileSync(DIST_INDEX, 'utf8');
+  const cfg = readFirebaseConfig();
+
+  const [rawTracks, rawArtists, founderDoc] = await Promise.all([
+    listFirestoreCollection(cfg, 'tracks', 600),
+    listFirestoreCollection(cfg, 'artists', 400),
+    getFirestoreDoc(cfg, 'config/founderProfile'),
+  ]);
+
+  const artistById = new Map<string, Record<string, any>>();
+  const validArtists: Array<Record<string, any>> = [];
+  for (const artist of rawArtists) {
+    if (!artist?.id || isExcludedDemo(artist)) continue;
+    artistById.set(artist.id, artist);
+    validArtists.push(artist);
+  }
+
+  const validTracks = rawTracks
+    .filter((t) => {
+      if (!t?.id || isExcludedDemo(t)) return false;
+      if (t.isDraft) return false;
+      if (t.isDeranked) return false;
+      const status = typeof t.moderationStatus === 'string' ? t.moderationStatus : '';
+      return !status || status === 'approved' || status === 'published';
+    })
+    .sort((a, b) => Number(b.plays || 0) - Number(a.plays || 0));
+
+  let trackCardsGenerated = 0;
+  let artistCardsGenerated = 0;
+
+  // 1. Track Share Cards (/s/:id, /tracks/:id, /song/:id + /share-meta/track/:id.json)
+  for (const track of validTracks) {
+    const safeId = sanitizePathSegment(String(track.id));
+    if (!safeId) continue;
+    const artist = artistById.get(String(track.artistId || ''));
+    const safeTitle = String(track.title || 'Track').trim();
+    const safeArtist = String(track.artistName || artist?.name || 'Independent Artist').trim();
+    const shareTitle = `${safeTitle} by ${safeArtist} – LOWERVIBE`;
+    const genreLabel = String(track.genre || 'Independent African Music').trim();
+    const regionLabel = String(track.region || 'Malawi').trim();
+    const rawDesc =
+      typeof track.story === 'string' && track.story.trim()
+        ? track.story.trim()
+        : `Stream "${safeTitle}" by ${safeArtist} (${genreLabel}, ${regionLabel}) free on LOWERVIBE.`;
+    const description = truncateSeoText(rawDesc, 160);
+    const imageUrl = await resolveStaticShareImage(
+      cfg,
+      [track.coverArt, artist?.avatar, track.artistAvatar, artist?.banner],
+      `track-${safeId}`
+    );
+    const canonicalUrl = `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(safeId)}`;
+    const shortUrl = `${PRODUCTION_ORIGIN}/s/${encodeURIComponent(safeId)}`;
+
+    const html = buildInjectedHtml(templateHtml, {
+      title: shareTitle,
+      description,
+      canonicalUrl,
+      imageUrl,
+      ogType: 'music.song',
+      extraMeta: [
+        artist?.slug || artist?.id
+          ? `    <meta property="music:musician" content="${escapeHtmlAttr(
+              `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(String(artist.slug || artist.id))}`
+            )}" />`
+          : '',
+        track.releaseDate
+          ? `    <meta property="music:release_date" content="${escapeHtmlAttr(
+              String(track.releaseDate)
+            )}" />`
+          : '',
+      ].filter(Boolean),
+      structuredData: {
+        '@context': 'https://schema.org',
+        '@type': 'MusicRecording',
+        name: safeTitle,
+        url: canonicalUrl,
+        image: imageUrl,
+        genre: genreLabel,
+        byArtist: {
+          '@type': 'MusicGroup',
+          name: safeArtist,
+        },
+      },
+    });
+
+    writeRouteHtml(`s/${safeId}`, html);
+    writeRouteHtml(`tracks/${safeId}`, html);
+    writeRouteHtml(`song/${safeId}`, html);
+    writeShareMetaJson(`track/${safeId}.json`, {
+      ok: true,
+      found: true,
+      staticGenerated: true,
+      type: 'track',
+      id: safeId,
+      isDraft: false,
+      title: safeTitle,
+      artistName: safeArtist,
+      shareTitle,
+      description,
+      imageUrl,
+      coverEndpointUrl: imageUrl,
+      shortUrl,
+      canonicalUrl,
+    });
+    trackCardsGenerated++;
+  }
+
+  // 2. Artist Share Cards (/a/:slug, /artists/:slug, /artist/:slug + /share-meta/artist/:slug.json)
+  for (const artist of validArtists) {
+    const safeId = sanitizePathSegment(String(artist.id));
+    const safeSlug = sanitizePathSegment(String(artist.slug || artist.id));
+    if (!safeId) continue;
+
+    const safeName = String(artist.name || 'Independent Artist').trim();
+    const shareTitle = `${safeName} – Listen on LOWERVIBE`;
+    const artistTracks = validTracks.filter((t) => t.artistId === artist.id);
+    const locationLabel =
+      [artist.city, artist.country].filter(Boolean).join(', ') ||
+      String(artist.location || 'Malawi');
+    const rawBio =
+      typeof artist.bio === 'string' && artist.bio.trim()
+        ? artist.bio.trim()
+        : `Listen to ${safeName} from ${locationLabel} on LOWERVIBE (${artistTracks.length} track${
+            artistTracks.length === 1 ? '' : 's'
+          }).`;
+    const description = truncateSeoText(rawBio, 160);
+    const imageUrl = await resolveStaticShareImage(
+      cfg,
+      [artist.avatar, artist.banner, artistTracks[0]?.coverArt],
+      `artist-${safeId}`
+    );
+    const primaryHandle = safeSlug || safeId;
+    const canonicalUrl = `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(primaryHandle)}`;
+    const shortUrl = `${PRODUCTION_ORIGIN}/a/${encodeURIComponent(primaryHandle)}`;
+
+    const html = buildInjectedHtml(templateHtml, {
+      title: shareTitle,
+      description,
+      canonicalUrl,
+      imageUrl,
+      ogType: 'profile',
+      structuredData: {
+        '@context': 'https://schema.org',
+        '@type': 'MusicGroup',
+        name: safeName,
+        url: canonicalUrl,
+        image: imageUrl,
+        description,
+      },
+    });
+
+    const routeKeys = Array.from(new Set([primaryHandle, safeId].filter(Boolean)));
+    for (const key of routeKeys) {
+      writeRouteHtml(`a/${key}`, html);
+      writeRouteHtml(`artists/${key}`, html);
+      writeRouteHtml(`artist/${key}`, html);
+      writeShareMetaJson(`artist/${key}.json`, {
+        ok: true,
+        found: true,
+        staticGenerated: true,
+        type: 'artist',
+        id: safeId,
+        isDraft: false,
+        title: safeName,
+        artistName: safeName,
+        shareTitle,
+        description,
+        imageUrl,
+        coverEndpointUrl: imageUrl,
+        shortUrl,
+        canonicalUrl,
+      });
+    }
+    artistCardsGenerated++;
+  }
+
+  // 3. Charts & Promo Card (/charts, /trending, /promo + /share-meta/charts.json)
+  const topTrack = validTracks[0] || null;
+  const topArtist = topTrack ? artistById.get(String(topTrack.artistId || '')) : undefined;
+  const chartsTitle = topTrack
+    ? `LOWERVIBE Top Charts (#1: ${topTrack.title} by ${
+        topTrack.artistName || topArtist?.name || 'Artist'
+      })`
+    : 'Most Played & Trending Charts – LOWERVIBE';
+  const chartsDesc = topTrack
+    ? `Explore ${validTracks.length} independent African songs on LOWERVIBE Charts. #1 right now: "${topTrack.title}" by ${
+        topTrack.artistName || topArtist?.name || 'Independent Artist'
+      }.`
+    : 'Explore the most played songs and fastest-trending African independent tracks on LOWERVIBE.';
+  const chartsImg = topTrack
+    ? await resolveStaticShareImage(
+        cfg,
+        [topTrack.coverArt, topArtist?.avatar, topTrack.artistAvatar],
+        'charts-cover'
+      )
+    : `${PRODUCTION_ORIGIN}/icons/pwa-512x512.png`;
+
+  const chartsHtml = buildInjectedHtml(templateHtml, {
+    title: chartsTitle,
+    description: chartsDesc,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/charts`,
+    imageUrl: chartsImg,
+    ogType: 'website',
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: chartsTitle,
+      url: `${PRODUCTION_ORIGIN}/charts`,
+      description: chartsDesc,
+      image: chartsImg,
+    },
+  });
+  writeRouteHtml('charts', chartsHtml);
+  writeRouteHtml('trending', chartsHtml);
+  writeRouteHtml('promo', chartsHtml);
+  writeShareMetaJson('charts.json', {
+    ok: true,
+    found: true,
+    staticGenerated: true,
+    type: 'charts',
+    id: topTrack?.id || 'charts',
+    title: topTrack?.title || 'LOWERVIBE Top Charts',
+    artistName: topTrack?.artistName || topArtist?.name || 'LOWERVIBE',
+    shareTitle: chartsTitle,
+    description: chartsDesc,
+    imageUrl: chartsImg,
+    coverEndpointUrl: chartsImg,
+    shortUrl: `${PRODUCTION_ORIGIN}/charts`,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/charts`,
+  });
+
+  // 4. Founder / Owner / Developer Personal Page (/brownjnr, /founder, /developer) & Company About (/about)
+  const founderPhotoUrl = founderDoc?.photoUrl
+    ? await resolveStaticShareImage(cfg, [founderDoc.photoUrl], 'founder-brownjnr')
+    : `${PRODUCTION_ORIGIN}/icons/pwa-512x512.png`;
+  const logoUrl = `${PRODUCTION_ORIGIN}/icons/pwa-512x512.png`;
+  const founderSocials = Object.values(
+    (founderDoc?.socials && typeof founderDoc.socials === 'object' ? founderDoc.socials : {}) as Record<
+      string,
+      unknown
+    >
+  )
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter((v) => v.startsWith('https://') || v.startsWith('http://'));
+  const founderSameAs = Array.from(new Set(founderSocials));
+  const personId = `${PRODUCTION_ORIGIN}/brownjnr#person`;
+  const companyId = `${PRODUCTION_ORIGIN}/about#organization`;
+
+  const founderPersonNode: Record<string, unknown> = {
+    '@type': 'Person',
+    '@id': personId,
+    name: 'John Innocent George',
+    alternateName: ['brownjnr', '@brownjnr'],
+    birthDate: '2008-02-08',
+    birthPlace: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+    homeLocation: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+    nationality: 'Malawian',
+    alumniOf: {
+      '@type': 'EducationalOrganization',
+      name: 'Chekerere Community Day Secondary School',
+    },
+    jobTitle: 'Founder, Owner & Lead Developer',
+    email: 'mailto:odulamw@gmail.com',
+    url: `${PRODUCTION_ORIGIN}/brownjnr`,
+    image: founderPhotoUrl,
+    description:
+      typeof founderDoc?.bio === 'string' && founderDoc.bio.trim()
+        ? founderDoc.bio.trim()
+        : 'John Innocent George (brownjnr) is an 18-year-old Malawian software developer born in Nsanje Boma, TA Ngabu and Founder of LOWERVIBE Media House.',
+    worksFor: { '@id': companyId },
+    knowsAbout: [
+      'Full-Stack Web Development',
+      'Progressive Web Apps',
+      'Music Streaming Architecture',
+      'React & TypeScript',
+      'Malawian Independent Music',
+    ],
+    ...(founderSameAs.length > 0 ? { sameAs: founderSameAs } : {}),
+  };
+
+  const companyOrgNode: Record<string, unknown> = {
+    '@type': 'Organization',
+    '@id': companyId,
+    name: 'LOWERVIBE Media House',
+    alternateName: 'LOWERVIBE',
+    url: `${PRODUCTION_ORIGIN}/`,
+    logo: { '@type': 'ImageObject', url: logoUrl, width: 512, height: 512 },
+    email: 'odulamw@gmail.com',
+    foundingDate: '2025',
+    founder: { '@id': personId },
+    foundingLocation: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: 'Nsanje Boma, TA Ngabu, M1 Road',
+      addressLocality: 'Nsanje',
+      addressRegion: 'Southern Region',
+      addressCountry: 'MW',
+    },
+    areaServed: ['Malawi', 'Africa', 'Worldwide'],
+    ...(founderSameAs.length > 0 ? { sameAs: founderSameAs } : {}),
+  };
+
+  const founderTitle = 'John Innocent George (brownjnr) — Founder of LOWERVIBE';
+  const founderDesc =
+    '18-year-old founder & developer of LOWERVIBE Media House from Nsanje Boma, TA Ngabu, Malawi. Chekerere CDSS alumnus — book software & music projects.';
+  const founderHtml = buildInjectedHtml(templateHtml, {
+    title: founderTitle,
+    description: founderDesc,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/brownjnr`,
+    imageUrl: founderPhotoUrl,
+    ogType: 'profile',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    extraMeta: [
+      `    <meta name="author" content="John Innocent George (brownjnr)" />`,
+      `    <meta name="keywords" content="John Innocent George, brownjnr, John George Malawi, LOWERVIBE founder, LOWERVIBE Media House, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, Malawi software developer, book brownjnr" />`,
+      `    <meta property="profile:first_name" content="John" />`,
+      `    <meta property="profile:last_name" content="George" />`,
+      `    <meta property="profile:username" content="brownjnr" />`,
+    ],
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'ProfilePage',
+          '@id': `${PRODUCTION_ORIGIN}/brownjnr#profile`,
+          url: `${PRODUCTION_ORIGIN}/brownjnr`,
+          name: founderTitle,
+          description: founderDesc,
+          mainEntity: { '@id': personId },
+        },
+        founderPersonNode,
+        companyOrgNode,
+      ],
+    },
+  });
+  writeRouteHtml('brownjnr', founderHtml);
+  writeRouteHtml('founder', founderHtml);
+  writeRouteHtml('developer', founderHtml);
+
+  const aboutTitle = 'About LOWERVIBE Media House — Independent African Music';
+  const aboutDesc =
+    'Learn about LOWERVIBE Media House headquartered in Nsanje Boma, TA Ngabu, Malawi, founded by John Innocent George (brownjnr) for independent African musicians.';
+  const aboutHtml = buildInjectedHtml(templateHtml, {
+    title: aboutTitle,
+    description: aboutDesc,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/about`,
+    imageUrl: logoUrl,
+    ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    extraMeta: [
+      `    <meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />`,
+      `    <meta name="keywords" content="LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, Malawi music platform, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, independent African music" />`,
+    ],
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'AboutPage',
+          '@id': `${PRODUCTION_ORIGIN}/about#webpage`,
+          url: `${PRODUCTION_ORIGIN}/about`,
+          name: aboutTitle,
+          description: aboutDesc,
+          about: { '@id': companyId },
+          mainEntity: { '@id': companyId },
+        },
+        companyOrgNode,
+        founderPersonNode,
+      ],
+    },
+  });
+  writeRouteHtml('about', aboutHtml);
+
+  // 5. Update sitemap.xml in dist/
+  const urls: Array<{ loc: string; priority: string }> = [
+    { loc: `${PRODUCTION_ORIGIN}/`, priority: '1.0' },
+    { loc: `${PRODUCTION_ORIGIN}/charts`, priority: '0.9' },
+    { loc: `${PRODUCTION_ORIGIN}/artists`, priority: '0.9' },
+    { loc: `${PRODUCTION_ORIGIN}/discover`, priority: '0.8' },
+    { loc: `${PRODUCTION_ORIGIN}/brownjnr`, priority: '0.85' },
+    { loc: `${PRODUCTION_ORIGIN}/about`, priority: '0.8' },
+    { loc: `${PRODUCTION_ORIGIN}/terms`, priority: '0.5' },
+    { loc: `${PRODUCTION_ORIGIN}/privacy`, priority: '0.5' },
+    { loc: `${PRODUCTION_ORIGIN}/copyright`, priority: '0.5' },
+  ];
+  for (const track of validTracks) {
+    urls.push({
+      loc: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(track.id))}`,
+      priority: '0.8',
+    });
+  }
+  for (const artist of validArtists) {
+    const key = String(artist.slug || artist.id);
+    urls.push({
+      loc: `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(key)}`,
+      priority: '0.8',
+    });
+  }
+  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map(
+      (u) =>
+        `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n    <priority>${u.priority}</priority>\n  </url>`
+    )
+    .join('\n')}\n</urlset>\n`;
+  fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
+
+  console.log(
+    `[generateShareCards] Generated ${trackCardsGenerated} track OpenGraph cards, ${artistCardsGenerated} artist cards, /charts, /about, and /brownjnr in dist/.`
+  );
+}
+
+main().catch((err) => {
+  console.warn('[generateShareCards] Non-fatal error while generating static OG cards:', err);
+});

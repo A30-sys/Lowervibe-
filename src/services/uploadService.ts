@@ -1,4 +1,4 @@
-import { doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 import {
   deleteObject,
   getDownloadURL,
@@ -15,6 +15,11 @@ import {
   optimizeCoverImageForStorage,
 } from './audioStorage';
 import { auth, db, storage } from './firebase';
+import {
+  CloudinaryBucketConfig,
+  StoragePoolConfig,
+  SupabaseStorageConfig,
+} from '../types';
 
 export const MAX_TRACK_AUDIO_BYTES = 120 * 1024 * 1024; // 120 MB (matches storage.rules)
 export const MAX_TRACK_COVER_BYTES = 10 * 1024 * 1024; // 10 MB (matches storage.rules)
@@ -23,14 +28,113 @@ export const MAX_RAW_IMAGE_INPUT_BYTES = 25 * 1024 * 1024; // 25 MB raw pre-comp
 
 // Server chunked upload & Firestore persistent mirror limits
 const MEDIA_CHUNK_BYTES = 384 * 1024; // 384 KB raw (~512 KB base64, well under Firestore 1 MB doc cap)
-const MAX_FIRESTORE_MIRROR_BYTES = 12 * 1024 * 1024; // Persist up to 12 MB directly in Firestore chunks
-const MAX_INLINE_TRACK_COVER_BYTES = 220 * 1024; // Safe inline fallback size for track coverArt on static hosting
+const MAX_FIRESTORE_MIRROR_BYTES = 12 * 1024 * 1024; // Emergency Firestore chunk fallback ceiling
+const MAX_INLINE_TRACK_COVER_BYTES = 300 * 1024; // Safe inline fallback size under Firestore 350KB album/track coverArt rule
 
-function getCloudinaryConfig(): { cloudName: string; uploadPreset: string } | null {
-  const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
-  const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
-  if (!cloudName || !uploadPreset) return null;
-  return { cloudName, uploadPreset };
+export const DEFAULT_STORAGE_POOL_CONFIG: StoragePoolConfig = {
+  id: 'storage',
+  primaryProvider: 'auto',
+  remoteMediaServerUrl: '',
+  cloudinaryBuckets: [],
+  supabaseBuckets: [],
+};
+
+let cachedStoragePoolConfig: StoragePoolConfig | null = null;
+let lastPoolFetchAt = 0;
+
+export function normalizeMediaServerUrl(rawUrl: string | undefined): string {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (!/^https?:\/\/.+/i.test(trimmed)) return '';
+  return trimmed;
+}
+
+export function setCachedStoragePoolConfig(next: StoragePoolConfig): void {
+  cachedStoragePoolConfig = next;
+  lastPoolFetchAt = Date.now();
+}
+
+export async function loadStoragePoolConfig(forceRefresh = false): Promise<StoragePoolConfig> {
+  const now = Date.now();
+  if (!forceRefresh && cachedStoragePoolConfig && now - lastPoolFetchAt < 15000) {
+    return cachedStoragePoolConfig;
+  }
+
+  let remoteConfig: Partial<StoragePoolConfig> | null = null;
+  try {
+    const snap = await getDoc(doc(db, 'config', 'storage'));
+    if (snap.exists()) {
+      remoteConfig = snap.data() as Partial<StoragePoolConfig>;
+    }
+  } catch {
+    // Non-fatal; fallback to env vars & defaults
+  }
+
+  const envRemoteUrl = normalizeMediaServerUrl(import.meta.env.VITE_REMOTE_MEDIA_SERVER_URL);
+  const remoteMediaServerUrl =
+    normalizeMediaServerUrl(remoteConfig?.remoteMediaServerUrl) || envRemoteUrl;
+
+  const envCloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
+  const envCloudPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
+  const mergedCloudinary: CloudinaryBucketConfig[] = Array.isArray(remoteConfig?.cloudinaryBuckets)
+    ? remoteConfig.cloudinaryBuckets.filter(
+        (b): b is CloudinaryBucketConfig =>
+          Boolean(b && b.cloudName?.trim() && b.uploadPreset?.trim())
+      )
+    : [];
+  if (
+    envCloudName &&
+    envCloudPreset &&
+    !mergedCloudinary.some(
+      (b) => b.cloudName === envCloudName && b.uploadPreset === envCloudPreset
+    )
+  ) {
+    mergedCloudinary.push({
+      id: 'env-cloudinary',
+      label: 'Env Cloudinary',
+      cloudName: envCloudName,
+      uploadPreset: envCloudPreset,
+      maxFileMb: 10,
+      active: true,
+    });
+  }
+
+  const envSupaUrl = normalizeMediaServerUrl(import.meta.env.VITE_SUPABASE_URL);
+  const envSupaKey = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const envSupaBucket = String(import.meta.env.VITE_SUPABASE_BUCKET || 'lowervibe-media').trim();
+  const mergedSupabase: SupabaseStorageConfig[] = Array.isArray(remoteConfig?.supabaseBuckets)
+    ? remoteConfig.supabaseBuckets.filter(
+        (b): b is SupabaseStorageConfig =>
+          Boolean(b && b.url?.trim() && b.anonKey?.trim() && b.bucket?.trim())
+      )
+    : [];
+  if (
+    envSupaUrl &&
+    envSupaKey &&
+    !mergedSupabase.some((b) => normalizeMediaServerUrl(b.url) === envSupaUrl && b.bucket === envSupaBucket)
+  ) {
+    mergedSupabase.push({
+      id: 'env-supabase',
+      label: 'Env Supabase',
+      url: envSupaUrl,
+      anonKey: envSupaKey,
+      bucket: envSupaBucket || 'lowervibe-media',
+      maxFileMb: 50,
+      active: true,
+    });
+  }
+
+  const resolved: StoragePoolConfig = {
+    id: 'storage',
+    primaryProvider: remoteConfig?.primaryProvider || 'auto',
+    remoteMediaServerUrl,
+    cloudinaryBuckets: mergedCloudinary,
+    supabaseBuckets: mergedSupabase,
+    updatedAt: remoteConfig?.updatedAt,
+  };
+  cachedStoragePoolConfig = resolved;
+  lastPoolFetchAt = now;
+  return resolved;
 }
 
 const ALLOWED_AUDIO_EXTENSIONS = new Set([
@@ -467,49 +571,191 @@ async function persistMediaToFirestore(params: {
   }
 }
 
-function createCloudinaryUploadController(params: {
+function deriveUploadFilename(
+  fileOrBlob: Blob | File,
+  contentType: string,
+  storagePath: string,
+  metadata?: UploadMetadata
+): string {
+  if (fileOrBlob instanceof File && fileOrBlob.name) {
+    return fileOrBlob.name;
+  }
+  const customOriginal = metadata?.customMetadata?.originalName;
+  if (typeof customOriginal === 'string' && /\.[a-z0-9]{2,5}$/i.test(customOriginal.trim())) {
+    return customOriginal.trim();
+  }
+  const pathBase = storagePath.split('/').pop();
+  if (pathBase && /\.[a-z0-9]{2,5}$/i.test(pathBase)) {
+    return pathBase;
+  }
+  const lower = contentType.toLowerCase();
+  if (lower.includes('webp')) return `upload_${Date.now()}.webp`;
+  if (lower.includes('png')) return `upload_${Date.now()}.png`;
+  if (lower.includes('jpeg') || lower.includes('jpg')) return `upload_${Date.now()}.jpg`;
+  if (lower.includes('mpeg') || lower.includes('mp3')) return `upload_${Date.now()}.mp3`;
+  if (lower.includes('mp4') || lower.includes('m4a')) return `upload_${Date.now()}.m4a`;
+  if (lower.includes('wav')) return `upload_${Date.now()}.wav`;
+  if (lower.includes('flac')) return `upload_${Date.now()}.flac`;
+  if (lower.includes('ogg')) return `upload_${Date.now()}.ogg`;
+  return `upload_${Date.now()}.bin`;
+}
+
+function sendCloudinaryXhr(params: {
+  cloudName: string;
+  uploadPreset: string;
+  resourceType: 'image' | 'video' | 'raw' | 'auto';
+  fileOrBlob: Blob | File;
+  filename: string;
+  contentType: string;
+  totalBytes: number;
+  isCanceled: () => boolean;
+  onProgress?: (snapshot: UploadProgressSnapshot) => void;
+  onXhrCreated: (xhr: XMLHttpRequest | null) => void;
+}): Promise<ResumableUploadResult> {
+  const formData = new FormData();
+  formData.append('file', params.fileOrBlob, params.filename);
+  formData.append('upload_preset', params.uploadPreset);
+
+  return new Promise<ResumableUploadResult>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    params.onXhrCreated(xhr);
+    xhr.open(
+      'POST',
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(params.cloudName)}/${params.resourceType}/upload`,
+      true
+    );
+    xhr.timeout = 180000;
+
+    xhr.upload.onprogress = (evt) => {
+      if (!evt.lengthComputable || params.isCanceled()) return;
+      const percent = Math.max(2, Math.min(98, Math.round((evt.loaded / evt.total) * 98)));
+      params.onProgress?.({
+        percent,
+        bytesTransferred: evt.loaded,
+        totalBytes: evt.total || params.totalBytes,
+        state: 'running',
+      });
+    };
+
+    xhr.onload = () => {
+      params.onXhrCreated(null);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as {
+            secure_url?: string;
+            url?: string;
+            public_id?: string;
+            bytes?: number;
+          };
+          const finalUrl = parsed.secure_url || parsed.url;
+          if (!finalUrl) {
+            reject(new Error('Cloudinary response did not include a file URL.'));
+            return;
+          }
+          const finalBytes = parsed.bytes || params.totalBytes;
+          params.onProgress?.({
+            percent: 100,
+            bytesTransferred: finalBytes,
+            totalBytes: finalBytes,
+            state: 'success',
+          });
+          resolve({
+            downloadUrl: finalUrl,
+            storagePath: `cloudinary/${parsed.public_id || makeAssetId('cld')}`,
+            bytes: finalBytes,
+            contentType: params.contentType,
+          });
+        } catch {
+          reject(new Error('Invalid response received from Cloudinary upload service.'));
+        }
+      } else {
+        let errDetail = xhr.statusText || `HTTP ${xhr.status}`;
+        try {
+          const parsedErr = JSON.parse(xhr.responseText || '{}') as {
+            error?: { message?: string };
+          };
+          if (parsedErr.error?.message) {
+            errDetail = parsedErr.error.message;
+          }
+        } catch {
+          // keep status text
+        }
+        reject(new Error(`Cloudinary upload failed (${xhr.status}): ${errDetail}`));
+      }
+    };
+
+    xhr.onerror = () => {
+      params.onXhrCreated(null);
+      reject(new Error('Network error uploading media to Cloudinary.'));
+    };
+
+    xhr.ontimeout = () => {
+      params.onXhrCreated(null);
+      reject(new Error('Cloudinary upload timed out.'));
+    };
+
+    xhr.onabort = () => {
+      params.onXhrCreated(null);
+      reject(new Error('Upload canceled.'));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+function createSupabaseUploadController(params: {
+  bucketConfig: SupabaseStorageConfig;
   storagePath: string;
   fileOrBlob: Blob | File;
   metadata?: UploadMetadata;
   onProgress?: (snapshot: UploadProgressSnapshot) => void;
 }): ResumableUploadController {
-  const config = getCloudinaryConfig();
   const contentType =
     params.metadata?.contentType || params.fileOrBlob.type || 'application/octet-stream';
   const totalBytes = Math.max(1, params.fileOrBlob.size);
+  const maxBytes = Math.max(1, params.bucketConfig.maxFileMb || 50) * 1024 * 1024;
+  const cleanUrl = normalizeMediaServerUrl(params.bucketConfig.url);
+  const bucketName = params.bucketConfig.bucket.trim();
+  const anonKey = params.bucketConfig.anonKey.trim();
 
   let canceled = false;
   let activeXhr: XMLHttpRequest | null = null;
 
   const promise = (async (): Promise<ResumableUploadResult> => {
-    if (!config) {
-      throw new Error('Cloudinary upload preset is not configured.');
+    if (!cleanUrl || !bucketName || !anonKey) {
+      throw new Error('Supabase storage bucket configuration is incomplete.');
+    }
+    if (totalBytes > maxBytes) {
+      throw new Error(
+        `File (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) exceeds ${params.bucketConfig.maxFileMb || 50} MB Supabase free tier limit.`
+      );
     }
 
-    params.onProgress?.({
-      percent: 3,
-      bytesTransferred: 0,
-      totalBytes,
-      state: 'running',
-    });
-
-    const formData = new FormData();
-    const filename =
-      params.fileOrBlob instanceof File && params.fileOrBlob.name
-        ? params.fileOrBlob.name
-        : `upload_${Date.now()}`;
-    formData.append('file', params.fileOrBlob, filename);
-    formData.append('upload_preset', config.uploadPreset);
+    const filename = deriveUploadFilename(
+      params.fileOrBlob,
+      contentType,
+      params.storagePath,
+      params.metadata
+    );
+    const cleanDir = params.storagePath
+      .split('/')
+      .slice(0, -1)
+      .map((seg) => sanitizeFilename(seg, 'media'))
+      .join('/');
+    const objectKey = `${cleanDir ? `${cleanDir}/` : ''}${Date.now()}_${sanitizeFilename(filename, 'file')}`;
+    const encodedKey = objectKey.split('/').map((s) => encodeURIComponent(s)).join('/');
+    const uploadEndpoint = `${cleanUrl}/storage/v1/object/${encodeURIComponent(bucketName)}/${encodedKey}`;
+    const publicUrl = `${cleanUrl}/storage/v1/object/public/${encodeURIComponent(bucketName)}/${encodedKey}`;
 
     return new Promise<ResumableUploadResult>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       activeXhr = xhr;
-      xhr.open(
-        'POST',
-        `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/auto/upload`,
-        true
-      );
-      xhr.timeout = 180000;
+      xhr.open('POST', uploadEndpoint, true);
+      xhr.setRequestHeader('apikey', anonKey);
+      xhr.setRequestHeader('Authorization', `Bearer ${anonKey}`);
+      xhr.setRequestHeader('x-upsert', 'true');
+      xhr.setRequestHeader('Content-Type', contentType);
+      xhr.timeout = 240000;
 
       xhr.upload.onprogress = (evt) => {
         if (!evt.lengthComputable || canceled) return;
@@ -525,91 +771,139 @@ function createCloudinaryUploadController(params: {
       xhr.onload = () => {
         activeXhr = null;
         if (xhr.status >= 200 && xhr.status < 300) {
-          try {
-            const parsed = JSON.parse(xhr.responseText || '{}') as {
-              secure_url?: string;
-              url?: string;
-              public_id?: string;
-              bytes?: number;
-            };
-            const finalUrl = parsed.secure_url || parsed.url;
-            if (!finalUrl) {
-              reject(new Error('Cloudinary response did not include a file URL.'));
-              return;
-            }
-            const finalBytes = parsed.bytes || totalBytes;
-            params.onProgress?.({
-              percent: 100,
-              bytesTransferred: finalBytes,
-              totalBytes: finalBytes,
-              state: 'success',
-            });
-            resolve({
-              downloadUrl: finalUrl,
-              storagePath: `cloudinary/${parsed.public_id || makeAssetId('cld')}`,
-              bytes: finalBytes,
-              contentType,
-            });
-          } catch {
-            reject(new Error('Invalid response received from Cloudinary upload service.'));
-          }
-        } else {
-          let errDetail = xhr.statusText || `HTTP ${xhr.status}`;
-          try {
-            const parsedErr = JSON.parse(xhr.responseText || '{}') as {
-              error?: { message?: string };
-            };
-            if (parsedErr.error?.message) {
-              errDetail = parsedErr.error.message;
-            }
-          } catch {
-            // keep status text
-          }
           params.onProgress?.({
-            percent: 0,
-            bytesTransferred: 0,
+            percent: 100,
+            bytesTransferred: totalBytes,
             totalBytes,
-            state: 'error',
+            state: 'success',
           });
-          reject(new Error(`Cloudinary upload failed: ${errDetail}`));
+          resolve({
+            downloadUrl: publicUrl,
+            storagePath: `supabase/${bucketName}/${objectKey}`,
+            bytes: totalBytes,
+            contentType,
+          });
+        } else {
+          reject(new Error(`Supabase upload failed (${xhr.status}): ${xhr.responseText || xhr.statusText}`));
         }
       };
 
       xhr.onerror = () => {
         activeXhr = null;
-        params.onProgress?.({
-          percent: 0,
-          bytesTransferred: 0,
-          totalBytes,
-          state: 'error',
-        });
-        reject(new Error('Network error uploading media to Cloudinary.'));
+        reject(new Error('Network error uploading media to Supabase storage.'));
       };
-
       xhr.ontimeout = () => {
         activeXhr = null;
-        params.onProgress?.({
-          percent: 0,
-          bytesTransferred: 0,
-          totalBytes,
-          state: 'error',
-        });
-        reject(new Error('Cloudinary upload timed out. Please retry on a stronger connection.'));
+        reject(new Error('Supabase upload timed out.'));
       };
-
       xhr.onabort = () => {
         activeXhr = null;
-        params.onProgress?.({
-          percent: 0,
-          bytesTransferred: 0,
-          totalBytes,
-          state: 'canceled',
-        });
         reject(new Error('Upload canceled.'));
       };
 
-      xhr.send(formData);
+      xhr.send(params.fileOrBlob);
     });
+  })();
+
+  return {
+    task: null,
+    promise,
+    pause: () => false,
+    resume: () => false,
+    cancel: () => {
+      if (canceled) return false;
+      canceled = true;
+      activeXhr?.abort();
+      return true;
+    },
+  };
+}
+
+function createCloudinaryUploadController(params: {
+  bucketConfig: CloudinaryBucketConfig;
+  storagePath: string;
+  fileOrBlob: Blob | File;
+  metadata?: UploadMetadata;
+  onProgress?: (snapshot: UploadProgressSnapshot) => void;
+}): ResumableUploadController {
+  const cloudName = params.bucketConfig.cloudName.trim();
+  const uploadPreset = params.bucketConfig.uploadPreset.trim();
+  const contentType =
+    params.metadata?.contentType || params.fileOrBlob.type || 'application/octet-stream';
+  const totalBytes = Math.max(1, params.fileOrBlob.size);
+  const maxBytes = Math.max(1, params.bucketConfig.maxFileMb || 10) * 1024 * 1024;
+
+  let canceled = false;
+  let activeXhr: XMLHttpRequest | null = null;
+
+  const promise = (async (): Promise<ResumableUploadResult> => {
+    if (!cloudName || !uploadPreset) {
+      throw new Error('Cloudinary upload preset is not configured.');
+    }
+    if (totalBytes > maxBytes) {
+      throw new Error(
+        `File (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) exceeds ${params.bucketConfig.maxFileMb || 10} MB limit on Cloudinary preset "${params.bucketConfig.label}".`
+      );
+    }
+
+    params.onProgress?.({
+      percent: 3,
+      bytesTransferred: 0,
+      totalBytes,
+      state: 'running',
+    });
+
+    const filename = deriveUploadFilename(
+      params.fileOrBlob,
+      contentType,
+      params.storagePath,
+      params.metadata
+    );
+
+    const primaryResourceType: 'image' | 'video' | 'auto' = contentType.startsWith('image/')
+      ? 'image'
+      : 'auto';
+
+    try {
+      return await sendCloudinaryXhr({
+        cloudName,
+        uploadPreset,
+        resourceType: primaryResourceType,
+        fileOrBlob: params.fileOrBlob,
+        filename,
+        contentType,
+        totalBytes,
+        isCanceled: () => canceled,
+        onProgress: params.onProgress,
+        onXhrCreated: (xhr) => {
+          activeXhr = xhr;
+        },
+      });
+    } catch (firstErr) {
+      if (canceled) throw firstErr;
+      // Some Cloudinary presets restrict /auto/upload on lossless audio (.wav/.flac/.aiff); retry explicit /video/upload
+      if (!contentType.startsWith('image/')) {
+        try {
+          return await sendCloudinaryXhr({
+            cloudName,
+            uploadPreset,
+            resourceType: 'video',
+            fileOrBlob: params.fileOrBlob,
+            filename,
+            contentType,
+            totalBytes,
+            isCanceled: () => canceled,
+            onProgress: params.onProgress,
+            onXhrCreated: (xhr) => {
+              activeXhr = xhr;
+            },
+          });
+        } catch {
+          // propagate original error to rotate to next provider/bucket
+        }
+      }
+      throw firstErr;
+    }
   })();
 
   return {
@@ -631,6 +925,7 @@ function createServerChunkedUploadController(params: {
   fileOrBlob: Blob | File;
   metadata?: UploadMetadata;
   onProgress?: (snapshot: UploadProgressSnapshot) => void;
+  remoteBaseUrl?: string;
 }): ResumableUploadController {
   const assetId = deriveAssetIdFromStoragePath(params.storagePath);
   const contentType =
@@ -639,6 +934,7 @@ function createServerChunkedUploadController(params: {
   const totalChunks = Math.max(1, Math.ceil(totalBytes / MEDIA_CHUNK_BYTES));
   const ownerId =
     auth.currentUser?.uid || params.metadata?.customMetadata?.ownerId || 'creator';
+  const cleanRemoteBase = normalizeMediaServerUrl(params.remoteBaseUrl);
 
   let paused = false;
   let canceled = false;
@@ -665,9 +961,10 @@ function createServerChunkedUploadController(params: {
         ownerId,
       });
 
-      xhr.open('POST', `/api/media/upload-chunk?${query.toString()}`, true);
+      const endpointUrl = `${cleanRemoteBase}/api/media/upload-chunk?${query.toString()}`;
+      xhr.open('POST', endpointUrl, true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.timeout = 25000;
+      xhr.timeout = 30000;
 
       xhr.upload.onprogress = (evt) => {
         if (!evt.lengthComputable || canceled || paused) return;
@@ -694,7 +991,7 @@ function createServerChunkedUploadController(params: {
               url?: string;
             };
             if (parsed.ok && typeof parsed.url === 'string' && parsed.url.startsWith('/api/media/')) {
-              resolve(parsed.url);
+              resolve(cleanRemoteBase ? `${cleanRemoteBase}${parsed.url}` : parsed.url);
               return;
             }
           } catch {
@@ -734,14 +1031,13 @@ function createServerChunkedUploadController(params: {
       state: 'running',
     });
 
-    let serverUrl = `/api/media/${assetId}`;
+    let serverUrl = cleanRemoteBase ? `${cleanRemoteBase}/api/media/${assetId}` : `/api/media/${assetId}`;
     let serverSucceeded = false;
     let serverError: unknown = null;
 
-    // For compact assets (<= 550 KB, e.g. avatars & covers), mirror cleanly in a single Firestore doc
-    // without competing with multi-chunk audio uploads.
+    // Skip Firestore mirroring when uploading to a dedicated Remote Media Node so 0% of Firestore 1 GiB quota is consumed
     const smallAssetMirrorPromise =
-      params.fileOrBlob.size <= 550 * 1024
+      !cleanRemoteBase && params.fileOrBlob.size <= 550 * 1024
         ? persistMediaToFirestore({
             assetId,
             fileOrBlob: params.fileOrBlob,
@@ -820,8 +1116,8 @@ function createServerChunkedUploadController(params: {
           smallAssetMirrorPromise,
           new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 3500)),
         ]);
-      } else if (params.fileOrBlob.size <= 4 * 1024 * 1024) {
-        // Non-blocking gentle backup after server upload succeeded so Firestore listeners never stall
+      } else if (!cleanRemoteBase && params.fileOrBlob.size <= 4 * 1024 * 1024) {
+        // Gentle backup only on same-origin ephemeral dev containers; skipped for dedicated remote disk nodes
         void persistMediaToFirestore({
           assetId,
           fileOrBlob: params.fileOrBlob,
@@ -839,20 +1135,26 @@ function createServerChunkedUploadController(params: {
 
       return {
         downloadUrl: serverUrl,
-        storagePath: `mediaAssets/${assetId}`,
+        storagePath: cleanRemoteBase ? `remoteMedia/${assetId}` : `mediaAssets/${assetId}`,
         bytes: totalBytes,
         contentType,
       };
     }
 
-    // Static hosting (no Express /api/media server) and no Firebase Storage / Cloudinary configured:
-    // Allow compact track cover art to embed cleanly as a data URI without needing a paid bucket.
-    const isTrackCover =
-      params.storagePath.includes('/cover/') &&
+    if (cleanRemoteBase) {
+      throw serverError instanceof Error
+        ? serverError
+        : new Error(`Remote Media Node (${cleanRemoteBase}) did not accept the upload.`);
+    }
+
+    // Static hosting (no Express /api/media server) and no external bucket succeeded:
+    // Allow compact compressed artwork and profile avatars to embed cleanly as a data URI without needing a paid bucket.
+    const isCompactInlineImage =
+      (params.storagePath.includes('/cover/') || params.storagePath.startsWith('avatars/')) &&
       contentType.startsWith('image/') &&
       params.fileOrBlob.size <= MAX_INLINE_TRACK_COVER_BYTES;
 
-    if (isTrackCover) {
+    if (isCompactInlineImage) {
       if (smallAssetMirrorPromise) {
         await Promise.race([
           smallAssetMirrorPromise,
@@ -874,6 +1176,37 @@ function createServerChunkedUploadController(params: {
       };
     }
 
+    // Even when running on static hosting without Express /api/media, persist files up to 12 MB
+    // directly in Firestore mediaAssets/{assetId} (+ chunks) as emergency fallback.
+    if (
+      serverError instanceof Error &&
+      serverError.message === 'MEDIA_SERVER_UNAVAILABLE' &&
+      params.fileOrBlob.size <= MAX_FIRESTORE_MIRROR_BYTES
+    ) {
+      const firestoreOk = smallAssetMirrorPromise
+        ? await smallAssetMirrorPromise
+        : await persistMediaToFirestore({
+            assetId,
+            fileOrBlob: params.fileOrBlob,
+            contentType,
+            ownerId,
+          });
+      if (firestoreOk) {
+        params.onProgress?.({
+          percent: 100,
+          bytesTransferred: totalBytes,
+          totalBytes,
+          state: 'success',
+        });
+        return {
+          downloadUrl: `/api/media/${assetId}`,
+          storagePath: `mediaAssets/${assetId}`,
+          bytes: totalBytes,
+          contentType,
+        };
+      }
+    }
+
     params.onProgress?.({
       percent: 0,
       bytesTransferred: 0,
@@ -885,11 +1218,11 @@ function createServerChunkedUploadController(params: {
       const isAudio = contentType.startsWith('audio/') || params.storagePath.includes('/audio/');
       if (isAudio) {
         throw new Error(
-          'Free file storage is not connected yet. Add free Cloudinary (VITE_CLOUDINARY_CLOUD_NAME & VITE_CLOUDINARY_UPLOAD_PRESET) or paste a direct HTTPS audio link (e.g. Archive.org or Supabase Storage).'
+          'Audio file exceeds the 12 MB Firestore emergency limit and no external storage node accepted it. Configure a free Remote Media Node (Termux/VPS + Cloudflare Tunnel), Supabase bucket, or Cloudinary preset in Admin Settings, or compress to MP3 under 12 MB.'
         );
       }
       throw new Error(
-        'Image upload storage is not connected yet. Add free Cloudinary (VITE_CLOUDINARY_CLOUD_NAME & VITE_CLOUDINARY_UPLOAD_PRESET) in .env.local before building.'
+        'Image upload storage could not save this file. Select an image under 12 MB or add a free external storage bucket in Admin Settings.'
       );
     }
 
@@ -933,10 +1266,10 @@ function createServerChunkedUploadController(params: {
 }
 
 /**
- * Creates a fast, resilient resumable upload task:
+ * Creates a fast, resilient zero-budget multi-provider upload task:
  * 1. Probes whether Firebase Storage bucket exists (cached 1.6s check).
- * 2. When Firebase Storage is not provisioned (404) or blocked, immediately uses our built-in
- *    chunked Express + Firestore media pipeline with real progress, pause/resume/cancel, and zero stalls.
+ * 2. Routes across free/zero-budget providers configured live in Admin Settings (`config/storage`):
+ *    Remote Media Node (Termux/PC/VPS + Cloudflare Tunnel) -> Supabase Free Pool -> Multi-Cloudinary Pool -> Local Node / Compact Inline / Firestore Emergency Fallback.
  */
 export function createResumableUpload(params: {
   storagePath: string;
@@ -951,22 +1284,114 @@ export function createResumableUpload(params: {
   let paused = false;
 
   const promise = (async (): Promise<ResumableUploadResult> => {
-    const bucketReady = await isFirebaseStorageBucketReady();
+    const [bucketReady, poolConfig] = await Promise.all([
+      isFirebaseStorageBucketReady(),
+      loadStoragePoolConfig(),
+    ]);
 
     if (canceled) {
       throw new Error('Upload canceled.');
     }
 
-    const createFallbackController = () =>
-      getCloudinaryConfig()
-        ? createCloudinaryUploadController(params)
-        : createServerChunkedUploadController(params);
+    const runFallbackPipeline = async (): Promise<ResumableUploadResult> => {
+      const tryRemoteNode = async (): Promise<ResumableUploadResult | null> => {
+        const remoteUrl = normalizeMediaServerUrl(poolConfig.remoteMediaServerUrl);
+        if (!remoteUrl) return null;
+        const remoteController = createServerChunkedUploadController({
+          ...params,
+          remoteBaseUrl: remoteUrl,
+        });
+        activeFallback = remoteController;
+        if (paused) remoteController.pause();
+        if (canceled) {
+          remoteController.cancel();
+          throw new Error('Upload canceled.');
+        }
+        try {
+          return await remoteController.promise;
+        } catch (err) {
+          if (canceled) throw err;
+          console.warn(
+            'Remote Media Node upload failed; rotating to next zero-budget storage provider:',
+            err instanceof Error ? err.message : err
+          );
+          return null;
+        }
+      };
+
+      const trySupabasePool = async (): Promise<ResumableUploadResult | null> => {
+        const activeBuckets = (poolConfig.supabaseBuckets || []).filter((b) => b.active);
+        for (const bucket of activeBuckets) {
+          const supaController = createSupabaseUploadController({
+            bucketConfig: bucket,
+            ...params,
+          });
+          activeFallback = supaController;
+          if (canceled) {
+            supaController.cancel();
+            throw new Error('Upload canceled.');
+          }
+          try {
+            return await supaController.promise;
+          } catch (err) {
+            if (canceled) throw err;
+            console.warn(
+              `Supabase bucket "${bucket.label || bucket.bucket}" failed; trying next:`,
+              err instanceof Error ? err.message : err
+            );
+          }
+        }
+        return null;
+      };
+
+      const tryCloudinaryPool = async (): Promise<ResumableUploadResult | null> => {
+        const activePresets = (poolConfig.cloudinaryBuckets || []).filter((b) => b.active);
+        for (const bucket of activePresets) {
+          const cldController = createCloudinaryUploadController({
+            bucketConfig: bucket,
+            ...params,
+          });
+          activeFallback = cldController;
+          if (canceled) {
+            cldController.cancel();
+            throw new Error('Upload canceled.');
+          }
+          try {
+            return await cldController.promise;
+          } catch (err) {
+            if (canceled) throw err;
+            console.warn(
+              `Cloudinary preset "${bucket.label || bucket.cloudName}" failed; trying next:`,
+              err instanceof Error ? err.message : err
+            );
+          }
+        }
+        return null;
+      };
+
+      const providerOrder: Array<() => Promise<ResumableUploadResult | null>> =
+        poolConfig.primaryProvider === 'supabase_pool'
+          ? [trySupabasePool, tryRemoteNode, tryCloudinaryPool]
+          : poolConfig.primaryProvider === 'cloudinary_pool'
+          ? [tryCloudinaryPool, trySupabasePool, tryRemoteNode]
+          : poolConfig.primaryProvider === 'firestore_emergency'
+          ? []
+          : [tryRemoteNode, trySupabasePool, tryCloudinaryPool];
+
+      for (const attemptProvider of providerOrder) {
+        const result = await attemptProvider();
+        if (result) return result;
+      }
+
+      const chunkedController = createServerChunkedUploadController(params);
+      activeFallback = chunkedController;
+      if (paused) chunkedController.pause();
+      if (canceled) chunkedController.cancel();
+      return chunkedController.promise;
+    };
 
     if (!bucketReady) {
-      activeFallback = createFallbackController();
-      if (paused) activeFallback.pause();
-      if (canceled) activeFallback.cancel();
-      return activeFallback.promise;
+      return runFallbackPipeline();
     }
 
     // Firebase Storage bucket exists — try native Firebase Storage resumable upload with fast fallback
@@ -1068,11 +1493,7 @@ export function createResumableUpload(params: {
       if (err instanceof Error && err.message === 'STORAGE_STALL_FALLBACK' && !canceled) {
         cachedStorageBucketAvailable = false;
         activeFirebaseTask = null;
-        activeFallback = getCloudinaryConfig()
-          ? createCloudinaryUploadController(params)
-          : createServerChunkedUploadController(params);
-        if (paused) activeFallback.pause();
-        return activeFallback.promise;
+        return runFallbackPipeline();
       }
       throw err;
     }
@@ -1162,6 +1583,7 @@ export async function uploadTrackCoverArtwork(params: {
       customMetadata: {
         trackId: params.trackId,
         ownerId: safeOwner,
+        originalName: safeName,
       },
     },
     onProgress: params.onProgress,
@@ -1245,7 +1667,22 @@ export async function deleteUploadedStoragePaths(
   await Promise.all(
     validPaths.map(async (storagePath) => {
       try {
-        if (storagePath.startsWith('cloudinary/') || storagePath.startsWith('inline/')) {
+        if (
+          storagePath.startsWith('cloudinary/') ||
+          storagePath.startsWith('inline/') ||
+          storagePath.startsWith('supabase/')
+        ) {
+          return;
+        }
+        if (storagePath.startsWith('remoteMedia/')) {
+          const assetId = storagePath.slice('remoteMedia/'.length);
+          const cfg = await loadStoragePoolConfig().catch(() => null);
+          const remoteBase = normalizeMediaServerUrl(cfg?.remoteMediaServerUrl);
+          if (assetId && remoteBase) {
+            fetch(`${remoteBase}/api/media/${encodeURIComponent(assetId)}`, {
+              method: 'DELETE',
+            }).catch(() => {});
+          }
           return;
         }
         if (storagePath.startsWith('mediaAssets/')) {

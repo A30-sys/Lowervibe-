@@ -272,10 +272,95 @@ service cloud.firestore {
           'scheduledPublishDate',
           'downloadable',
           'artworkRightsConfirmed',
+          'albumId',
+          'albumTitle',
+          'trackNumber',
           'releaseDate',
           'updatedAt'
         ])
         && (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 160));
+    }
+
+    function isValidAlbumCreate(data, uid) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'artistId',
+          'artistName',
+          'uploadedByUserId',
+          'albumType',
+          'coverArt',
+          'genre',
+          'releaseDate',
+          'trackIds',
+          'trackCount',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'artistId',
+          'artistName',
+          'artistAvatar',
+          'uploadedByUserId',
+          'albumType',
+          'coverArt',
+          'storageCoverPath',
+          'genre',
+          'mood',
+          'region',
+          'releaseDate',
+          'description',
+          'trackIds',
+          'trackCount',
+          'plays',
+          'likes',
+          'isDraft',
+          'moderationStatus',
+          'artworkRightsConfirmed',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uploadedByUserId == uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128
+        && data.artistName is string && data.artistName.size() > 0 && data.artistName.size() <= 120
+        && data.albumType in ['album', 'ep', 'mixtape', 'single_collection']
+        && data.coverArt is string && data.coverArt.size() > 0 && data.coverArt.size() <= 350000
+        && data.genre is string && data.genre.size() > 0 && data.genre.size() <= 80
+        && data.releaseDate is string && data.releaseDate.size() >= 4 && data.releaseDate.size() <= 40
+        && data.trackIds is list && data.trackIds.size() >= 1 && data.trackIds.size() <= 50 && data.trackIds[0] is string
+        && data.trackCount is number && data.trackCount >= 1 && data.trackCount <= 50
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && (isArtistDocOwnedBy(data.artistId, uid) || hasLegacyUserArtistLink(data.artistId, uid) || isAdmin());
+    }
+
+    function isValidAlbumOwnerUpdate(data, prev) {
+      return data.uploadedByUserId == prev.uploadedByUserId
+        && data.artistId == prev.artistId
+        && data.diff(prev).affectedKeys().hasOnly([
+          'title',
+          'artistName',
+          'artistAvatar',
+          'albumType',
+          'coverArt',
+          'storageCoverPath',
+          'genre',
+          'mood',
+          'region',
+          'releaseDate',
+          'description',
+          'trackIds',
+          'trackCount',
+          'isDraft',
+          'moderationStatus',
+          'artworkRightsConfirmed',
+          'updatedAt'
+        ])
+        && (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 160))
+        && (!('albumType' in data) || data.albumType in ['album', 'ep', 'mixtape', 'single_collection'])
+        && (!('trackIds' in data) || (data.trackIds is list && data.trackIds.size() >= 1 && data.trackIds.size() <= 50 && data.trackIds[0] is string));
     }
 
     // Users Collection: strictly owner or admin read; ONLY the owner can edit personal details
@@ -428,6 +513,28 @@ service cloud.firestore {
       );
 
       allow delete: if isValidId(trackId) && (isAdmin() || (isSignedIn() && resource.data.uploadedByUserId == request.auth.uid));
+    }
+
+    // Albums Catalog: public read; ONLY owner edits album metadata/tracklist; admin moderates status
+    match /albums/{albumId} {
+      allow read: if true;
+      allow create: if isValidId(albumId)
+        && isSignedIn()
+        && request.resource.data.id == albumId
+        && isValidAlbumCreate(request.resource.data, request.auth.uid);
+      allow update: if isValidId(albumId) && (
+        (
+          isSignedIn()
+          && resource.data.uploadedByUserId == request.auth.uid
+          && isValidAlbumOwnerUpdate(request.resource.data, resource.data)
+        )
+        || (
+          isSignedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plays', 'likes'])
+        )
+        || isAdmin()
+      );
+      allow delete: if isValidId(albumId) && (isAdmin() || (isSignedIn() && resource.data.uploadedByUserId == request.auth.uid));
     }
 
     // Persistent Media Assets & Chunks (tracks, cover art, avatars, banners; zero PII)
@@ -683,6 +790,63 @@ service cloud.firestore {
         && (!('userAgent' in request.resource.data) || (request.resource.data.userAgent is string && request.resource.data.userAgent.size() <= 200))
         && (!('followingArtistIds' in request.resource.data) || (request.resource.data.followingArtistIds is list && request.resource.data.followingArtistIds.size() <= 500));
       allow delete: if isValidId(tokenId) && ((isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
+    }
+
+    // Founder & Company Bookings (John Innocent George / brownjnr & LOWERVIBE Media House)
+    function isValidFounderBookingCreate(data, bookingId) {
+      return data.keys().hasOnly([
+          'id',
+          'clientName',
+          'contact',
+          'organization',
+          'serviceType',
+          'preferredDate',
+          'budget',
+          'message',
+          'status',
+          'userId',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'clientName',
+          'contact',
+          'serviceType',
+          'message',
+          'status',
+          'createdAt'
+        ])
+        && data.id == bookingId
+        && data.status == 'new'
+        && data.clientName is string
+        && data.clientName.size() >= 2
+        && data.clientName.size() <= 100
+        && data.contact is string
+        && data.contact.size() >= 4
+        && data.contact.size() <= 120
+        && data.serviceType in [
+          'web_app_development',
+          'music_platform_partnership',
+          'artist_promotion_event',
+          'brand_collaboration',
+          'other'
+        ]
+        && data.message is string
+        && data.message.size() >= 10
+        && data.message.size() <= 2000
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40
+        && (!('organization' in data) || (data.organization is string && data.organization.size() <= 120))
+        && (!('preferredDate' in data) || (data.preferredDate is string && data.preferredDate.size() <= 40))
+        && (!('budget' in data) || (data.budget is string && data.budget.size() <= 80))
+        && (!('userId' in data) || data.userId == null || (isSignedIn() && data.userId == request.auth.uid));
+    }
+
+    match /bookings/{bookingId} {
+      allow create: if isValidId(bookingId) && isValidFounderBookingCreate(request.resource.data, bookingId);
+      allow read: if isAdmin() || (isSignedIn() && 'userId' in resource.data && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
     }
   }
 }

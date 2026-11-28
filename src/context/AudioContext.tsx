@@ -33,6 +33,7 @@ import { requestServerApprovalToken, requestServerPayoutToken } from '../service
 import { durableDeleteDoc, durableSetDoc, durableUpdateDoc, flushPendingSyncOperations } from '../services/reliableSync';
 import { detectDefaultCountry } from '../data/regions';
 import {
+  Album,
   Artist,
   ArtistClaim,
   ArtistEvent,
@@ -55,6 +56,7 @@ import {
   TrackComment,
 } from '../types';
 import { formatTime } from '../utils/formatters';
+import { resolveMediaAudioFallbackUrl } from '../utils/mediaRecovery';
 import {
   DEFAULT_ARTWORK_SVG,
   DEFAULT_AVATAR_SVG,
@@ -99,6 +101,7 @@ interface ResumePlaybackState {
 
 interface AudioContextType {
   tracks: Track[];
+  albums: Album[];
   artists: Artist[];
   playlists: Playlist[];
   events: ArtistEvent[];
@@ -213,6 +216,12 @@ interface AudioContextType {
     trackData: Omit<Track, 'id' | 'plays' | 'likes' | 'reposts' | 'releaseDate' | 'comments'> &
       Partial<Pick<Track, 'id' | 'plays' | 'likes' | 'reposts' | 'releaseDate' | 'comments'>>
   ) => Promise<Track>;
+  saveNewAlbum: (
+    albumData: Omit<Album, 'id' | 'plays' | 'likes' | 'createdAt'> &
+      Partial<Pick<Album, 'id' | 'plays' | 'likes' | 'createdAt'>>
+  ) => Promise<Album>;
+  updateAlbum: (albumId: string, updates: Partial<Album>) => Promise<void>;
+  deleteAlbum: (albumId: string, options?: { deleteTracks?: boolean }) => Promise<{ success: boolean; error?: string }>;
   updateArtistProfile: (artistId: string, updates: Partial<Artist>) => Promise<{ success: boolean; error?: string }>;
   deleteArtistProfile: (artistId: string) => Promise<{ success: boolean; deletedTracks: number; error?: string }>;
   updateTrack: (trackId: string, updates: Partial<Track>) => Promise<void>;
@@ -666,6 +675,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [catalogReloadNonce, setCatalogReloadNonce] = useState<number>(0);
 
   const [tracks, setTracks] = useState<Track[]>(initialTracksSnapshot);
+  const [albums, setAlbums] = useState<Album[]>(() => {
+    try {
+      const saved = localStorage.getItem('lowervibe_albums_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (a: Album) => !isRemovedDemoArtistValue(a?.artistId) && !isRemovedDemoArtistValue(a?.artistName)
+          );
+        }
+      }
+    } catch {}
+    return [];
+  });
   const [offlineTrackIds, setOfflineTrackIds] = useState<string[]>([]);
   const tracksCountRef = useRef<number>(initialTracksSnapshot.length);
   tracksCountRef.current = tracks.length;
@@ -1468,6 +1491,27 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       () => {}
     );
 
+    const unsubAlbums = onSnapshot(
+      query(collection(db, 'albums'), limit(200)),
+      (snap) => {
+        const loadedAlbums = snap.docs
+          .map((d) => ({ ...(d.data() as Omit<Album, 'id'>), id: d.id } as Album))
+          .filter(
+            (a) =>
+              !isRemovedDemoArtistValue(a.artistId) &&
+              !isRemovedDemoArtistValue(a.artistName)
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.createdAt || b.releaseDate || 0).getTime() -
+              new Date(a.createdAt || a.releaseDate || 0).getTime()
+          );
+        setAlbums(loadedAlbums);
+        safeCacheSnapshotWrite('lowervibe_albums_v1', loadedAlbums, 120);
+      },
+      () => {}
+    );
+
     const unsubPlatformConfig = onSnapshot(
       doc(db, 'config', 'platform'),
       (snap) => {
@@ -1486,6 +1530,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       unsubTracks();
       unsubArtists();
+      unsubAlbums();
       unsubPublicPlaylists();
       unsubEvents();
       unsubPlatformConfig();
@@ -2222,7 +2267,21 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     syncMediaSessionPositionState(startPos, resolvedDuration, playbackRate);
 
-    const resolvedAudioUrl = offlineBlobUrl || track.audioUrl;
+    let resolvedAudioUrl = offlineBlobUrl || track.audioUrl;
+
+    if (!offlineBlobUrl && resolvedAudioUrl?.startsWith('/api/media/')) {
+      try {
+        const probe = await fetch(resolvedAudioUrl, { method: 'HEAD' });
+        const ct = (probe.headers.get('content-type') || '').toLowerCase();
+        if (!probe.ok || ct.includes('text/html')) {
+          const recovered = await resolveMediaAudioFallbackUrl(resolvedAudioUrl);
+          if (recovered) resolvedAudioUrl = recovered;
+        }
+      } catch {
+        const recovered = await resolveMediaAudioFallbackUrl(resolvedAudioUrl);
+        if (recovered) resolvedAudioUrl = recovered;
+      }
+    }
 
     if (!resolvedAudioUrl) {
       setIsPlaying(false);
@@ -2935,7 +2994,21 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     try {
       if (track.audioUrl) {
-        const res = await fetch(track.audioUrl);
+        let downloadSource = track.audioUrl;
+        if (downloadSource.startsWith('/api/media/')) {
+          try {
+            const probe = await fetch(downloadSource, { method: 'HEAD' });
+            const ct = (probe.headers.get('content-type') || '').toLowerCase();
+            if (!probe.ok || ct.includes('text/html')) {
+              const recovered = await resolveMediaAudioFallbackUrl(downloadSource);
+              if (recovered) downloadSource = recovered;
+            }
+          } catch {
+            const recovered = await resolveMediaAudioFallbackUrl(downloadSource);
+            if (recovered) downloadSource = recovered;
+          }
+        }
+        const res = await fetch(downloadSource);
         if (res.ok) {
           const blob = await res.blob();
           setActiveDownload((prev) => (prev ? { ...prev, progress: 80 } : prev));
@@ -3191,6 +3264,103 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return newTrack;
     } catch (err) {
       throw new Error(formatFirebaseError(err, 'Could not save track'));
+    }
+  };
+
+  const saveNewAlbum = async (
+    albumData: Omit<Album, 'id' | 'plays' | 'likes' | 'createdAt'> &
+      Partial<Pick<Album, 'id' | 'plays' | 'likes' | 'createdAt'>>
+  ): Promise<Album> => {
+    if (!currentUser || !auth.currentUser || auth.currentUser.uid !== currentUser.id) {
+      throw new Error('Authentication required: sign in to publish albums.');
+    }
+    const nowIso = new Date().toISOString();
+    const albumId = albumData.id || `album-${Date.now()}`;
+    const newAlbum: Album = {
+      ...albumData,
+      id: albumId,
+      uploadedByUserId: albumData.uploadedByUserId || currentUser.id,
+      artistName: cleanArtistDisplayName(albumData.artistName),
+      plays: albumData.plays ?? 0,
+      likes: albumData.likes ?? 0,
+      createdAt: albumData.createdAt || nowIso,
+      updatedAt: albumData.updatedAt || nowIso,
+    };
+
+    try {
+      await setDoc(doc(db, 'albums', albumId), newAlbum, { merge: true });
+      setAlbums((prev) => [newAlbum, ...prev.filter((a) => a.id !== albumId)]);
+      addAuditLog(
+        'UPLOAD_ALBUM',
+        'track',
+        albumId,
+        `Uploaded ${newAlbum.albumType.toUpperCase()} "${newAlbum.title}" (${newAlbum.trackCount} tracks) by ${newAlbum.artistName}`
+      );
+      if (!newAlbum.isDraft) {
+        const notifId = `notif-album-${albumId}-${Date.now()}`;
+        const label =
+          newAlbum.albumType === 'ep'
+            ? 'EP'
+            : newAlbum.albumType === 'mixtape'
+            ? 'Mixtape'
+            : 'Album';
+        setDoc(doc(db, 'notifications', notifId), {
+          id: notifId,
+          userId: 'all',
+          type: 'new_release',
+          title: `New ${label}: ${newAlbum.title}`,
+          message: `${newAlbum.artistName} just released the ${newAlbum.trackCount}-track ${label} "${newAlbum.title}" on LOWERVIBE.`,
+          readBy: currentUser?.id ? [currentUser.id] : [],
+          createdAt: nowIso,
+          createdBy: currentUser?.email || newAlbum.artistName,
+          actionRoute: `/artists/${encodeURIComponent(newAlbum.artistId)}`,
+        }).catch(() => {});
+      }
+      return newAlbum;
+    } catch (err) {
+      throw new Error(formatFirebaseError(err, 'Could not save album'));
+    }
+  };
+
+  const updateAlbum = async (albumId: string, updates: Partial<Album>): Promise<void> => {
+    const target = albums.find((a) => a.id === albumId);
+    const isAdminUser = isVerifiedAdminGoogleSession();
+    const isOwnerUser = Boolean(
+      currentUser && target && (target.uploadedByUserId === currentUser.id || isUserOwnerOfArtist(target.artistId))
+    );
+    if (!target || (!isOwnerUser && !isAdminUser)) {
+      throw new Error('Permission denied: only the album owner or admin can edit this release.');
+    }
+    const payload = { ...updates, updatedAt: new Date().toISOString() };
+    await updateDoc(doc(db, 'albums', albumId), payload);
+    setAlbums((prev) => prev.map((a) => (a.id === albumId ? { ...a, ...payload } : a)));
+  };
+
+  const deleteAlbum = async (
+    albumId: string,
+    options?: { deleteTracks?: boolean }
+  ): Promise<{ success: boolean; error?: string }> => {
+    const target = albums.find((a) => a.id === albumId);
+    const isAdminUser = isVerifiedAdminGoogleSession();
+    const isOwnerUser = Boolean(
+      currentUser && target && (target.uploadedByUserId === currentUser.id || isUserOwnerOfArtist(target.artistId))
+    );
+    if (target && !isOwnerUser && !isAdminUser) {
+      return { success: false, error: 'Permission denied: only the owner or admin can delete this album.' };
+    }
+    try {
+      await deleteDoc(doc(db, 'albums', albumId));
+      setAlbums((prev) => prev.filter((a) => a.id !== albumId));
+      if (options?.deleteTracks && target?.trackIds?.length) {
+        for (const tid of target.trackIds) {
+          await deleteDoc(doc(db, 'tracks', tid)).catch(() => {});
+        }
+        const removedSet = new Set(target.trackIds);
+        setTracks((prev) => prev.filter((t) => !removedSet.has(t.id)));
+      }
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: formatFirebaseError(err, 'Could not delete album') };
     }
   };
 
@@ -4749,6 +4919,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addNewArtist,
         addNewTrack,
         saveNewTrack,
+        albums,
+        saveNewAlbum,
+        updateAlbum,
+        deleteAlbum,
         updateArtistProfile,
         deleteArtistProfile,
         updateTrack,

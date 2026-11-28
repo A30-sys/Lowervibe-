@@ -707,11 +707,175 @@ function stripExistingSeoTags(html: string): string {
     .replace(/<title>[\s\S]*?<\/title>/i, '')
     .replace(/<link\s+rel="canonical"[^>]*>/gi, '')
     .replace(/<meta\s+name="description"[^>]*>/gi, '')
+    .replace(/<meta\s+name="keywords"[^>]*>/gi, '')
+    .replace(/<meta\s+name="author"[^>]*>/gi, '')
+    .replace(/<meta\s+name="robots"[^>]*>/gi, '')
     .replace(/<meta\s+property="og:[^"]+"[^>]*>/gi, '')
     .replace(/<meta\s+property="profile:[^"]+"[^>]*>/gi, '')
     .replace(/<meta\s+property="music:[^"]+"[^>]*>/gi, '')
     .replace(/<meta\s+name="twitter:[^"]+"[^>]*>/gi, '')
     .replace(/<script\s+id="lv-structured-data"[\s\S]*?<\/script>/gi, '');
+}
+
+function extractFounderSocialSameAs(founderDoc: Record<string, any> | null | undefined): string[] {
+  const socials = founderDoc?.socials;
+  if (!socials || typeof socials !== 'object') return [];
+  const out: string[] = [];
+  for (const val of Object.values(socials)) {
+    if (typeof val !== 'string') continue;
+    const trimmed = val.trim();
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      out.push(trimmed);
+    }
+  }
+  return Array.from(new Set(out));
+}
+
+function injectFounderOrAboutSeoHtml(
+  html: string,
+  founderDoc: Record<string, any> | null | undefined,
+  req: express.Request,
+  pageType: 'founder' | 'about'
+): string {
+  const origin = resolveRequestOrigin(req);
+  const sameAs = extractFounderSocialSameAs(founderDoc);
+  const logoImg = `${origin}/icons/pwa-512x512.png`;
+  const photoImg = resolveSeoPublicImage(founderDoc?.photoUrl, origin, undefined);
+  const personId = `${origin}/brownjnr#person`;
+  const orgId = `${origin}/about#organization`;
+
+  const bioText =
+    typeof founderDoc?.bio === 'string' && founderDoc.bio.trim()
+      ? founderDoc.bio.trim()
+      : 'John Innocent George, widely known as brownjnr, is an 18-year-old Malawian software developer and founder born on February 8, 2008 in Nsanje Boma, TA Ngabu. Educated at Chekerere Community Day Secondary School, he founded LOWERVIBE Media House to empower independent artists in Malawi and across Africa.';
+
+  const personNode: Record<string, unknown> = {
+    '@type': 'Person',
+    '@id': personId,
+    name: 'John Innocent George',
+    alternateName: ['brownjnr', '@brownjnr'],
+    birthDate: '2008-02-08',
+    birthPlace: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+    homeLocation: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+    nationality: 'Malawian',
+    alumniOf: {
+      '@type': 'EducationalOrganization',
+      name: 'Chekerere Community Day Secondary School',
+    },
+    jobTitle: 'Founder, Owner & Lead Developer',
+    email: 'mailto:odulamw@gmail.com',
+    url: `${origin}/brownjnr`,
+    image: photoImg,
+    description: bioText,
+    worksFor: { '@id': orgId },
+    knowsAbout: [
+      'Full-Stack Web Development',
+      'Progressive Web Apps',
+      'Music Streaming Architecture',
+      'React & TypeScript',
+      'Malawian Independent Music',
+    ],
+    ...(sameAs.length > 0 ? { sameAs } : {}),
+  };
+
+  const orgNode: Record<string, unknown> = {
+    '@type': 'Organization',
+    '@id': orgId,
+    name: 'LOWERVIBE Media House',
+    alternateName: 'LOWERVIBE',
+    url: `${origin}/`,
+    logo: { '@type': 'ImageObject', url: logoImg, width: 512, height: 512 },
+    email: 'odulamw@gmail.com',
+    foundingDate: '2025',
+    founder: { '@id': personId },
+    foundingLocation: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: 'Nsanje Boma, TA Ngabu, M1 Road',
+      addressLocality: 'Nsanje',
+      addressRegion: 'Southern Region',
+      addressCountry: 'MW',
+    },
+    areaServed: ['Malawi', 'Africa', 'Worldwide'],
+    ...(sameAs.length > 0 ? { sameAs } : {}),
+  };
+
+  const isFounder = pageType === 'founder';
+  const canonicalUrl = isFounder ? `${origin}/brownjnr` : `${origin}/about`;
+  const title = isFounder
+    ? 'John Innocent George (brownjnr) — Founder of LOWERVIBE'
+    : 'About LOWERVIBE Media House — Independent African Music';
+  const description = truncateSeoText(
+    isFounder
+      ? '18-year-old founder & developer of LOWERVIBE Media House from Nsanje Boma, TA Ngabu, Malawi. Chekerere CDSS alumnus — book software & music projects.'
+      : 'Learn about LOWERVIBE Media House in Nsanje Boma, TA Ngabu, Malawi, founded by John Innocent George (brownjnr) for independent African musicians and listeners.',
+    160
+  );
+  const keywords = isFounder
+    ? 'John Innocent George, brownjnr, John George Malawi, LOWERVIBE founder, LOWERVIBE Media House, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, Malawi developer, book brownjnr'
+    : 'LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, Malawi music platform, Nsanje Boma, TA Ngabu, African independent music';
+  const image = isFounder ? photoImg : logoImg;
+  const imageAlt = isFounder ? 'John Innocent George (brownjnr) — LOWERVIBE' : 'LOWERVIBE Media House';
+
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      isFounder
+        ? {
+            '@type': 'ProfilePage',
+            '@id': `${canonicalUrl}#profile`,
+            url: canonicalUrl,
+            name: title,
+            description,
+            mainEntity: { '@id': personId },
+          }
+        : {
+            '@type': 'AboutPage',
+            '@id': `${canonicalUrl}#webpage`,
+            url: canonicalUrl,
+            name: title,
+            description,
+            about: { '@id': orgId },
+            mainEntity: { '@id': orgId },
+          },
+      personNode,
+      orgNode,
+    ],
+  };
+
+  const headInject = [
+    `<title>${escapeHtmlAttr(title)}</title>`,
+    `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />`,
+    `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
+    `<meta name="keywords" content="${escapeHtmlAttr(keywords)}" />`,
+    `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta property="og:type" content="${isFounder ? 'profile' : 'website'}" />`,
+    `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:site_name" content="LOWERVIBE" />`,
+    `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
+    `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<meta property="og:image" content="${escapeHtmlAttr(image)}" />`,
+    image.startsWith('https://') ? `<meta property="og:image:secure_url" content="${escapeHtmlAttr(image)}" />` : '',
+    `<meta property="og:image:width" content="512" />`,
+    `<meta property="og:image:height" content="512" />`,
+    `<meta property="og:image:alt" content="${escapeHtmlAttr(imageAlt)}" />`,
+    isFounder ? `<meta property="profile:first_name" content="John" />` : '',
+    isFounder ? `<meta property="profile:last_name" content="George" />` : '',
+    isFounder ? `<meta property="profile:username" content="brownjnr" />` : '',
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(image)}" />`,
+    `<meta name="twitter:image:alt" content="${escapeHtmlAttr(imageAlt)}" />`,
+    `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`,
+  ]
+    .filter(Boolean)
+    .join('\n    ');
+
+  const stripped = stripExistingSeoTags(html);
+  return stripped.replace('</head>', `    ${headInject}\n  </head>`);
 }
 
 function injectArtistSeoHtml(
@@ -1607,7 +1771,43 @@ async function startServer() {
     });
   });
 
-  // 2b. Fast Chunked Resumable Media Upload Endpoint
+  // 2b. Fast Chunked Resumable Media Upload Endpoint (+ Cross-Origin support for Termux / Free Cloudflare Tunnel Media Nodes)
+  app.use(['/api/media', '/api/media-stats'], (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Range, X-Asset-Id, X-Chunk-Index, X-Total-Chunks, X-Media-Content-Type, X-Owner-Id'
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/media-stats', (_req, res) => {
+    try {
+      const files = fs.readdirSync(MEDIA_DIR).filter((name) => name.endsWith('.bin'));
+      let totalBytes = 0;
+      for (const file of files) {
+        try {
+          totalBytes += fs.statSync(path.join(MEDIA_DIR, file)).size;
+        } catch {}
+      }
+      res.status(200).json({
+        ok: true,
+        storageMode: 'local_disk_node',
+        filesCount: files.length,
+        totalBytes,
+        totalMb: Math.round((totalBytes / (1024 * 1024)) * 100) / 100,
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Stats failed.' });
+    }
+  });
+
   app.post(
     '/api/media/upload-chunk',
     express.raw({ type: 'application/octet-stream', limit: '4mb' }),
@@ -1723,7 +1923,36 @@ async function startServer() {
     }
   );
 
-  // 2c. Serve Media with HTTP Range (206 Partial Content) + Firestore REST Fallback
+  // 2c. Serve Media with HTTP Range (206 Partial Content) + HEAD + Firestore REST Fallback
+  app.head('/api/media/:assetId', async (req, res) => {
+    const assetId = String(req.params.assetId || '').trim();
+    if (!isSafeMediaId(assetId)) {
+      res.status(400).end();
+      return;
+    }
+    const filePath = path.join(MEDIA_DIR, `${assetId}.bin`);
+    const metaPath = path.join(MEDIA_DIR, `${assetId}.meta.json`);
+    let meta: MediaMeta | null = null;
+    if (fs.existsSync(filePath) && fs.existsSync(metaPath)) {
+      try {
+        meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as MediaMeta;
+      } catch {}
+    }
+    if (!meta || !fs.existsSync(filePath)) {
+      const recovered = await fetchMediaFromFirestoreRest(assetId);
+      if (!recovered) {
+        res.status(404).end();
+        return;
+      }
+      meta = recovered.meta;
+    }
+    const stat = fs.statSync(filePath);
+    res.setHeader('Content-Type', meta.contentType || 'application/octet-stream');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.status(200).end();
+  });
+
   app.get('/api/media/:assetId', async (req, res) => {
     const assetId = String(req.params.assetId || '').trim();
     if (!isSafeMediaId(assetId)) {
@@ -2856,6 +3085,34 @@ async function startServer() {
       }
     });
 
+    app.get(['/brownjnr', '/founder', '/developer'], async (req, res, next) => {
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawTemplate = fs.readFileSync(indexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const founderDoc = await firestoreGetDocRest('config/founderProfile');
+        const seoHtml = injectFounderOrAboutSeoHtml(transformed, founderDoc, req, 'founder');
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
+    app.get('/about', async (req, res, next) => {
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawTemplate = fs.readFileSync(indexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const founderDoc = await firestoreGetDocRest('config/founderProfile');
+        const seoHtml = injectFounderOrAboutSeoHtml(transformed, founderDoc, req, 'about');
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.get(['/artists/:slug', '/a/:slug', '/artist/:slug'], async (req, res, next) => {
       try {
         const slug = String(req.params.slug || '').trim();
@@ -2940,6 +3197,40 @@ async function startServer() {
             genre: resolvedGenre || genre,
             trackId,
           });
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html',
+              'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+            })
+            .end(seoHtml);
+        } catch {
+          res.sendFile(distIndexPath);
+        }
+      });
+
+      app.get(['/brownjnr', '/founder', '/developer'], async (req, res) => {
+        try {
+          const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+          const founderDoc = await firestoreGetDocRest('config/founderProfile');
+          const seoHtml = injectFounderOrAboutSeoHtml(rawHtml, founderDoc, req, 'founder');
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html',
+              'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+            })
+            .end(seoHtml);
+        } catch {
+          res.sendFile(distIndexPath);
+        }
+      });
+
+      app.get('/about', async (req, res) => {
+        try {
+          const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+          const founderDoc = await firestoreGetDocRest('config/founderProfile');
+          const seoHtml = injectFounderOrAboutSeoHtml(rawHtml, founderDoc, req, 'about');
           res
             .status(200)
             .set({

@@ -2,7 +2,8 @@
 
 export const LEGAL_CONFIG = {
   brandName: 'LOWERVIBE',
-  operatorName: 'LOWERVIBE Independent Music Platform',
+  operatorName: 'LOWERVIBE Media House',
+  founderName: 'John Innocent George (brownjnr)',
   jurisdiction: 'Republic of Malawi',
   lastUpdated: '14 November 2026',
   currentTermsVersion: '2026-11-14',
@@ -10,6 +11,6 @@ export const LEGAL_CONFIG = {
   privacyEmail: 'odulamw@gmail.com',
   copyrightEmail: 'odulamw@gmail.com',
   legalEmail: 'odulamw@gmail.com',
-  physicalAddress: 'LOWERVIBE Media House, Nsanje, M1 Road, Malawi',
+  physicalAddress: 'LOWERVIBE Media House, Nsanje Boma, TA Ngabu, M1 Road, Malawi',
   appVersion: '2.0.0',
 } as const;

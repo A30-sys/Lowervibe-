@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Disc3,
   Download,
   ExternalLink,
   Flag,
@@ -46,9 +47,11 @@ export const ArtistPublicPageView: React.FC = () => {
 
   const {
     tracks,
+    albums,
     artists,
     isCatalogLoaded,
     playTrack,
+    playTrackList,
     currentTrack,
     isPlaying,
     togglePlayPause,
@@ -65,7 +68,8 @@ export const ArtistPublicPageView: React.FC = () => {
   const { language, t } = useLanguage();
   const isNy = language === 'ny';
 
-  const [activeTab, setActiveTab] = useState<'popular' | 'releases' | 'about'>('popular');
+  const [activeTab, setActiveTab] = useState<'popular' | 'releases' | 'albums' | 'about'>('popular');
+  const [expandedAlbumId, setExpandedAlbumId] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -181,6 +185,30 @@ export const ArtistPublicPageView: React.FC = () => {
       ),
     [filteredArtistTracks]
   );
+
+  const artistAlbums = useMemo(() => {
+    if (!artist) return [];
+    const artistNameLower = (artist.name || '').toLowerCase();
+    const trackMap = new Map(artistTracks.map((tr) => [tr.id, tr]));
+    return albums
+      .filter(
+        (al) =>
+          !al.isDraft &&
+          (al.artistId === artist.id ||
+            (al.artistName || '').toLowerCase() === artistNameLower)
+      )
+      .map((album) => {
+        const orderedFromIds = album.trackIds
+          .map((id) => trackMap.get(id))
+          .filter((tr): tr is typeof artistTracks[number] => Boolean(tr));
+        const extraLinked = artistTracks
+          .filter((tr) => tr.albumId === album.id && !album.trackIds.includes(tr.id))
+          .sort((a, b) => (a.trackNumber || 999) - (b.trackNumber || 999));
+        const resolvedTracks = [...orderedFromIds, ...extraLinked];
+        return { album, resolvedTracks };
+      })
+      .filter((entry) => entry.resolvedTracks.length > 0);
+  }, [albums, artist, artistTracks]);
 
   useEffect(() => {
     if (!artist) {
@@ -628,18 +656,21 @@ export const ArtistPublicPageView: React.FC = () => {
         </div>
       </section>
 
-      {/* Tabs: Popular / Releases / About */}
-      <div className="flex items-center gap-2 border-b border-[var(--border)]">
+      {/* Tabs: Popular / Releases / Albums (when present) / About */}
+      <div className="flex items-center gap-2 border-b border-[var(--border)] overflow-x-auto scrollbar-none">
         {[
           { id: 'popular' as const, label: isNy ? 'Zotchuka' : 'Popular' },
           { id: 'releases' as const, label: `${isNy ? 'Nyimbo' : 'Releases'} (${filteredArtistTracks.length})` },
+          ...(artistAlbums.length > 0
+            ? [{ id: 'albums' as const, label: `${t('albums_and_eps', 'Albums & EPs')} (${artistAlbums.length})` }]
+            : []),
           { id: 'about' as const, label: t('artist_about', 'About') },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-3 text-sm font-bold border-b-2 transition cursor-pointer ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === tab.id
                 ? 'border-[var(--accent)] text-[var(--text)]'
                 : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]'
@@ -787,7 +818,110 @@ export const ArtistPublicPageView: React.FC = () => {
 
       {/* Tab 2: Releases */}
       {activeTab === 'releases' && (
-        <section>
+        <section className="space-y-6">
+          {artistAlbums.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-[var(--text)] flex items-center gap-2">
+                  <Disc3 className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>{t('albums_and_eps', 'Albums & EPs')}</span>
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {artistAlbums.map(({ album, resolvedTracks }) => {
+                  const isAlbumPlaying =
+                    Boolean(currentTrack) &&
+                    resolvedTracks.some((tr) => tr.id === currentTrack?.id) &&
+                    isPlaying;
+                  const isExpanded = expandedAlbumId === album.id;
+                  const typeLabel =
+                    album.albumType === 'ep'
+                      ? 'EP'
+                      : album.albumType === 'mixtape'
+                      ? 'Mixtape'
+                      : 'Album';
+                  return (
+                    <div
+                      key={album.id}
+                      className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="w-20 h-20 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
+                          <SafeImage src={album.coverArt || resolvedTracks[0]?.coverArt} alt={album.title} className="w-full h-full object-cover" />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <h3 className="text-base font-extrabold text-[var(--text)] truncate">{album.title}</h3>
+                          <p className="text-xs text-[var(--text-muted)]">
+                            {typeLabel}
+                            {album.releaseDate ? ` · ${album.releaseDate.slice(0, 4)}` : ''}
+                            {' · '}
+                            <span className="tabular-nums">
+                              {resolvedTracks.length} {resolvedTracks.length === 1 ? t('song_singular', 'song') : t('song_plural', 'songs')}
+                            </span>
+                          </p>
+                          <div className="flex items-center gap-2 pt-1 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isAlbumPlaying) {
+                                  togglePlayPause();
+                                } else {
+                                  playTrackList(resolvedTracks, 0);
+                                }
+                              }}
+                              className="px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[36px]"
+                            >
+                              {isAlbumPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                              <span>{t('album_play', 'Play album')}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedAlbumId(isExpanded ? null : album.id)}
+                              className="px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer min-h-[36px]"
+                            >
+                              {isExpanded
+                                ? isNy
+                                  ? 'Bisani nyimbo'
+                                  : 'Hide tracklist'
+                                : isNy
+                                ? 'Onani nyimbo'
+                                : 'Tracklist'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="pt-2 border-t border-[var(--border)] divide-y divide-[var(--border)]">
+                          {resolvedTracks.map((tr, idx) => (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              onClick={() => playTrackList(resolvedTracks, idx)}
+                              className={`w-full py-2 px-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-[var(--surface-2)] rounded-lg transition cursor-pointer ${
+                                currentTrack?.id === tr.id ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text)]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-5 font-mono text-[var(--text-muted)] tabular-nums">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <span className="truncate">{tr.title}</span>
+                              </div>
+                              <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                                {formatTime(getTrackDurationSeconds(tr))}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {latestReleases.length === 0 ? (
             <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center text-sm text-[var(--text-muted)]">
               {selectedTag
@@ -869,6 +1003,84 @@ export const ArtistPublicPageView: React.FC = () => {
               })}
             </div>
           )}
+        </section>
+      )}
+
+      {/* Tab 2B: Albums & EPs */}
+      {activeTab === 'albums' && (
+        <section className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {artistAlbums.map(({ album, resolvedTracks }) => {
+              const isAlbumPlaying =
+                Boolean(currentTrack) &&
+                resolvedTracks.some((tr) => tr.id === currentTrack?.id) &&
+                isPlaying;
+              const typeLabel =
+                album.albumType === 'ep'
+                  ? 'EP'
+                  : album.albumType === 'mixtape'
+                  ? 'Mixtape'
+                  : 'Album';
+              return (
+                <div
+                  key={album.id}
+                  className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-4"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="w-24 h-24 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
+                      <SafeImage src={album.coverArt || resolvedTracks[0]?.coverArt} alt={album.title} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-text)]">
+                        {typeLabel}
+                        {album.releaseDate ? ` · ${album.releaseDate.slice(0, 4)}` : ''}
+                      </div>
+                      <h3 className="text-lg font-extrabold text-[var(--text)] truncate">{album.title}</h3>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {translateGenreCategory(album.genre || 'Music', language)} ·{' '}
+                        <span className="tabular-nums">
+                          {resolvedTracks.length} {resolvedTracks.length === 1 ? t('song_singular', 'song') : t('song_plural', 'songs')}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => (isAlbumPlaying ? togglePlayPause() : playTrackList(resolvedTracks, 0))}
+                        className="mt-1 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[38px]"
+                      >
+                        {isAlbumPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                        <span>{t('album_play', 'Play album')}</span>
+                      </button>
+                    </div>
+                  </div>
+                  {album.description && (
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">{album.description}</p>
+                  )}
+                  <div className="pt-2 border-t border-[var(--border)] divide-y divide-[var(--border)]">
+                    {resolvedTracks.map((tr, idx) => (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() => playTrackList(resolvedTracks, idx)}
+                        className={`w-full py-2 px-2 flex items-center justify-between gap-3 text-left text-xs hover:bg-[var(--surface-2)] rounded-lg transition cursor-pointer ${
+                          currentTrack?.id === tr.id ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text)]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-5 font-mono text-[var(--text-muted)] tabular-nums">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="truncate">{tr.title}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                          {formatTime(getTrackDurationSeconds(tr))}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
 

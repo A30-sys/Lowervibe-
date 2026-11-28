@@ -1,6 +1,7 @@
 {
   "hosting": {
     "public": "dist",
+    "cleanUrls": true,
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -9,54 +10,6 @@
       "**/Screenshot_*"
     ],
     "rewrites": [
-      {
-        "source": "/api/share-preview",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/og/**",
-        "function": "ogCover"
-      },
-      {
-        "source": "/api/og/**",
-        "function": "ogCover"
-      },
-      {
-        "source": "/s/**",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/song/**",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/tracks/**",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/a/**",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/artist/**",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/artists/**",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/charts",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/trending",
-        "function": "shareMeta"
-      },
-      {
-        "source": "/promo",
-        "function": "shareMeta"
-      },
       {
         "source": "**",
         "destination": "/index.html"
@@ -78,6 +31,24 @@
           {
             "key": "Cache-Control",
             "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/share-meta/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=60"
+          }
+        ]
+      },
+      {
+        "source": "/og-static/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=86400"
           }
         ]
       },

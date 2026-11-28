@@ -337,6 +337,15 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li>
                 <button
                   type="button"
+                  onClick={() => onNavigate?.('/brownjnr')}
+                  className="hover:text-[var(--accent-text)] transition cursor-pointer text-left font-medium"
+                >
+                  {t('founder_nav_title', 'Founder & Developer')}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onNavigate?.('/terms')}
                   className="hover:text-[var(--text)] transition cursor-pointer text-left"
                 >
@@ -370,7 +379,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             </h4>
             <address className="not-italic space-y-1.5 leading-relaxed text-[var(--text-muted)]">
               <div className="font-semibold text-[var(--text)]">LOWERVIBE Media House</div>
-              <div>Nsanje, M1 Road</div>
+              <div>Nsanje Boma, TA Ngabu</div>
+              <div>M1 Road</div>
               <div>
                 <button
                   type="button"
@@ -396,10 +406,18 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           <div className="flex items-center gap-2.5">
             <LowerVibeMark className="w-5 h-5 shrink-0" />
             <span className="font-semibold text-[var(--text)]">
-              &copy; {new Date().getFullYear()} LOWERVIBE
+              &copy; {new Date().getFullYear()} LOWERVIBE Media House
             </span>
           </div>
-          <span>{t('footer_built_by', 'Built by brownjnr')}</span>
+          <button
+            type="button"
+            onClick={() => onNavigate?.('/brownjnr')}
+            className="min-h-[44px] px-3 -mr-3 rounded-xl inline-flex items-center gap-1.5 font-semibold text-[var(--text-muted)] hover:text-[var(--accent-text)] hover:bg-[var(--surface)] transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            title="John Innocent George (brownjnr) — Founder & Developer"
+          >
+            <span>{t('footer_built_by', 'Built by brownjnr')}</span>
+            <span aria-hidden="true" className="text-[var(--accent-text)]">&rarr;</span>
+          </button>
         </div>
       </div>
     </footer>

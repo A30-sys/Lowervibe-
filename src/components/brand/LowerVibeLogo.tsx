@@ -8,7 +8,7 @@ interface LowerVibeLogoProps {
   onClick?: () => void;
 }
 
-const BRAND_LOGO_SRC =
+export const BRAND_LOGO_SRC =
   '/assets/aistudio/hf_20261027_065809_f2446c35-920d-4d5a-a97a-dcfad0262ef1_802ab9c5.png';
 
 export const LowerVibeMark: React.FC<{
