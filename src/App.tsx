@@ -46,13 +46,21 @@ import { Track } from './types';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { usePinnedPlayerSession } from './utils/playerSessionStore';
 import { setActivePwaManifest } from './utils/pwaManifest';
-import { applyArtistSeoMeta, applyRouteSeoMeta, applyTrackSeoMeta } from './utils/seoMeta';
+import {
+  applyAlbumSeoMeta,
+  applyArtistSeoMeta,
+  applyRouteSeoMeta,
+  applyTrackSeoMeta,
+} from './utils/seoMeta';
 
 const AdminPortal = lazyWithRetry(() => import('./components/AdminPortal').then((m) => ({ default: m.AdminPortal })));
 const StudioView = lazyWithRetry(() => import('./components/views/StudioView').then((m) => ({ default: m.StudioView })));
 const LegalPageView = lazyWithRetry(() => import('./components/views/LegalPageView').then((m) => ({ default: m.LegalPageView })));
 const ArtistPublicPageView = lazyWithRetry(() =>
   import('./components/views/ArtistPublicPageView').then((m) => ({ default: m.ArtistPublicPageView }))
+);
+const AlbumPublicPageView = lazyWithRetry(() =>
+  import('./components/views/AlbumPublicPageView').then((m) => ({ default: m.AlbumPublicPageView }))
 );
 const TrackPublicPageView = lazyWithRetry(() =>
   import('./components/views/TrackPublicPageView').then((m) => ({ default: m.TrackPublicPageView }))
@@ -106,6 +114,7 @@ function AppContent() {
 
   const {
     tracks,
+    albums,
     artists,
     currentTrack,
     isPlaying,
@@ -532,6 +541,26 @@ function AppContent() {
       return;
     }
 
+    if (currentRoute.route === 'album_detail') {
+      const albumIdParam = currentRoute.params.id || '';
+      const matchedAlbum = albums.find((a) => a.id === albumIdParam && !a.isDraft);
+      if (matchedAlbum) {
+        const matchedArtist = artists.find((a) => a.id === matchedAlbum.artistId);
+        const matchedTracks = tracks.filter(
+          (t) =>
+            !t.isDraft &&
+            !t.isDeranked &&
+            (t.albumId === matchedAlbum.id || (matchedAlbum.trackIds || []).includes(t.id))
+        );
+        applyAlbumSeoMeta(matchedAlbum, matchedTracks, matchedArtist);
+        trackPageView(
+          currentRoute.pathname,
+          typeof document !== 'undefined' ? document.title : 'LOWERVIBE'
+        );
+      }
+      return;
+    }
+
     if (currentRoute.route === 'track_detail') {
       const trackIdParam = currentRoute.params.id || '';
       const matchedTrack = tracks.find(
@@ -557,6 +586,7 @@ function AppContent() {
     currentRoute.params.slug,
     currentRoute.params.id,
     artists,
+    albums,
     tracks,
   ]);
 
@@ -769,7 +799,8 @@ function AppContent() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] flex flex-col font-sans transition-colors duration-200 selection:bg-[var(--accent)]/30 overflow-x-hidden">
       {isMinimalPublicRoute ? (
         <main
-          className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 ${
+          key={currentRoute.pathname}
+          className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 lv-page-enter ${
             isPlayerMounted && !isPlayerExiting ? 'pb-36' : 'pb-16'
           }`}
         >
@@ -958,7 +989,7 @@ function AppContent() {
                 </div>
               )}
 
-              <div key={currentRoute.pathname} className="animate-fadeIn">
+              <div key={currentRoute.pathname} className="lv-page-enter">
                 <Suspense fallback={<PageLoader />}>
                   {currentRoute.route === 'home' && (
                     <HomeView
@@ -980,6 +1011,8 @@ function AppContent() {
                   {currentRoute.route === 'artists' && <ArtistsRosterView />}
 
                   {currentRoute.route === 'artist_detail' && <ArtistPublicPageView />}
+
+                  {currentRoute.route === 'album_detail' && <AlbumPublicPageView />}
 
                   {currentRoute.route === 'track_detail' && <TrackPublicPageView />}
 

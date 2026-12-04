@@ -221,8 +221,8 @@ export function getLineTimingState(
   const nextLineTime = lines[lineIndex + 1]?.timeSeconds;
   const fallbackEnd =
     trackDurationSeconds > lineStart + 0.5
-      ? Math.min(trackDurationSeconds, lineStart + 14)
-      : lineStart + 6;
+      ? Math.max(lineStart + 2, trackDurationSeconds)
+      : lineStart + 8;
   const lineEnd =
     typeof nextLineTime === 'number' && nextLineTime > lineStart
       ? Math.max(lineStart + 0.35, nextLineTime)

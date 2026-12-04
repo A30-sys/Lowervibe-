@@ -68,7 +68,11 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
             <div
               key={track.id}
               onClick={() => handleTrackClick(track)}
-              className="group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] transition-all duration-150 cursor-pointer space-y-2.5"
+              className={`lv-card-interactive group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border cursor-pointer space-y-2.5 ${
+                isCurrent
+                  ? 'border-[var(--lv-accent)]/60 ring-1 ring-[var(--lv-accent)]/25'
+                  : 'border-[var(--lv-border)] hover:border-[var(--lv-border-strong)]'
+              }`}
             >
               <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--lv-elevated)] border border-[var(--lv-border)]">
                 <LazySlideImage

@@ -40,6 +40,14 @@ export function getShortArtistShareUrl(artist: { id: string; slug?: string }): s
   return `${getTrustedShareOrigin()}/a/${encodeURIComponent(handleOrId)}`;
 }
 
+export function getAlbumShareUrl(albumId: string): string {
+  return `${getTrustedShareOrigin()}/albums/${encodeURIComponent(albumId)}`;
+}
+
+export function getShortAlbumShareUrl(albumId: string): string {
+  return `${getTrustedShareOrigin()}/album/${encodeURIComponent(albumId)}`;
+}
+
 export function getChartsShareUrl(options?: { tab?: string; genre?: string; trackId?: string }): string {
   const params = new URLSearchParams();
   if (options?.tab && options.tab !== 'most-played') {

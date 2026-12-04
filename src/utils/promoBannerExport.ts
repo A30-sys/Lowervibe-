@@ -266,6 +266,7 @@ export async function exportAlertBannerPng(params: {
   message: string;
   actionLabel?: string;
   artworkUrl?: string;
+  verificationSummary?: string;
 }): Promise<boolean> {
   const width = 1200;
   const height = 630;
@@ -385,7 +386,7 @@ export async function exportAlertBannerPng(params: {
   const btnY = cardY + cardH - 96;
   const ctaLabel = params.actionLabel?.trim() || `Listen at ${liveHost}`;
   ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  const btnW = Math.min(cardW - 360, ctx.measureText(ctaLabel).width + 64);
+  const btnW = Math.min(cardW - 420, ctx.measureText(ctaLabel).width + 64);
 
   drawRoundedRect(ctx, cardX + 48, btnY, btnW, 56, 16);
   ctx.fillStyle = isDanger ? '#ff6b7a' : '#c6ff3d';
@@ -395,10 +396,12 @@ export async function exportAlertBannerPng(params: {
   ctx.fillText(ctaLabel, cardX + 80, btnY + 35);
 
   ctx.fillStyle = '#9ea49d';
-  ctx.font = '600 20px ui-monospace, monospace';
-  const urlText = liveHost.slice(0, 34);
-  const urlW = ctx.measureText(urlText).width;
-  ctx.fillText(urlText, cardX + cardW - 48 - urlW, btnY + 35);
+  ctx.font = '600 18px ui-monospace, monospace';
+  const footerMeta = params.verificationSummary
+    ? `✓ Verified · ${liveHost}`.slice(0, 38)
+    : liveHost.slice(0, 34);
+  const urlW = ctx.measureText(footerMeta).width;
+  ctx.fillText(footerMeta, cardX + cardW - 48 - urlW, btnY + 35);
 
   return triggerCanvasDownload(canvas, `lowervibe-banner-${params.type}.png`);
 }

@@ -5,12 +5,14 @@ import {
   BatteryCharging,
   Bell,
   Bug,
+  Building2,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
+  Disc3,
   Download,
   ExternalLink,
   Eye,
@@ -18,6 +20,7 @@ import {
   Globe,
   HardDrive,
   Headphones,
+  Heart,
   HelpCircle,
   Image as ImageIcon,
   KeyRound,
@@ -25,6 +28,7 @@ import {
   ListMusic,
   LogOut,
   Mail,
+  MapPin,
   MessageSquare,
   Monitor,
   Moon,
@@ -48,6 +52,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { LEGAL_CONFIG } from '../../config/legalConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useAudio } from '../../context/AudioContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -73,6 +78,8 @@ import { EqPreset } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
 import { playNotificationSound } from '../../utils/notificationSound';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
+import { LowerVibeLogo } from '../brand/LowerVibeLogo';
+import { SafeImage } from '../SafeImage';
 
 function maskEmailAddress(email?: string): string {
   if (!email || !email.includes('@')) return 'Not added';
@@ -856,10 +863,10 @@ export const AccountView: React.FC = () => {
       )}
 
       {/* TOP PROFILE CARD */}
-      <section className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
+      <section className="rounded-[26px] bg-[var(--surface)] border border-[var(--border)] overflow-hidden shadow-sm">
         {/* User Cover Banner + Upload Button */}
-        <div className="relative h-28 sm:h-40 w-full bg-[var(--surface-2)] border-b border-[var(--border)] overflow-hidden">
-          <img
+        <div className="relative h-36 sm:h-48 lg:h-52 w-full bg-[var(--surface-2)] border-b border-[var(--border)] overflow-hidden">
+          <SafeImage
             src={
               optimisticCover ||
               (currentUser.banner && currentUser.banner !== DEFAULT_BANNER_SVG
@@ -867,14 +874,20 @@ export const AccountView: React.FC = () => {
                 : DEFAULT_BANNER_SVG)
             }
             alt={`${currentUser.name} cover`}
+            fallbackSrc={DEFAULT_BANNER_SVG}
             referrerPolicy="no-referrer"
+            containerClassName="w-full h-full"
             className="w-full h-full object-cover"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
           />
           <button
             type="button"
             onClick={() => coverInputRef.current?.click()}
             disabled={isUploadingCover}
-            className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-[var(--surface)]/90 backdrop-blur-md border border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 shadow-md cursor-pointer hover:border-[var(--accent)] transition disabled:opacity-60"
+            className="absolute top-3.5 right-3.5 z-20 min-h-[40px] px-3.5 rounded-xl bg-[var(--surface)]/90 backdrop-blur-md border border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 shadow-md cursor-pointer hover:border-[var(--accent)] transition disabled:opacity-60"
           >
             {isUploadingCover ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-text)]" />
@@ -884,7 +897,7 @@ export const AccountView: React.FC = () => {
             <span>
               {isUploadingCover
                 ? `${isNy ? 'Ikukweza' : 'Uploading'} ${coverProgress}%`
-                : isNy ? 'Kwezani chithunzi cha kumbuyo' : 'Upload cover'}
+                : isNy ? 'Sinthani Cover' : 'Upload cover'}
             </span>
           </button>
           <input
@@ -900,34 +913,36 @@ export const AccountView: React.FC = () => {
           />
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-            {/* Single Avatar Upload Control — Tap avatar photo to update */}
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 -mt-12 sm:-mt-14">
+        <div className="px-5 sm:px-7 pb-6 pt-0 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5">
+            {/* Avatar Upload Control cleanly anchored across banner edge */}
+            <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 -mt-12 sm:-mt-14 z-20">
               <button
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={isUploadingAvatar}
                 aria-label="Change profile photo"
-                className="relative w-full h-full rounded-2xl overflow-visible border-2 border-[var(--surface)] bg-[var(--surface-2)] shadow-lg group cursor-pointer block"
+                className="relative w-full h-full rounded-2xl overflow-visible border-4 border-[var(--surface)] bg-[var(--surface-2)] shadow-xl group cursor-pointer block"
               >
-                <div className="w-full h-full rounded-2xl overflow-hidden">
-                  <img
+                <div className="w-full h-full rounded-xl overflow-hidden">
+                  <SafeImage
                     src={optimisticAvatar || currentUser.avatar || DEFAULT_AVATAR_SVG}
                     alt={currentUser.name}
+                    fallbackSrc={DEFAULT_AVATAR_SVG}
                     referrerPolicy="no-referrer"
+                    containerClassName="w-full h-full"
                     className="w-full h-full object-cover"
                   />
                 </div>
                 {isUploadingAvatar && (
-                  <span className="absolute inset-0 rounded-2xl bg-black/55 text-white flex flex-col items-center justify-center text-[10px] font-bold">
+                  <span className="absolute inset-0 z-20 rounded-xl bg-black/60 text-white flex flex-col items-center justify-center text-[10px] font-bold">
                     <RefreshCw className="w-4 h-4 animate-spin mb-0.5" />
                     <span>{avatarProgress}%</span>
                   </span>
                 )}
                 <span
                   aria-hidden="true"
-                  className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-md"
+                  className="absolute -bottom-1.5 -right-1.5 z-20 w-8 h-8 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-md border-2 border-[var(--surface)]"
                 >
                   {isUploadingAvatar ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -949,99 +964,116 @@ export const AccountView: React.FC = () => {
               />
             </div>
 
-          {/* Identity Info */}
-          <div className="flex-1 min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--text)] truncate">
+            {/* Clean Unboxed Identity Lockup */}
+            <div className="flex-1 min-w-0 space-y-1 sm:pt-3">
+              <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[var(--accent-text)] font-bold">
+                {isAdmin ? t('admin') : isArtist ? t('artist') : t('listener')} · @{currentUser.username}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black font-heading text-[var(--text)] truncate">
                 {currentUser.name}
               </h1>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] capitalize">
-                {isAdmin ? t('admin') : isArtist ? t('artist') : t('listener')}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
-              <span className="font-mono text-[var(--accent-text)]">@{currentUser.username}</span>
-              <span>•</span>
-              <span>{[currentUser.city, currentUser.country || 'Malawi'].filter(Boolean).join(', ')}</span>
-            </div>
-
-            {/* Masked Email + Reauth Reveal */}
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-              <span>{emailRevealed ? currentUser.email : maskEmailAddress(currentUser.email)}</span>
-              {currentUser.email && (
-                <button
-                  type="button"
-                  onClick={handleRevealEmail}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
-                >
-                  <Eye className="w-3 h-3" />
-                  <span>{emailRevealed ? (isNy ? 'Bisani' : 'Hide') : (isNy ? 'Onetsani' : 'Reveal')}</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)]">
+                <span>{[currentUser.city, currentUser.country || 'Malawi'].filter(Boolean).join(', ')}</span>
+                <span>·</span>
+                <span>{emailRevealed ? currentUser.email : maskEmailAddress(currentUser.email)}</span>
+                {currentUser.email && (
+                  <button
+                    type="button"
+                    onClick={handleRevealEmail}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>{emailRevealed ? (isNy ? 'Bisani' : 'Hide') : (isNy ? 'Onetsani' : 'Reveal')}</span>
+                  </button>
+                )}
+              </div>
+              {currentUser.bio && (
+                <p className="text-xs sm:text-sm text-[var(--text-dim)] line-clamp-2 pt-1">
+                  {currentUser.bio}
+                </p>
               )}
             </div>
-
-            {currentUser.bio && (
-              <p className="text-xs text-[var(--text-muted)] line-clamp-2 pt-0.5">{currentUser.bio}</p>
-            )}
           </div>
-        </div>
 
-        {/* Real Profile Counters */}
-        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)]">
-          <div className="p-3 rounded-xl bg-[var(--surface-2)] text-center">
-            <div className="text-base font-extrabold text-[var(--text)] tabular-nums">{followersCount}</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{t('followers')}</div>
+          {/* Packed Account Counters */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-[var(--border)]">
+            <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+              <div className="text-[11px] text-[var(--text-muted)]">{t('followers')}</div>
+              <div className="text-lg font-extrabold text-[var(--text)] tabular-nums mt-0.5">
+                {followersCount}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+              <div className="text-[11px] text-[var(--text-muted)]">{t('following')}</div>
+              <div className="text-lg font-extrabold text-[var(--text)] tabular-nums mt-0.5">
+                {followingCount}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+              <div className="text-[11px] text-[var(--text-muted)]">{t('playlists_label')}</div>
+              <div className="text-lg font-extrabold text-[var(--text)] tabular-nums mt-0.5">
+                {myPlaylistsCount}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>{isNy ? 'Zokondedwa / Zosungidwa' : 'Likes & Offline'}</span>
+                <Heart className="w-3 h-3 text-[var(--accent-text)]" />
+              </div>
+              <div className="text-lg font-extrabold text-[var(--accent-text)] tabular-nums mt-0.5">
+                {(currentUser.likedTrackIds?.length || 0)} · {offlineStats.count}
+              </div>
+            </div>
           </div>
-          <div className="p-3 rounded-xl bg-[var(--surface-2)] text-center">
-            <div className="text-base font-extrabold text-[var(--text)] tabular-nums">{followingCount}</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{t('following')}</div>
-          </div>
-          <div className="p-3 rounded-xl bg-[var(--surface-2)] text-center">
-            <div className="text-base font-extrabold text-[var(--text)] tabular-nums">{myPlaylistsCount}</div>
-            <div className="text-[11px] text-[var(--text-muted)]">{t('playlists_label')}</div>
-          </div>
-        </div>
 
-        {/* Quick Actions Row */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsEditingProfile(!isEditingProfile)}
-            className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold hover:brightness-95 transition cursor-pointer"
-          >
-            {isEditingProfile ? t('close_editor') : t('edit_profile')}
-          </button>
-
-          {currentUser.artistId && (
+          {/* Quick Actions & Shortcuts Row */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate(`/artists/${currentUser.artistId}`)}
-              className="px-4 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold hover:opacity-90 transition cursor-pointer flex items-center gap-1.5"
+              onClick={() => setIsEditingProfile(!isEditingProfile)}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold hover:brightness-95 transition cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>{t('view_public_profile')}</span>
+              {isEditingProfile ? t('close_editor') : t('edit_profile')}
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={handleShareProfile}
-            className="px-4 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold hover:opacity-90 transition cursor-pointer flex items-center gap-1.5"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>{t('share_profile')}</span>
-          </button>
+            {currentUser.artistId && (
+              <button
+                type="button"
+                onClick={() => navigate(`/artists/${currentUser.artistId}`)}
+                className="min-h-[44px] px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold hover:border-[var(--border-strong)] transition cursor-pointer flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                <span>{t('view_public_profile')}</span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={logout}
-            className="ml-auto px-4 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>{t('sign_out')}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => navigate('/library')}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold hover:border-[var(--border-strong)] transition cursor-pointer flex items-center gap-1.5"
+            >
+              <ListMusic className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+              <span>{t('library', 'Library')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareProfile}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold hover:border-[var(--border-strong)] transition cursor-pointer flex items-center gap-1.5"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{t('share_profile')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={logout}
+              className="sm:ml-auto min-h-[44px] px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/40 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{t('sign_out')}</span>
+            </button>
+          </div>
 
         {/* Inline Edit Profile Form */}
         {isEditingProfile && (
@@ -2384,6 +2416,80 @@ export const AccountView: React.FC = () => {
         </SettingsGroup>
       </div>
 
+      {/* PACKED COMPANY & PLATFORM OVERVIEW CARD */}
+      <section className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+          <div className="space-y-1.5">
+            <LowerVibeLogo size="md" />
+            <h2 className="text-lg sm:text-xl font-black font-heading text-[var(--text)]">
+              LOWERVIBE Media House
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-2xl leading-relaxed">
+              {isNy
+                ? 'Nsanja Boma, Malawi — Nsanja ya nyimbo za oimba odziyimira okha mu Africa, yomwe imapereka nyimbo zapamwamba, kusunga nyimbo popanda intaneti, ndi malipiro ooneka bwino.'
+                : 'Built in Nsanje Boma, Malawi for independent artists across Africa — verified streaming, offline playback caching, real analytics, and transparent creator payouts.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/about')}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>{isNy ? 'Zambiri za Kampani' : 'About Company'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/brownjnr')}
+              className="min-h-[44px] px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>@brownjnr</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-2.5">
+            <MapPin className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                {isNy ? 'Likulu' : 'Headquarters'}
+              </div>
+              <div className="font-semibold text-[var(--text)] mt-0.5">
+                {LEGAL_CONFIG.physicalAddress}
+              </div>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-2.5">
+            <Disc3 className="w-4 h-4 text-[var(--violet)] shrink-0 mt-0.5" />
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                {isNy ? 'Mbiri ya Nyimbo' : 'Platform Catalog'}
+              </div>
+              <div className="font-semibold text-[var(--text)] tabular-nums mt-0.5">
+                {tracks.filter((tr) => !tr.isDraft).length} {isNy ? 'nyimbo' : 'songs'} · {artists.length}{' '}
+                {isNy ? 'oimba' : 'artists'}
+              </div>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-2.5">
+            <Mail className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+            <div>
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                {isNy ? 'Imelo ya Kampani' : 'Official Contact'}
+              </div>
+              <div className="font-mono font-semibold text-[var(--text)] truncate mt-0.5">
+                {LEGAL_CONFIG.supportEmail}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* MANAGE DOWNLOADS MODAL */}
       {isManageDownloadsOpen && (
         <ModalShell title={isNy ? 'Nyimbo Zopanda Intaneti' : 'Offline Downloads'} onClose={() => setIsManageDownloadsOpen(false)}>
@@ -2407,11 +2513,13 @@ export const AccountView: React.FC = () => {
                       className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <img
+                        <SafeImage
                           src={trItem?.coverArt || DEFAULT_ARTWORK_SVG}
                           alt={trItem?.title || 'Track'}
+                          fallbackSrc={DEFAULT_ARTWORK_SVG}
                           referrerPolicy="no-referrer"
-                          className="w-9 h-9 rounded-lg object-cover shrink-0"
+                          containerClassName="w-9 h-9 rounded-lg shrink-0 border border-[var(--border)]"
+                          className="w-full h-full object-cover"
                         />
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-[var(--text)] truncate">

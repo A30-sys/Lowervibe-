@@ -6,13 +6,17 @@ import {
   ChevronDown,
   ChevronUp,
   Copyright,
+  Disc3,
   FileText,
+  Globe,
+  HardDrive,
   Lock,
   Mail,
   MapPin,
   Music2,
   Send,
   Shield,
+  ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
@@ -23,6 +27,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { applyAboutSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
+import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 
 interface LegalPageViewProps {
   docType: 'terms' | 'privacy' | 'copyright' | 'about';
@@ -37,7 +42,7 @@ interface SectionBlock {
 export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
   const { goBack, navigate } = useRouter();
   const { currentUser } = useAuth();
-  const { submitContentReportRecord } = useAudio();
+  const { tracks, albums, artists, submitContentReportRecord } = useAudio();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
   const isNy = language === 'ny';
@@ -671,24 +676,153 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
       </header>
 
       {/* Main Readable Container */}
-      <div className="max-w-[680px] mx-auto px-4 pt-8 space-y-8 text-[16px] leading-[1.65]">
+      <div className={`${docType === 'about' ? 'max-w-[820px]' : 'max-w-[680px]'} mx-auto px-4 pt-8 space-y-8 text-[16px] leading-[1.65]`}>
         {/* Page Heading */}
-        <div className="space-y-2 border-b border-[var(--border)] pb-6">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-text)] uppercase tracking-wider">
-            {docType === 'terms' && <FileText className="w-4 h-4" />}
-            {docType === 'privacy' && <Lock className="w-4 h-4" />}
-            {docType === 'copyright' && <Copyright className="w-4 h-4" />}
-            {docType === 'about' && <Music2 className="w-4 h-4" />}
-            <span>
-              {LEGAL_CONFIG.brandName} {docType === 'about' ? (isNy ? 'Nkhani Yathu' : 'Platform') : isNy ? 'Malamulo' : 'Legal'}
-            </span>
+        {docType === 'about' ? (
+          <section className="rounded-[26px] bg-[var(--surface)] border border-[var(--border)] p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[var(--border)]">
+              <div className="space-y-2">
+                <LowerVibeLogo size="md" />
+                <h1 className="text-3xl sm:text-4xl font-black font-heading tracking-tight text-[var(--text)] pt-1">
+                  LOWERVIBE Media House
+                </h1>
+                <p className="text-sm sm:text-base text-[var(--text-muted)] max-w-2xl leading-relaxed">
+                  {isNy
+                    ? 'Kampani ya ku Malawi yofalitsa nyimbo za oimba odziyimira okha mu Africa — yokonzedwa kuti iziyenda mwachangu, kusunga nyimbo popanda intaneti, ndi kupereka malipiro achilungamo.'
+                    : 'Malawian digital music company building fast, offline-ready streaming, LRC synced lyrics, and transparent creator monetization for independent African artists.'}
+                </p>
+              </div>
+            </div>
+
+            {/* Live Company Metrics & Operations Snapshot */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                  {isNy ? 'Nyimbo Zofalitsidwa' : 'Published Songs'}
+                </div>
+                <div className="text-xl font-black text-[var(--accent-text)] tabular-nums mt-1">
+                  {tracks.filter((tr) => !tr.isDraft).length}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                  {isNy ? 'Ma Alubamu' : 'Albums & EPs'}
+                </div>
+                <div className="text-xl font-black text-[var(--text)] tabular-nums mt-1">
+                  {albums.filter((al) => !al.isDraft).length}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                  {isNy ? 'Oimba' : 'Independent Artists'}
+                </div>
+                <div className="text-xl font-black text-[var(--text)] tabular-nums mt-1">
+                  {artists.length}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                  {isNy ? 'Ufulu wa Oimba' : 'Master Ownership'}
+                </div>
+                <div className="text-xl font-black text-[var(--accent-text)] tabular-nums mt-1">
+                  100%
+                </div>
+              </div>
+            </div>
+
+            {/* 4 Pillars Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-3">
+                <HardDrive className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-[var(--text)]">
+                    {isNy ? 'Kumvera Popanda Intaneti' : 'Offline-First PWA Playback'}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {isNy
+                      ? 'Kusunga nyimbo mufoni (IndexedDB) kuti mumvere mosavuta pa ulendo.'
+                      : 'Local IndexedDB audio caching & battery-saver streaming engineered for low-bandwidth mobile connections.'}
+                  </p>
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-3">
+                <ShieldCheck className="w-4 h-4 text-[var(--violet)] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-[var(--text)]">
+                    {isNy ? 'Chiwerengero Chodalirika' : 'Verified Real-Play Counting'}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {isNy
+                      ? 'Mawu otsogola, chiwerengero chenicheni cha omvera, ndi malipiro a Airtel Money / Mpamba.'
+                      : 'Deduplicated 30-second play verification and transparent Airtel Money / TNM Mpamba artist payouts.'}
+                  </p>
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-3">
+                <Globe className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-[var(--text)]">
+                    {isNy ? 'Kuchokera ku Nsanje Boma' : 'Rooted in Nsanje Boma, Malawi'}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {LEGAL_CONFIG.physicalAddress} · {LEGAL_CONFIG.supportEmail}
+                  </p>
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-start gap-3">
+                <Disc3 className="w-4 h-4 text-[var(--violet)] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-[var(--text)]">
+                    {isNy ? 'Zolembedwa za Oimba' : 'Albums, Singles & Synced Lyrics'}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    {isNy
+                      ? 'Oimba amakweza nyimbo, ma alubamu, ndi mawu ogwirizana ndi nthawi (LRC).'
+                      : 'Full album/EP release pages, live LRC lyric synchronization, and direct share cards.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Founder & Lead Developer Spotlight Card */}
+            <div className="p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-strong)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+                  FOUNDER, OWNER & LEAD DEVELOPER
+                </div>
+                <div className="text-base font-extrabold text-[var(--text)]">
+                  John Innocent George (brownjnr)
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Born 8 Feb 2008 · Nsanje Boma, TA Ngabu · Chekerere Community Day Secondary School
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/brownjnr')}
+                className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-2 shrink-0 cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>{isNy ? 'Onani Tsamba la brownjnr' : 'Open Founder Dossier'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </section>
+        ) : (
+          <div className="space-y-2 border-b border-[var(--border)] pb-6">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-text)] uppercase tracking-wider">
+              {docType === 'terms' && <FileText className="w-4 h-4" />}
+              {docType === 'privacy' && <Lock className="w-4 h-4" />}
+              {docType === 'copyright' && <Copyright className="w-4 h-4" />}
+              <span>{LEGAL_CONFIG.brandName} {isNy ? 'Malamulo' : 'Legal'}</span>
+            </div>
+            <h1 className="text-3xl font-extrabold tracking-tight text-[var(--text)]">{title}</h1>
+            <p className="text-sm text-[var(--text-muted)]">
+              {isNy ? 'Zinasinthidwa komaliza:' : 'Last updated:'} {LEGAL_CONFIG.lastUpdated} ·{' '}
+              {isNy ? 'Malamulo a:' : 'Jurisdiction:'} {LEGAL_CONFIG.jurisdiction}
+            </p>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-[var(--text)]">{title}</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            {isNy ? 'Zinasinthidwa komaliza:' : 'Last updated:'} {LEGAL_CONFIG.lastUpdated} ·{' '}
-            {isNy ? 'Malamulo a:' : 'Jurisdiction:'} {LEGAL_CONFIG.jurisdiction}
-          </p>
-        </div>
+        )}
 
         {/* "The short version" card */}
         <section className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-3">

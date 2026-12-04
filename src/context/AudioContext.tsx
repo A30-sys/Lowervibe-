@@ -112,6 +112,7 @@ interface AudioContextType {
   offlineTrackIds: string[];
   currentTrack: Track | null;
   isPlaying: boolean;
+  isBuffering: boolean;
   playbackState: PlaybackState;
   isMiniPlayerVisible: boolean;
   hasPlayedInSession: boolean;
@@ -819,6 +820,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     initialPinned.pinned ? initialPinned.track : null
   );
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [hasPlayedInSession, setHasPlayedInSession] = useState<boolean>(() =>
     Boolean(initialPinned.pinned && initialPinned.track)
   );
@@ -859,6 +861,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   isShufflingRef.current = isShuffling;
   const playSessionIdRef = useRef(0);
   const autoCrossfadedSessionRef = useRef<number | null>(null);
+  const streamRecoveryAttemptedRef = useRef<number | null>(null);
   const advanceNextTrackRef = useRef<(fadeOverrideSeconds?: number) => void>(() => {});
 
   const [playbackRate, setPlaybackRateState] = useState<number>(() => initialPinned.playbackRate || 1);
@@ -2110,14 +2113,92 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       playNextTrack();
     };
 
-    audioEngine.onError = (message: string) => {
-      setPlaybackError(message);
+    const attemptStreamRecovery = async (
+      failedTrack: Track | null,
+      resumeSeconds: number,
+      fallbackErrorMessage: string
+    ) => {
+      if (!failedTrack) {
+        setPlaybackError(fallbackErrorMessage);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        pinPlayerSession({ isPlaying: false });
+        return;
+      }
+
+      const activeSessionId = playSessionIdRef.current;
+      if (streamRecoveryAttemptedRef.current === activeSessionId) {
+        setPlaybackError(fallbackErrorMessage);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        pinPlayerSession({ isPlaying: false });
+        return;
+      }
+      streamRecoveryAttemptedRef.current = activeSessionId;
+      setIsBuffering(true);
+
+      const safeResumeAt = Math.max(0, resumeSeconds || mediaControlRef.current.currentTime || 0);
+
+      try {
+        const offlineUrl = await getAudioBlobUrl(failedTrack.id);
+        if (playSessionIdRef.current !== activeSessionId) return;
+        if (offlineUrl) {
+          setPlaybackError(null);
+          setIsPlaying(true);
+          audioEngine.setPlaybackRate(playbackRate);
+          audioEngine.playCustomAudio(offlineUrl, 0, safeResumeAt);
+          return;
+        }
+
+        if (failedTrack.audioUrl) {
+          const mirrorUrl = await resolveMediaAudioFallbackUrl(failedTrack.audioUrl);
+          if (playSessionIdRef.current !== activeSessionId) return;
+          if (mirrorUrl && mirrorUrl !== failedTrack.audioUrl) {
+            setPlaybackError(null);
+            setIsPlaying(true);
+            audioEngine.setPlaybackRate(playbackRate);
+            audioEngine.playCustomAudio(mirrorUrl, 0, safeResumeAt);
+            return;
+          }
+
+          if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+            setPlaybackError(null);
+            setIsPlaying(true);
+            audioEngine.setPlaybackRate(playbackRate);
+            audioEngine.playCustomAudio(failedTrack.audioUrl, 0, safeResumeAt);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to non-blocking playback notice
+      }
+
+      if (playSessionIdRef.current !== activeSessionId) return;
+      setPlaybackError(fallbackErrorMessage);
       setIsPlaying(false);
+      setIsBuffering(false);
       pinPlayerSession({ isPlaying: false });
+    };
+
+    audioEngine.onBufferingChange = (buffering: boolean) => {
+      setIsBuffering(buffering);
+    };
+
+    audioEngine.onRecoverableStall = (_failedUrl: string, pausedAtSeconds: number) => {
+      void attemptStreamRecovery(
+        currentTrack,
+        pausedAtSeconds,
+        'Connection interrupted. Tap Retry or skip to continue streaming.'
+      );
+    };
+
+    audioEngine.onError = (message: string) => {
+      void attemptStreamRecovery(currentTrack, mediaControlRef.current.currentTime || 0, message);
     };
 
     audioEngine.onExternalPlayState = (playing: boolean) => {
       setIsPlaying(playing);
+      if (!playing) setIsBuffering(false);
       pinPlayerSession({
         isPlaying: playing,
         currentTime: mediaControlRef.current.currentTime,
@@ -2134,6 +2215,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       audioEngine.onEnded = null;
       audioEngine.onError = null;
       audioEngine.onExternalPlayState = null;
+      audioEngine.onBufferingChange = null;
+      audioEngine.onRecoverableStall = null;
     };
   }, [
     repeatMode,
@@ -2183,6 +2266,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const mySessionId = ++playSessionIdRef.current;
     autoCrossfadedSessionRef.current = null;
+    streamRecoveryAttemptedRef.current = null;
+    setIsBuffering(false);
 
     // Check Wi-Fi-only streaming setting if offline blob isn't cached
     const offlineBlobUrl = await getAudioBlobUrl(track.id);
@@ -4841,6 +4926,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         offlineTrackIds,
         currentTrack,
         isPlaying,
+        isBuffering,
         playbackState,
         isMiniPlayerVisible,
         hasPlayedInSession,

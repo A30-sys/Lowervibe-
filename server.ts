@@ -741,18 +741,43 @@ function injectFounderOrAboutSeoHtml(
   const sameAs = extractFounderSocialSameAs(founderDoc);
   const logoImg = `${origin}/icons/pwa-512x512.png`;
   const photoImg = resolveSeoPublicImage(founderDoc?.photoUrl, origin, undefined);
+  const bannerImg = founderDoc?.bannerUrl
+    ? resolveSeoPublicImage(founderDoc.bannerUrl, origin, undefined)
+    : photoImg;
   const personId = `${origin}/brownjnr#person`;
   const orgId = `${origin}/about#organization`;
 
-  const bioText =
+  const baseBio =
     typeof founderDoc?.bio === 'string' && founderDoc.bio.trim()
       ? founderDoc.bio.trim()
       : 'John Innocent George, widely known as brownjnr, is an 18-year-old Malawian software developer and founder born on February 8, 2008 in Nsanje Boma, TA Ngabu. Educated at Chekerere Community Day Secondary School, he founded LOWERVIBE Media House to empower independent artists in Malawi and across Africa.';
+  const missionSuffix =
+    typeof founderDoc?.personalMission === 'string' && founderDoc.personalMission.trim()
+      ? ` Personal Mission: ${founderDoc.personalMission.trim()}`
+      : '';
+  const bioText = `${baseBio}${missionSuffix}`;
+
+  const knowsAbout = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(founderDoc?.skills?.technical) ? founderDoc.skills.technical : []),
+        ...(Array.isArray(founderDoc?.skills?.professional) ? founderDoc.skills.professional : []),
+        'Full-Stack Web Development',
+        'Progressive Web Apps',
+        'Music Streaming Architecture',
+        'React & TypeScript',
+        'Malawian Independent Music',
+      ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    )
+  ).slice(0, 18);
 
   const personNode: Record<string, unknown> = {
     '@type': 'Person',
     '@id': personId,
     name: 'John Innocent George',
+    givenName: 'John',
+    additionalName: 'Innocent',
+    familyName: 'George',
     alternateName: ['brownjnr', '@brownjnr'],
     birthDate: '2008-02-08',
     birthPlace: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
@@ -768,13 +793,7 @@ function injectFounderOrAboutSeoHtml(
     image: photoImg,
     description: bioText,
     worksFor: { '@id': orgId },
-    knowsAbout: [
-      'Full-Stack Web Development',
-      'Progressive Web Apps',
-      'Music Streaming Architecture',
-      'React & TypeScript',
-      'Malawian Independent Music',
-    ],
+    knowsAbout,
     ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 
@@ -782,9 +801,12 @@ function injectFounderOrAboutSeoHtml(
     '@type': 'Organization',
     '@id': orgId,
     name: 'LOWERVIBE Media House',
-    alternateName: 'LOWERVIBE',
+    alternateName: ['LOWERVIBE', 'LOWERVIBE Music'],
     url: `${origin}/`,
+    description:
+      'LOWERVIBE Media House is an independent African music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
     logo: { '@type': 'ImageObject', url: logoImg, width: 512, height: 512 },
+    image: bannerImg || logoImg,
     email: 'odulamw@gmail.com',
     foundingDate: '2025',
     founder: { '@id': personId },
@@ -795,6 +817,13 @@ function injectFounderOrAboutSeoHtml(
       addressLocality: 'Nsanje',
       addressRegion: 'Southern Region',
       addressCountry: 'MW',
+    },
+    contactPoint: {
+      '@type': 'ContactPoint',
+      email: 'odulamw@gmail.com',
+      contactType: 'Bookings, Press & Creator Support',
+      areaServed: ['MW', 'AF', 'Worldwide'],
+      availableLanguage: ['English', 'Chichewa'],
     },
     areaServed: ['Malawi', 'Africa', 'Worldwide'],
     ...(sameAs.length > 0 ? { sameAs } : {}),
@@ -813,7 +842,7 @@ function injectFounderOrAboutSeoHtml(
   );
   const keywords = isFounder
     ? 'John Innocent George, brownjnr, John George Malawi, LOWERVIBE founder, LOWERVIBE Media House, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, Malawi developer, book brownjnr'
-    : 'LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, Malawi music platform, Nsanje Boma, TA Ngabu, African independent music';
+    : 'LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, Malawi music platform, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, African independent music';
   const image = isFounder ? photoImg : logoImg;
   const imageAlt = isFounder ? 'John Innocent George (brownjnr) — LOWERVIBE' : 'LOWERVIBE Media House';
 
@@ -826,7 +855,11 @@ function injectFounderOrAboutSeoHtml(
             '@id': `${canonicalUrl}#profile`,
             url: canonicalUrl,
             name: title,
+            headline: 'John Innocent George (brownjnr) — Founder & Lead Developer',
             description,
+            inLanguage: 'en-US',
+            primaryImageOfPage: { '@type': 'ImageObject', url: bannerImg || photoImg },
+            isPartOf: { '@id': `${origin}/#website` },
             mainEntity: { '@id': personId },
           }
         : {
@@ -834,10 +867,26 @@ function injectFounderOrAboutSeoHtml(
             '@id': `${canonicalUrl}#webpage`,
             url: canonicalUrl,
             name: title,
+            headline: 'About LOWERVIBE Media House',
             description,
+            inLanguage: 'en-US',
+            primaryImageOfPage: { '@type': 'ImageObject', url: logoImg },
+            isPartOf: { '@id': `${origin}/#website` },
             about: { '@id': orgId },
             mainEntity: { '@id': orgId },
           },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: isFounder ? 'John Innocent George (brownjnr)' : 'About LOWERVIBE Media House',
+            item: canonicalUrl,
+          },
+        ],
+      },
       personNode,
       orgNode,
     ],
@@ -1261,13 +1310,16 @@ function injectChartsSeoHtml(
     ? 'Most Trending Chart'
     : 'Most Played & Trending Charts';
 
-  const title = safeTrack
+  let title = safeTrack
     ? `${chartLabel} (#1: ${safeTrack} by ${safeArtist || 'Artist'}) – LOWERVIBE`
     : `${chartLabel} – LOWERVIBE`;
+  if (title.length > 60) {
+    title = `${chartLabel} – LOWERVIBE`;
+  }
   const description = truncateSeoText(
     safeTrack
-      ? `Explore ${totalCount || 'all'} tracks on LOWERVIBE ${chartLabel}. #1 right now: "${safeTrack}" by ${safeArtist || 'Independent Artist'}. Stream free and share.`
-      : 'Explore and share the most played songs, fastest-rising trending tracks, and top genres across LOWERVIBE.',
+      ? `Explore ${totalCount || 'all'} tracks on LOWERVIBE ${chartLabel}. #1 right now: "${safeTrack}" by ${safeArtist || 'Independent Artist'}. Stream free offline & online.`
+      : 'Explore the most played songs, fastest-rising trending tracks, and top genres across LOWERVIBE Media House. Stream independent African music.',
     160
   );
 
@@ -1286,10 +1338,31 @@ function injectChartsSeoHtml(
     rawImg ? 'image/jpeg' : 'image/png'
   );
   const imageAlt = safeTrack ? `#1 Charting: ${safeTrack} by ${safeArtist}` : 'LOWERVIBE Top Charts';
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        url: canonicalUrl,
+        description,
+        image,
+        isPartOf: { '@id': `${origin}/#website` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: chartLabel, item: canonicalUrl },
+        ],
+      },
+    ],
+  };
 
   const headInject = [
     `<title>${escapeHtmlAttr(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="en_US" />`,
@@ -1309,6 +1382,7 @@ function injectChartsSeoHtml(
     `<meta name="twitter:image" content="${escapeHtmlAttr(image)}" />`,
     `<meta name="twitter:image:src" content="${escapeHtmlAttr(image)}" />`,
     `<meta name="twitter:image:alt" content="${escapeHtmlAttr(imageAlt)}" />`,
+    `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`,
   ].join('\n    ');
 
   const stripped = stripExistingSeoTags(html);
@@ -1432,6 +1506,427 @@ function injectTrackSeoHtml(
   return stripped.replace('</head>', `    ${headTags.join('\n    ')}\n  </head>`);
 }
 
+const seoAlbumCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    album: Record<string, any> | null;
+    artist: Record<string, any> | null;
+    tracks: Array<Record<string, any>>;
+  }
+>();
+
+async function lookupPublicAlbumForSeo(albumId: string): Promise<{
+  album: Record<string, any> | null;
+  artist: Record<string, any> | null;
+  tracks: Array<Record<string, any>>;
+}> {
+  const cleanId = albumId.trim();
+  const cached = seoAlbumCache.get(cleanId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { album: cached.album, artist: cached.artist, tracks: cached.tracks };
+  }
+
+  let album = await firestoreGetDocRest(`albums/${encodeURIComponent(cleanId)}`);
+  if (!album) {
+    const allAlbums = await firestoreRunListQueryRest('albums', 200);
+    const lowerTarget = cleanId.toLowerCase();
+    album =
+      allAlbums.find(
+        (a) =>
+          String(a.id || '').trim() === cleanId ||
+          String(a.id || '').trim().toLowerCase() === lowerTarget
+      ) || null;
+  }
+
+  if (
+    album &&
+    (album.isDraft || isExcludedDemoArtistRecord({ id: album.artistId, name: album.artistName }))
+  ) {
+    album = null;
+  }
+
+  let artist: Record<string, any> | null = null;
+  const albumTracks: Array<Record<string, any>> = [];
+  if (album) {
+    if (album.artistId) {
+      artist = await firestoreGetDocRest(`artists/${encodeURIComponent(String(album.artistId))}`);
+      if (isExcludedDemoArtistRecord(artist)) {
+        artist = null;
+      }
+    }
+    const allTracks = await firestoreRunListQueryRest('tracks', 300);
+    const validMap = new Map<string, Record<string, any>>();
+    for (const tr of allTracks) {
+      if (
+        tr?.id &&
+        !tr.isDraft &&
+        !tr.isDeranked &&
+        tr.moderationStatus !== 'rejected' &&
+        !isExcludedDemoArtistRecord({ id: tr.artistId, name: tr.artistName })
+      ) {
+        validMap.set(String(tr.id), tr);
+      }
+    }
+    const seenIds = new Set<string>();
+    const rawIds = Array.isArray(album.trackIds) ? album.trackIds : [];
+    for (const tid of rawIds) {
+      const matched = validMap.get(String(tid));
+      if (matched && !seenIds.has(String(matched.id))) {
+        seenIds.add(String(matched.id));
+        albumTracks.push(matched);
+      }
+    }
+    for (const tr of validMap.values()) {
+      if (tr.albumId === album.id && !seenIds.has(String(tr.id))) {
+        seenIds.add(String(tr.id));
+        albumTracks.push(tr);
+      }
+    }
+  }
+
+  setBoundedMapEntry(seoAlbumCache, cleanId, {
+    expiresAt: Date.now() + (album ? 30_000 : 5_000),
+    album,
+    artist,
+    tracks: albumTracks,
+  });
+  return { album, artist, tracks: albumTracks };
+}
+
+function injectAlbumSeoHtml(
+  html: string,
+  album: Record<string, any> | null,
+  albumTracks: Array<Record<string, any>>,
+  artist: Record<string, any> | null,
+  req: express.Request
+): string {
+  const origin = resolveRequestOrigin(req);
+  if (!album) {
+    return injectArtistSeoHtml(html, null, 0, req);
+  }
+
+  const canonicalUrl = `${origin}/albums/${encodeURIComponent(String(album.id))}`;
+  const safeTitle = String(album.title || 'Album').replace(/\s+/g, ' ').trim();
+  const safeArtist = String(album.artistName || artist?.name || 'Independent Artist').replace(/\s+/g, ' ').trim();
+  const typeLabel =
+    album.albumType === 'ep'
+      ? 'EP'
+      : album.albumType === 'mixtape'
+      ? 'Mixtape'
+      : album.albumType === 'single_collection'
+      ? 'Compilation'
+      : 'Album';
+
+  let title = `${safeTitle} (${typeLabel}) by ${safeArtist} – LOWERVIBE`;
+  if (title.length < 30) {
+    title = `${safeTitle} ${typeLabel} by ${safeArtist} — Stream on LOWERVIBE`;
+  }
+  if (title.length > 60) {
+    const compact = `${safeTitle} by ${safeArtist} – LOWERVIBE`;
+    if (compact.length <= 60) {
+      title = compact;
+    } else {
+      const trimmedTitle = safeTitle.length > 26 ? `${safeTitle.slice(0, 25).trim()}…` : safeTitle;
+      const trimmedArtist = safeArtist.length > 18 ? `${safeArtist.slice(0, 17).trim()}…` : safeArtist;
+      title = `${trimmedTitle} (${trimmedArtist}) – LOWERVIBE`;
+    }
+  }
+
+  const trackCount = albumTracks.length || (Array.isArray(album.trackIds) ? album.trackIds.length : 0);
+  const genreText = String(album.genre || 'Independent African Music').trim();
+  const yearText =
+    typeof album.releaseDate === 'string' && album.releaseDate.trim()
+      ? ` (${album.releaseDate.trim().slice(0, 4)})`
+      : '';
+  const rawDesc =
+    typeof album.description === 'string' ? album.description.replace(/\s+/g, ' ').trim() : '';
+  const description = truncateSeoText(
+    rawDesc
+      ? `${rawDesc} Listen to ${safeTitle} by ${safeArtist} on LOWERVIBE (${trackCount || 'full'} tracks, ${genreText}).`
+      : `Stream the ${typeLabel.toLowerCase()} "${safeTitle}"${yearText} by ${safeArtist} on LOWERVIBE. ${
+          trackCount > 0 ? `${trackCount} tracks in ` : ''
+        }${genreText}. Listen free or save offline.`,
+    160
+  );
+
+  const albumCoverPath = album.id ? `/og/album/${encodeURIComponent(String(album.id))}/cover` : undefined;
+  const rawAlbumImg = pickFirstValidArtworkCandidate([
+    album.coverArt,
+    albumTracks[0]?.coverArt,
+    artist?.avatar,
+    artist?.banner,
+  ]);
+  const image = resolveSeoPublicImage(rawAlbumImg, origin, albumCoverPath);
+  const imageMime = inferImageMimeType(image, image.includes('/og/') ? 'image/jpeg' : 'image/png');
+  const artistSlugOrId = String(artist?.slug || album.artistId || '').trim();
+  const artistUrl = artistSlugOrId ? `${origin}/artists/${encodeURIComponent(artistSlugOrId)}` : '';
+  const datePublished =
+    typeof album.releaseDate === 'string' && album.releaseDate.trim()
+      ? album.releaseDate.trim().slice(0, 10)
+      : undefined;
+
+  const trackNodes = albumTracks.slice(0, 30).map((tr, idx) => {
+    const secs = Math.round(Number(tr.durationSeconds || tr.metadata?.duration || 0));
+    const iso = formatIsoDuration(secs);
+    return {
+      '@type': 'MusicRecording',
+      position: idx + 1,
+      name: String(tr.title || `Track ${idx + 1}`),
+      url: `${origin}/tracks/${encodeURIComponent(String(tr.id))}`,
+      ...(iso ? { duration: iso } : {}),
+    };
+  });
+
+  const structuredData: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'MusicAlbum',
+    name: safeTitle,
+    byArtist: {
+      '@type': 'MusicGroup',
+      name: safeArtist,
+      ...(artistUrl ? { url: artistUrl } : {}),
+    },
+    ...(album.genre ? { genre: album.genre } : {}),
+    ...(datePublished ? { datePublished } : {}),
+    ...(trackCount > 0 ? { numTracks: trackCount } : {}),
+    ...(trackNodes.length > 0 ? { track: trackNodes } : {}),
+    url: canonicalUrl,
+    image,
+    description,
+  };
+
+  const keywords = [
+    safeTitle,
+    safeArtist,
+    `${safeTitle} ${typeLabel}`,
+    `${safeTitle} stream download`,
+    genreText,
+    String(album.region || 'Malawi'),
+    'LOWERVIBE',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const imageAlt = `${safeTitle} ${typeLabel} artwork`;
+  const headTags: string[] = [
+    `<title>${escapeHtmlAttr(title)}</title>`,
+    `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta name="keywords" content="${escapeHtmlAttr(keywords)}" />`,
+    `<meta property="og:type" content="music.album" />`,
+    `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:site_name" content="LOWERVIBE" />`,
+    `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
+    `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta property="og:image" content="${escapeHtmlAttr(image)}" />`,
+    `<meta property="og:image:secure_url" content="${escapeHtmlAttr(image)}" />`,
+    `<meta property="og:image:type" content="${escapeHtmlAttr(imageMime)}" />`,
+    `<meta property="og:image:width" content="512" />`,
+    `<meta property="og:image:height" content="512" />`,
+    `<meta property="og:image:alt" content="${escapeHtmlAttr(imageAlt)}" />`,
+    `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+  ];
+
+  if (artistUrl) {
+    headTags.push(`<meta property="music:musician" content="${escapeHtmlAttr(artistUrl)}" />`);
+  }
+  if (datePublished) {
+    headTags.push(`<meta property="music:release_date" content="${escapeHtmlAttr(datePublished)}" />`);
+  }
+
+  headTags.push(
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(image)}" />`,
+    `<meta name="twitter:image:src" content="${escapeHtmlAttr(image)}" />`,
+    `<meta name="twitter:image:alt" content="${escapeHtmlAttr(imageAlt)}" />`,
+    `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`
+  );
+
+  const stripped = stripExistingSeoTags(html);
+  return stripped.replace('</head>', `    ${headTags.join('\n    ')}\n  </head>`);
+}
+
+type PublicSeoRouteKey =
+  | 'home'
+  | 'discover'
+  | 'artists'
+  | 'studio'
+  | 'terms'
+  | 'privacy'
+  | 'copyright';
+
+function injectGeneralRouteSeoHtml(
+  html: string,
+  req: express.Request,
+  routeKey: PublicSeoRouteKey
+): string {
+  const origin = resolveRequestOrigin(req);
+  const logoImg = `${origin}/icons/pwa-512x512.png`;
+
+  const routeMap: Record<
+    PublicSeoRouteKey,
+    { path: string; label: string; title: string; description: string; keywords: string }
+  > = {
+    home: {
+      path: '/',
+      label: 'Home',
+      title: 'LOWERVIBE — Stream Trending African Independent Music',
+      description:
+        'Stream trending independent music from Malawi, Nigeria, South Africa, and across Africa. Discover rising artists and save tracks offline on LOWERVIBE.',
+      keywords:
+        'LOWERVIBE, LOWERVIBE Media House, Malawi music, African independent music, Afro-Fusion, Amapiano, John Innocent George, brownjnr, offline music app',
+    },
+    discover: {
+      path: '/discover',
+      label: 'Discover Music',
+      title: 'Discover Charts & Genres — LOWERVIBE Music',
+      description:
+        'Explore Top 10 charts, Afro-Fusion, Amapiano, Chillout, and rising independent artists across Malawi, Nigeria, and the African diaspora on LOWERVIBE.',
+      keywords:
+        'Discover African music, Malawi top charts, Afro-Fusion, Amapiano, LOWERVIBE charts, trending independent songs',
+    },
+    artists: {
+      path: '/artists',
+      label: 'Artists Directory',
+      title: 'Independent Artists Directory — LOWERVIBE',
+      description:
+        'Browse verified African musicians, follow creators directly, and explore original songs, albums, and regional playlists on LOWERVIBE Media House.',
+      keywords:
+        'African independent artists, Malawi musicians, LOWERVIBE artists directory, follow African creators',
+    },
+    studio: {
+      path: '/artistcreator',
+      label: 'Creator Studio',
+      title: 'Creator Studio & Payouts — LOWERVIBE',
+      description:
+        'Upload lossless tracks and albums, monitor real-time song earnings and play analytics, manage monetization, and request payouts in LOWERVIBE Studio.',
+      keywords:
+        'LOWERVIBE Studio, upload music Malawi, African artist monetization, stream payouts, upload album online',
+    },
+    terms: {
+      path: '/terms',
+      label: 'Terms of Service',
+      title: 'Terms of Service & Creator Rules — LOWERVIBE',
+      description:
+        'Review LOWERVIBE Terms of Service, creator distribution rights, monetization eligibility rules, and acceptable platform usage policies.',
+      keywords: 'LOWERVIBE terms of service, music creator rights, Malawi streaming rules',
+    },
+    privacy: {
+      path: '/privacy',
+      label: 'Privacy Policy',
+      title: 'Privacy Policy & Data Controls — LOWERVIBE',
+      description:
+        'Learn how LOWERVIBE protects your personal data, listening history, offline storage, cookie preferences, and account deletion rights.',
+      keywords: 'LOWERVIBE privacy policy, listener data controls, Malawi digital media privacy',
+    },
+    copyright: {
+      path: '/copyright',
+      label: 'Copyright & DMCA',
+      title: 'Copyright & Takedown Policy — LOWERVIBE',
+      description:
+        'Understand LOWERVIBE original audio rules, rights-holder verification, and how to submit a copyright infringement or DMCA takedown notice.',
+      keywords: 'LOWERVIBE copyright, DMCA takedown music, independent artist rights Malawi',
+    },
+  };
+
+  const entry = routeMap[routeKey];
+  const canonicalUrl = `${origin}${entry.path}`;
+
+  const graphNodes: Array<Record<string, unknown>> = [
+    {
+      '@type': 'WebSite',
+      '@id': `${origin}/#website`,
+      name: 'LOWERVIBE',
+      alternateName: 'LOWERVIBE Media House',
+      url: `${origin}/`,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${origin}/search?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@type': 'Organization',
+      '@id': `${origin}/about#organization`,
+      name: 'LOWERVIBE Media House',
+      alternateName: 'LOWERVIBE',
+      url: `${origin}/`,
+      logo: { '@type': 'ImageObject', url: logoImg, width: 512, height: 512 },
+      email: 'odulamw@gmail.com',
+      founder: {
+        '@type': 'Person',
+        '@id': `${origin}/brownjnr#person`,
+        name: 'John Innocent George',
+        alternateName: 'brownjnr',
+        url: `${origin}/brownjnr`,
+      },
+      foundingLocation: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: 'Nsanje Boma, TA Ngabu, M1 Road',
+        addressLocality: 'Nsanje',
+        addressCountry: 'MW',
+      },
+    },
+    {
+      '@type': 'WebApplication',
+      name: 'LOWERVIBE',
+      applicationCategory: 'MusicApplication',
+      operatingSystem: 'All',
+      url: canonicalUrl,
+      description: entry.description,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+  ];
+
+  if (routeKey !== 'home') {
+    graphNodes.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+        { '@type': 'ListItem', position: 2, name: entry.label, item: canonicalUrl },
+      ],
+    });
+  }
+
+  const headInject = [
+    `<title>${escapeHtmlAttr(entry.title)}</title>`,
+    `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />`,
+    `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
+    `<meta name="keywords" content="${escapeHtmlAttr(entry.keywords)}" />`,
+    `<meta name="description" content="${escapeHtmlAttr(entry.description)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:site_name" content="LOWERVIBE" />`,
+    `<meta property="og:title" content="${escapeHtmlAttr(entry.title)}" />`,
+    `<meta property="og:description" content="${escapeHtmlAttr(entry.description)}" />`,
+    `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+    `<meta property="og:image" content="${escapeHtmlAttr(logoImg)}" />`,
+    logoImg.startsWith('https://') ? `<meta property="og:image:secure_url" content="${escapeHtmlAttr(logoImg)}" />` : '',
+    `<meta property="og:image:width" content="512" />`,
+    `<meta property="og:image:height" content="512" />`,
+    `<meta property="og:image:alt" content="${escapeHtmlAttr(entry.title)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(entry.title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(entry.description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(logoImg)}" />`,
+    `<meta name="twitter:image:alt" content="${escapeHtmlAttr(entry.title)}" />`,
+    `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd({
+      '@context': 'https://schema.org',
+      '@graph': graphNodes,
+    })}</script>`,
+  ]
+    .filter(Boolean)
+    .join('\n    ');
+
+  const stripped = stripExistingSeoTags(html);
+  return stripped.replace('</head>', `    ${headInject}\n  </head>`);
+}
+
 let sitemapCache: { expiresAt: number; xml: string; origin: string } | null = null;
 
 async function buildDynamicSitemapXml(origin: string): Promise<string> {
@@ -1454,18 +1949,18 @@ async function buildDynamicSitemapXml(origin: string): Promise<string> {
     { loc: `${origin}/charts`, changefreq: 'daily', priority: '0.95', lastmod: today },
     { loc: `${origin}/discover`, changefreq: 'daily', priority: '0.9', lastmod: today },
     { loc: `${origin}/artists`, changefreq: 'daily', priority: '0.9', lastmod: today },
-    { loc: `${origin}/search`, changefreq: 'weekly', priority: '0.7', lastmod: today },
-    { loc: `${origin}/library`, changefreq: 'weekly', priority: '0.6', lastmod: today },
-    { loc: `${origin}/artistcreator`, changefreq: 'weekly', priority: '0.7', lastmod: today },
+    { loc: `${origin}/brownjnr`, changefreq: 'weekly', priority: '0.9', lastmod: today },
+    { loc: `${origin}/about`, changefreq: 'weekly', priority: '0.9', lastmod: today },
+    { loc: `${origin}/artistcreator`, changefreq: 'weekly', priority: '0.75', lastmod: today },
     { loc: `${origin}/terms`, changefreq: 'monthly', priority: '0.4', lastmod: today },
     { loc: `${origin}/privacy`, changefreq: 'monthly', priority: '0.4', lastmod: today },
     { loc: `${origin}/copyright`, changefreq: 'monthly', priority: '0.4', lastmod: today },
-    { loc: `${origin}/thank-you`, changefreq: 'monthly', priority: '0.3', lastmod: today },
   ].forEach(pushUrl);
 
   try {
-    const [artistDocs, trackDocs] = await Promise.all([
+    const [artistDocs, albumDocs, trackDocs] = await Promise.all([
       firestoreRunListQueryRest('artists', 200),
+      firestoreRunListQueryRest('albums', 200),
       firestoreRunListQueryRest('tracks', 300),
     ]);
 
@@ -1478,6 +1973,19 @@ async function buildDynamicSitemapXml(origin: string): Promise<string> {
         changefreq: 'weekly',
         priority: '0.8',
         lastmod: String(artist.__updateTime || today).slice(0, 10),
+      });
+    }
+
+    for (const album of albumDocs) {
+      if (album.isDraft) continue;
+      if (isExcludedDemoArtistRecord({ id: album.artistId, name: album.artistName })) continue;
+      const docId = String(album.id || '').trim();
+      if (!docId) continue;
+      pushUrl({
+        loc: `${origin}/albums/${encodeURIComponent(docId)}`,
+        changefreq: 'weekly',
+        priority: '0.85',
+        lastmod: String(album.__updateTime || today).slice(0, 10),
       });
     }
 
@@ -2891,6 +3399,21 @@ async function startServer() {
     }
   });
 
+  app.get(['/og/album/:id/cover', '/api/og/album/:id/cover'], async (req, res) => {
+    try {
+      const albumId = String(req.params.id || '').trim();
+      const { album, artist, tracks } = await lookupPublicAlbumForSeo(albumId);
+      await serveCoverFromCandidates(res, [
+        album?.coverArt,
+        tracks[0]?.coverArt,
+        artist?.avatar,
+        artist?.banner,
+      ]);
+    } catch {
+      await serveCoverFromCandidates(res, []);
+    }
+  });
+
   app.get(['/og/charts/cover', '/api/og/charts/cover'], async (req, res) => {
     try {
       const tab = typeof req.query.tab === 'string' ? req.query.tab : undefined;
@@ -2995,6 +3518,49 @@ async function startServer() {
           coverEndpointUrl: coverEndpoint,
           shortUrl: `${origin}/a/${encodeURIComponent(slugOrId)}`,
           canonicalUrl: `${origin}/artists/${encodeURIComponent(slugOrId)}`,
+        });
+        return;
+      }
+
+      if (type === 'album') {
+        if (!id) {
+          res.status(400).json({ ok: false, error: 'Missing album id' });
+          return;
+        }
+        const { album, artist, tracks } = await lookupPublicAlbumForSeo(id);
+        if (!album) {
+          res.status(404).json({ ok: false, found: false, error: 'Album not found' });
+          return;
+        }
+        const safeTitle = String(album.title || 'Album').trim();
+        const safeArtist = String(album.artistName || artist?.name || 'Independent Artist').trim();
+        const rawImg = pickFirstValidArtworkCandidate([
+          album.coverArt,
+          tracks[0]?.coverArt,
+          artist?.avatar,
+          artist?.banner,
+        ]);
+        const coverEndpoint = `${origin}/og/album/${encodeURIComponent(album.id)}/cover`;
+        const imageUrl = resolveSeoPublicImage(rawImg, origin, `/og/album/${encodeURIComponent(album.id)}/cover`);
+        res.status(200).json({
+          ok: true,
+          found: true,
+          type: 'album',
+          id: album.id,
+          isDraft: false,
+          title: safeTitle,
+          artistName: safeArtist,
+          shareTitle: `${safeTitle} by ${safeArtist} – LOWERVIBE`,
+          description: truncateSeoText(
+            typeof album.description === 'string' && album.description.trim()
+              ? album.description
+              : `Stream "${safeTitle}" by ${safeArtist} (${tracks.length} tracks) on LOWERVIBE.`,
+            160
+          ),
+          imageUrl,
+          coverEndpointUrl: coverEndpoint,
+          shortUrl: `${origin}/album/${encodeURIComponent(album.id)}`,
+          canonicalUrl: `${origin}/albums/${encodeURIComponent(album.id)}`,
         });
         return;
       }
@@ -3131,6 +3697,24 @@ async function startServer() {
       }
     });
 
+    app.get(['/albums/:id', '/album/:id'], async (req, res, next) => {
+      try {
+        const albumId = String(req.params.id || '').trim();
+        if (!albumId || albumId.includes('.')) {
+          return next();
+        }
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawTemplate = fs.readFileSync(indexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const { album, artist, tracks } = await lookupPublicAlbumForSeo(albumId);
+        const seoHtml = injectAlbumSeoHtml(transformed, album, tracks, artist, req);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
     app.get(['/tracks/:id', '/s/:id', '/song/:id'], async (req, res, next) => {
       try {
         const trackId = String(req.params.id || '').trim();
@@ -3152,9 +3736,6 @@ async function startServer() {
     app.get('/', async (req, res, next) => {
       const legacyTrack = typeof req.query.track === 'string' ? req.query.track.trim() : '';
       const legacyArtist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
-      if (!legacyTrack && !legacyArtist) {
-        return next();
-      }
       try {
         const indexPath = path.resolve(__dirname, 'index.html');
         const rawTemplate = fs.readFileSync(indexPath, 'utf8');
@@ -3165,14 +3746,42 @@ async function startServer() {
           res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
           return;
         }
-        const { artist, tracksCount } = await lookupPublicArtistForSeo(legacyArtist);
-        const seoHtml = injectArtistSeoHtml(transformed, artist, tracksCount, req);
+        if (legacyArtist) {
+          const { artist, tracksCount } = await lookupPublicArtistForSeo(legacyArtist);
+          const seoHtml = injectArtistSeoHtml(transformed, artist, tracksCount, req);
+          res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
+          return;
+        }
+        const seoHtml = injectGeneralRouteSeoHtml(transformed, req, 'home');
         res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
         next(err);
       }
     });
+
+    const devPublicRoutes: Array<[string | string[], PublicSeoRouteKey]> = [
+      ['/discover', 'discover'],
+      ['/artists', 'artists'],
+      [['/artistcreator', '/studio'], 'studio'],
+      ['/terms', 'terms'],
+      ['/privacy', 'privacy'],
+      ['/copyright', 'copyright'],
+    ];
+    for (const [routePath, routeKey] of devPublicRoutes) {
+      app.get(routePath, async (req, res, next) => {
+        try {
+          const indexPath = path.resolve(__dirname, 'index.html');
+          const rawTemplate = fs.readFileSync(indexPath, 'utf8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+          const seoHtml = injectGeneralRouteSeoHtml(transformed, req, routeKey);
+          res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
+        } catch (err) {
+          vite.ssrFixStacktrace(err as Error);
+          next(err);
+        }
+      });
+    }
 
     app.use(vite.middlewares);
   } else {
@@ -3261,6 +3870,24 @@ async function startServer() {
         }
       });
 
+      app.get(['/albums/:id', '/album/:id'], async (req, res) => {
+        try {
+          const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+          const albumId = String(req.params.id || '').trim();
+          const { album, artist, tracks } = await lookupPublicAlbumForSeo(albumId);
+          const seoHtml = injectAlbumSeoHtml(rawHtml, album, tracks, artist, req);
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html',
+              'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+            })
+            .end(seoHtml);
+        } catch {
+          res.sendFile(distIndexPath);
+        }
+      });
+
       app.get(['/tracks/:id', '/s/:id', '/song/:id'], async (req, res) => {
         try {
           const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
@@ -3279,24 +3906,50 @@ async function startServer() {
         }
       });
 
+      const prodPublicRoutes: Array<[string | string[], PublicSeoRouteKey]> = [
+        ['/discover', 'discover'],
+        ['/artists', 'artists'],
+        [['/artistcreator', '/studio'], 'studio'],
+        ['/terms', 'terms'],
+        ['/privacy', 'privacy'],
+        ['/copyright', 'copyright'],
+      ];
+      for (const [routePath, routeKey] of prodPublicRoutes) {
+        app.get(routePath, (req, res) => {
+          try {
+            const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+            const seoHtml = injectGeneralRouteSeoHtml(rawHtml, req, routeKey);
+            res
+              .status(200)
+              .set({
+                'Content-Type': 'text/html',
+                'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+              })
+              .end(seoHtml);
+          } catch {
+            res.sendFile(distIndexPath);
+          }
+        });
+      }
+
       app.get('/', async (req, res) => {
         const legacyTrack = typeof req.query.track === 'string' ? req.query.track.trim() : '';
         const legacyArtist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
-        if (legacyTrack || legacyArtist) {
-          try {
-            const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
-            if (legacyTrack) {
-              const { track, artist } = await lookupPublicTrackForSeo(legacyTrack);
-              const seoHtml = injectTrackSeoHtml(rawHtml, track, artist, req);
-              res
-                .status(200)
-                .set({
-                  'Content-Type': 'text/html',
-                  'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
-                })
-                .end(seoHtml);
-              return;
-            }
+        try {
+          const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+          if (legacyTrack) {
+            const { track, artist } = await lookupPublicTrackForSeo(legacyTrack);
+            const seoHtml = injectTrackSeoHtml(rawHtml, track, artist, req);
+            res
+              .status(200)
+              .set({
+                'Content-Type': 'text/html',
+                'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+              })
+              .end(seoHtml);
+            return;
+          }
+          if (legacyArtist) {
             const { artist, tracksCount } = await lookupPublicArtistForSeo(legacyArtist);
             const seoHtml = injectArtistSeoHtml(rawHtml, artist, tracksCount, req);
             res
@@ -3307,9 +3960,18 @@ async function startServer() {
               })
               .end(seoHtml);
             return;
-          } catch {}
+          }
+          const seoHtml = injectGeneralRouteSeoHtml(rawHtml, req, 'home');
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html',
+              'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+            })
+            .end(seoHtml);
+        } catch {
+          res.sendFile(distIndexPath);
         }
-        res.sendFile(distIndexPath);
       });
 
       app.get('*', (_req, res) => {

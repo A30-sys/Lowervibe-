@@ -128,7 +128,11 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
             <div
               key={track.id}
               onClick={() => handleTrackClick(track)}
-              className="group flex items-center gap-3 shrink-0 snap-start bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] rounded-[20px] p-3 transition-all duration-150 cursor-pointer w-[264px] sm:w-[280px]"
+              className={`lv-card-interactive group flex items-center gap-3 shrink-0 snap-start bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border rounded-[20px] p-3 cursor-pointer w-[264px] sm:w-[280px] ${
+                isCurrent
+                  ? 'border-[var(--lv-accent)]/60 ring-1 ring-[var(--lv-accent)]/25'
+                  : 'border-[var(--lv-border)] hover:border-[var(--lv-border-strong)]'
+              }`}
             >
               <div className="w-10 shrink-0 text-center">
                 <div

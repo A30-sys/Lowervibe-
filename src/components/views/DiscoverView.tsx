@@ -35,6 +35,7 @@ import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genr
 import { bumpVisitMixSeed, getVisitMixSeed, mixTracksForVisit } from '../../utils/mixEngine';
 import { getTrackSubTags, trackMatchesTag } from '../../utils/tags';
 import { TrackRowSkeleton } from '../common/LoadingSkeleton';
+import { SafeImage } from '../SafeImage';
 
 interface DiscoverViewProps {
   onSelectArtist: (artistId: string) => void;
@@ -390,13 +391,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         <div className="relative rounded-3xl overflow-hidden border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 shadow-sm">
           <div className="relative z-10 flex flex-col md:flex-row items-center md:items-start gap-6">
             <div className="relative w-44 h-44 sm:w-52 sm:h-52 rounded-2xl overflow-hidden shrink-0 border border-[var(--border)] shadow-md group">
-              <img
+              <SafeImage
                 src={featuredRecord.coverArt || DEFAULT_ARTWORK_SVG}
                 alt={featuredRecord.title}
+                fallbackSrc={DEFAULT_ARTWORK_SVG}
                 referrerPolicy="no-referrer"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                }}
+                containerClassName="w-full h-full"
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
               <button
@@ -861,14 +861,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <span className="text-xs font-mono font-bold text-[var(--accent-text)] w-5">0{idx + 1}</span>
-                          <img
+                          <SafeImage
                             src={t.coverArt || DEFAULT_ARTWORK_SVG}
                             alt={t.title}
+                            fallbackSrc={DEFAULT_ARTWORK_SVG}
                             referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                            }}
-                            className="w-10 h-10 rounded-lg object-cover shrink-0"
+                            containerClassName="w-10 h-10 rounded-lg shrink-0 border border-[var(--border)]"
+                            className="w-full h-full object-cover"
                           />
                           <div className="min-w-0 flex-1">
                             <button
@@ -1005,17 +1004,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         )}
                       </div>
 
-                      <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)]">
-                        <img
-                          src={track.coverArt || DEFAULT_ARTWORK_SVG}
-                          alt={track.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      </div>
+                      <SafeImage
+                        src={track.coverArt || DEFAULT_ARTWORK_SVG}
+                        alt={track.title}
+                        fallbackSrc={DEFAULT_ARTWORK_SVG}
+                        referrerPolicy="no-referrer"
+                        containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -1159,13 +1155,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   >
                     <div>
                       <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] mb-3 border border-[var(--border)]">
-                        <img
+                        <SafeImage
                           src={track.coverArt || DEFAULT_ARTWORK_SVG}
                           alt={track.title}
+                          fallbackSrc={DEFAULT_ARTWORK_SVG}
                           referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                          }}
+                          containerClassName="w-full h-full"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
 

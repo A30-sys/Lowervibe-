@@ -2303,8 +2303,8 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                 onSuccess={(savedAlbum, savedTracks) => {
                   showNotice(
                     isNy
-                      ? `Alubamu "${savedAlbum.title}" (${savedTracks.length} nyimbo) yasungidwa!`
-                      : `Album "${savedAlbum.title}" (${savedTracks.length} tracks) saved!`,
+                      ? `Alubamu "${savedAlbum.title}" (${savedTracks.length} nyimbo) yasungidwa! Link ya SEO: /albums/${savedAlbum.id}`
+                      : `Album "${savedAlbum.title}" (${savedTracks.length} tracks) saved! Public SEO link: /albums/${savedAlbum.id}`,
                     'ok'
                   );
                   setUploadMode('single');

@@ -574,11 +574,13 @@ export const TrackPublicPageView: React.FC = () => {
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <img
+                    <SafeImage
                       src={c.userAvatar || DEFAULT_AVATAR_SVG}
                       alt={c.userName}
+                      fallbackSrc={DEFAULT_AVATAR_SVG}
                       referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded-full object-cover"
+                      containerClassName="w-5 h-5 rounded-full shrink-0 border border-[var(--border)]"
+                      className="w-full h-full object-cover"
                     />
                     <span className="font-bold text-[var(--text)]">{c.userName}</span>
                   </div>

@@ -124,18 +124,24 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
   };
 
   return (
-    <section className="rounded-[28px] overflow-hidden border border-[var(--lv-border)] bg-[var(--lv-surface)] shadow-xl transition-colors duration-200">
+    <section
+      className="relative rounded-[28px] overflow-hidden border border-[var(--lv-border)] bg-[var(--lv-surface)] shadow-xl transition-colors duration-200"
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse at 12% 15%, rgba(198,255,61,0.08), transparent 46%), radial-gradient(ellipse at 88% 85%, rgba(139,110,255,0.10), transparent 50%)',
+      }}
+    >
       <div className="p-5 sm:p-8 flex flex-col md:flex-row items-center gap-6 md:gap-8">
         {/* Hero Cover Art (clean artwork only — no overlaid badges or logos) */}
         <div
           onClick={handlePlayHero}
-          className="w-full sm:w-60 md:w-68 aspect-square rounded-[20px] overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-lg cursor-pointer group"
+          className="lv-card-interactive w-full sm:w-60 md:w-68 aspect-square rounded-[20px] overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-lg cursor-pointer group"
         >
           <LazySlideImage
             src={featuredTrack.coverArt || DEFAULT_ARTWORK_SVG}
             alt={featuredTrack.title}
             containerClassName="w-full h-full"
-            className="group-hover:scale-[1.03] transition-transform duration-300"
+            className="group-hover:scale-[1.04] transition-transform duration-300"
             watermark
             watermarkCompact={false}
           />

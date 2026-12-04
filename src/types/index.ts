@@ -709,6 +709,33 @@ export interface NotificationItem {
   payoutStatus?: PayoutRequest['status'];
 }
 
+export type BannerVerificationCheckStatus = 'passed' | 'warning' | 'failed';
+
+export interface BannerVerificationCheck {
+  key: string;
+  label: string;
+  status: BannerVerificationCheckStatus;
+  detail: string;
+}
+
+export interface BannerVerificationRecord {
+  id: string;
+  bannerId: string;
+  bannerTitle: string;
+  bannerType: NotificationType;
+  category: NotificationCategory;
+  audience: 'all' | 'listeners' | 'artists';
+  actionRoute?: string;
+  passed: boolean;
+  autoPublished: boolean;
+  score: number;
+  totalChecks: number;
+  summary: string;
+  checkedAt: string;
+  checkedBy: string;
+  checks: BannerVerificationCheck[];
+}
+
 export interface PlatformBanner {
   id: string;
   type: NotificationType;
@@ -727,6 +754,12 @@ export interface PlatformBanner {
   expiresAt?: string;
   createdBy?: string;
   retryId?: string;
+  lastVerificationId?: string;
+  verificationScore?: number;
+  verificationTotal?: number;
+  verificationPassed?: boolean;
+  verificationSummary?: string;
+  autoPublishedAt?: string;
 }
 
 export interface FounderSocialLinks {
@@ -757,6 +790,8 @@ export interface FounderProfile {
   };
   photoUrl?: string;
   storagePhotoPath?: string;
+  bannerUrl?: string;
+  storageBannerPath?: string;
   email: string;
   socials?: FounderSocialLinks;
   updatedAt?: string;

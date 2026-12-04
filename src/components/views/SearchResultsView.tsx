@@ -24,6 +24,7 @@ import {
   normalizeTagLabel,
   trackMatchesTag,
 } from '../../utils/tags';
+import { SafeImage } from '../SafeImage';
 
 const RECENT_SEARCHES_KEY = 'lowervibe_recent_searches_v1';
 
@@ -652,11 +653,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                           className="w-full p-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-[var(--surface)] transition cursor-pointer"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <img
+                            <SafeImage
                               src={tr.coverArt || DEFAULT_ARTWORK_SVG}
                               alt={tr.title}
+                              fallbackSrc={DEFAULT_ARTWORK_SVG}
                               referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-lg object-cover shrink-0"
+                              containerClassName="w-9 h-9 rounded-lg shrink-0 border border-[var(--border)]"
+                              className="w-full h-full object-cover"
                             />
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-[var(--text)] truncate">{tr.title}</div>
@@ -687,11 +690,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                       className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-4 cursor-pointer transition"
                     >
                       <div className="flex items-center gap-4 min-w-0">
-                        <img
+                        <SafeImage
                           src={topResult.item.avatar || DEFAULT_AVATAR_SVG}
                           alt={topResult.item.name}
+                          fallbackSrc={DEFAULT_AVATAR_SVG}
                           referrerPolicy="no-referrer"
-                          className="w-16 h-16 rounded-full object-cover border border-[var(--border)] shrink-0"
+                          containerClassName="w-16 h-16 rounded-full border border-[var(--border)] shrink-0"
+                          className="w-full h-full object-cover"
                         />
                         <div className="min-w-0">
                           <div className="text-base font-extrabold text-[var(--text)] truncate">
@@ -718,11 +723,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                       className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-4 cursor-pointer transition"
                     >
                       <div className="flex items-center gap-4 min-w-0">
-                        <img
+                        <SafeImage
                           src={topResult.item.coverArt || DEFAULT_ARTWORK_SVG}
                           alt={topResult.item.title}
+                          fallbackSrc={DEFAULT_ARTWORK_SVG}
                           referrerPolicy="no-referrer"
-                          className="w-16 h-16 rounded-2xl object-cover border border-[var(--border)] shrink-0"
+                          containerClassName="w-16 h-16 rounded-2xl border border-[var(--border)] shrink-0"
+                          className="w-full h-full object-cover"
                         />
                         <div className="min-w-0 space-y-1">
                           <button
@@ -790,11 +797,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                       className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-4 cursor-pointer"
                     >
                       <div className="flex items-center gap-4 min-w-0">
-                        <img
+                        <SafeImage
                           src={topResult.item.coverArt || DEFAULT_ARTWORK_SVG}
                           alt={topResult.item.name}
+                          fallbackSrc={DEFAULT_ARTWORK_SVG}
                           referrerPolicy="no-referrer"
-                          className="w-16 h-16 rounded-2xl object-cover border border-[var(--border)] shrink-0"
+                          containerClassName="w-16 h-16 rounded-2xl border border-[var(--border)] shrink-0"
+                          className="w-full h-full object-cover"
                         />
                         <div className="min-w-0">
                           <div className="text-base font-extrabold text-[var(--text)] truncate">{topResult.item.name}</div>
@@ -833,11 +842,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                           className="p-3.5 flex items-center justify-between gap-3 hover:bg-[var(--surface-2)]/60 transition cursor-pointer"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <img
+                            <SafeImage
                               src={tItem.coverArt || DEFAULT_ARTWORK_SVG}
                               alt={tItem.title}
+                              fallbackSrc={DEFAULT_ARTWORK_SVG}
                               referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                              containerClassName="w-11 h-11 rounded-xl shrink-0 border border-[var(--border)]"
+                              className="w-full h-full object-cover"
                             />
                             <div className="min-w-0 space-y-0.5">
                               <button
@@ -928,11 +939,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                         }}
                         className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] text-center space-y-2.5 cursor-pointer transition"
                       >
-                        <img
+                        <SafeImage
                           src={a.avatar || DEFAULT_AVATAR_SVG}
                           alt={a.name}
+                          fallbackSrc={DEFAULT_AVATAR_SVG}
                           referrerPolicy="no-referrer"
-                          className="w-16 h-16 rounded-full object-cover mx-auto border border-[var(--border)]"
+                          containerClassName="w-16 h-16 rounded-full mx-auto border border-[var(--border)]"
+                          className="w-full h-full object-cover"
                         />
                         <div>
                           <div className="text-xs font-bold text-[var(--text)] truncate">{a.name}</div>
@@ -969,11 +982,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                           className="p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 cursor-pointer"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <img
+                            <SafeImage
                               src={pl.coverArt || resolved[0]?.coverArt || DEFAULT_ARTWORK_SVG}
                               alt={pl.name}
+                              fallbackSrc={DEFAULT_ARTWORK_SVG}
                               referrerPolicy="no-referrer"
-                              className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                              containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
+                              className="w-full h-full object-cover"
                             />
                             <div className="min-w-0">
                               <div className="text-sm font-bold text-[var(--text)] truncate">{pl.name}</div>

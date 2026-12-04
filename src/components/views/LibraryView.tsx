@@ -11,6 +11,7 @@ import {
   HardDrive,
   Heart,
   ListMusic,
+  Loader2,
   Lock,
   Music,
   Pause,
@@ -39,6 +40,7 @@ import { Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { formatTime } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
+import { SafeImage } from '../SafeImage';
 
 type LibraryTab = 'saved' | 'liked' | 'playlists' | 'downloads' | 'following' | 'history';
 
@@ -215,13 +217,15 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-[var(--border)]">
-            <img
+            <SafeImage
               src={track.coverArt || DEFAULT_ARTWORK_SVG}
               alt={track.title}
+              fallbackSrc={DEFAULT_ARTWORK_SVG}
               referrerPolicy="no-referrer"
+              containerClassName="w-full h-full"
               className="w-full h-full object-cover"
             />
-            <div className="absolute inset-0 bg-black/35 flex items-center justify-center text-white opacity-0 hover:opacity-100 transition">
+            <div className="absolute inset-0 z-20 bg-black/35 flex items-center justify-center text-white opacity-0 hover:opacity-100 transition">
               {active && isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
             </div>
           </div>
@@ -348,11 +352,13 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 onClick={() => navigate(`/artists/${a.slug || a.id}`)}
                 className="flex items-center gap-2.5 p-2 pr-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] shrink-0 cursor-pointer transition"
               >
-                <img
+                <SafeImage
                   src={a.avatar || DEFAULT_AVATAR_SVG}
                   alt={a.name}
+                  fallbackSrc={DEFAULT_AVATAR_SVG}
                   referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-xl object-cover border border-[var(--border)]"
+                  containerClassName="w-9 h-9 rounded-xl shrink-0 border border-[var(--border)]"
+                  className="w-full h-full object-cover"
                 />
                 <div className="text-left min-w-0">
                   <div className="text-xs font-bold text-[var(--text)] truncate max-w-[120px]">
@@ -575,7 +581,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                             disabled
                             className="px-3 py-1.5 rounded-xl bg-[var(--accent)]/15 border border-[var(--accent)]/40 text-xs font-bold text-[var(--accent-text)] flex items-center gap-1.5 tabular-nums"
                           >
-                            <Download className="w-3.5 h-3.5 animate-pulse" />
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             <span>
                               {t('syncing_offline_progress', 'Saving offline {completed}/{total}', {
                                 completed: activeBatchDownload.completed,
@@ -723,11 +729,13 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                       className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 cursor-pointer transition"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <img
+                        <SafeImage
                           src={pl.coverArt || DEFAULT_ARTWORK_SVG}
                           alt={pl.name}
+                          fallbackSrc={DEFAULT_ARTWORK_SVG}
                           referrerPolicy="no-referrer"
-                          className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                          containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
+                          className="w-full h-full object-cover"
                         />
                         <div className="min-w-0">
                           <div className="text-sm font-bold text-[var(--text)] truncate">{pl.name}</div>
@@ -1115,11 +1123,13 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                       onClick={() => navigate(`/artists/${a.slug || a.id}`)}
                       className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                     >
-                      <img
+                      <SafeImage
                         src={a.avatar || DEFAULT_AVATAR_SVG}
                         alt={a.name}
+                        fallbackSrc={DEFAULT_AVATAR_SVG}
                         referrerPolicy="no-referrer"
-                        className="w-14 h-14 rounded-2xl object-cover border border-[var(--border)] shrink-0"
+                        containerClassName="w-14 h-14 rounded-2xl border border-[var(--border)] shrink-0"
+                        className="w-full h-full object-cover"
                       />
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-[var(--text)] truncate">

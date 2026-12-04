@@ -364,41 +364,55 @@ export const ArtistPublicPageView: React.FC = () => {
         )}
       </div>
 
-      {/* Artist Header */}
-      <section className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
-        {safeBanner && (
-          <div className="w-full h-36 sm:h-52 bg-[var(--surface-2)] border-b border-[var(--border)] overflow-hidden">
+      {/* Artist Header Stage */}
+      <section className="rounded-[28px] bg-[var(--surface)] border border-[var(--border)] overflow-hidden shadow-lg">
+        {/* Full-bleed Cover Stage */}
+        <div className="relative h-40 sm:h-56 lg:h-64 w-full bg-[var(--surface-2)] overflow-hidden group">
+          {safeBanner ? (
             <SafeImage
               src={safeBanner}
               alt={`${safeName} cover`}
-              className="w-full h-full object-cover"
+              containerClassName="w-full h-full"
+              className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.02]"
             />
-          </div>
-        )}
-        <div className="p-5 sm:p-8 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7">
-          <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-2xl overflow-hidden border border-[var(--border)] bg-[var(--surface-2)] shrink-0">
+          ) : (
+            <div
+              aria-hidden="true"
+              className="w-full h-full relative"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 20% 30%, rgba(198,255,61,0.16), transparent 55%), radial-gradient(ellipse at 82% 72%, rgba(139,110,255,0.20), transparent 55%), linear-gradient(135deg, #0D0F0D 0%, #151916 55%, #12101B 100%)',
+              }}
+            />
+          )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[var(--surface)] via-[var(--surface)]/45 to-transparent"
+          />
+        </div>
+
+        <div className="px-5 sm:px-8 pb-6 sm:pb-8 flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-7 -mt-14 sm:-mt-20 relative z-20">
+          <div className="w-28 h-28 sm:w-40 sm:h-40 rounded-2xl overflow-hidden border-4 border-[var(--surface)] ring-1 ring-[var(--border-strong)] bg-[var(--surface-2)] shadow-2xl shrink-0">
             <SafeImage
               src={safeAvatar}
               alt={safeName}
+              containerClassName="w-full h-full"
               className="w-full h-full object-cover"
             />
           </div>
 
-          <div className="flex-1 min-w-0 text-center sm:text-left space-y-3">
-            <div className="space-y-1">
+          <div className="flex-1 min-w-0 text-center sm:text-left space-y-3 pt-1">
+            <div className="space-y-1.5">
+              {isVerified && (
+                <div className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent-text)]">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isNy ? 'Woimba Wotsimikizika' : 'Verified Artist'}</span>
+                </div>
+              )}
               <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap">
-                <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--text)] break-words">
+                <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold font-heading tracking-tight text-[var(--text)] leading-[1.06] break-words">
                   {safeName}
                 </h1>
-                {isVerified && (
-                  <span
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--accent)]/15 border border-[var(--accent)]/40 text-[var(--accent-text)] text-xs font-bold shrink-0"
-                    aria-label={isNy ? 'Woimba wotsimikizika' : 'Verified artist'}
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{isNy ? 'Wotsimikizika' : 'Verified Artist'}</span>
-                  </span>
-                )}
               </div>
 
             <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap text-xs sm:text-sm text-[var(--text-muted)]">
@@ -425,6 +439,10 @@ export const ArtistPublicPageView: React.FC = () => {
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">
                 {formatNumber(followersCount)} {isNy ? 'otsatira' : 'followers'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {artistTracks.length} {artistTracks.length === 1 ? t('song_singular', 'release') : isNy ? 'nyimbo' : 'releases'}
               </span>
             </div>
 
@@ -718,16 +736,33 @@ export const ArtistPublicPageView: React.FC = () => {
                   <div
                     key={track.id}
                     onClick={() => (isCurrent ? togglePlayPause() : playTrack(track))}
-                    className={`p-3.5 flex items-center gap-3.5 cursor-pointer transition ${
+                    className={`group p-3.5 flex items-center gap-3.5 cursor-pointer transition ${
                       isCurrent ? 'bg-[var(--surface-2)]' : 'hover:bg-[var(--surface-2)]/70'
                     }`}
                   >
-                    <span className="w-6 text-center text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                    <span
+                      className={`w-6 text-center text-xs font-mono tabular-nums ${
+                        isCurrent ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
                       {idx + 1}
                     </span>
 
                     <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
                       <SafeImage src={track.coverArt} alt={track.title} className="w-full h-full object-cover" />
+                      <div
+                        className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${
+                          isCurrent && isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        <div className="w-7 h-7 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center">
+                          {isCurrent && isPlaying ? (
+                            <Pause className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-1">
@@ -887,6 +922,16 @@ export const ArtistPublicPageView: React.FC = () => {
                                 ? 'Onani nyimbo'
                                 : 'Tracklist'}
                             </button>
+                            <a
+                              href={`/albums/${encodeURIComponent(album.id)}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigate(`/albums/${album.id}`);
+                              }}
+                              className="px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1 min-h-[36px]"
+                            >
+                              <span>{isNy ? 'Tsamba la Alubamu' : 'Album Page'}</span>
+                            </a>
                           </div>
                         </div>
                       </div>
@@ -941,10 +986,10 @@ export const ArtistPublicPageView: React.FC = () => {
                   <div
                     key={track.id}
                     onClick={() => (currentTrack?.id === track.id ? togglePlayPause() : playTrack(track))}
-                    className="p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer space-y-2.5 group"
+                    className="lv-card-interactive p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer space-y-2.5 group"
                   >
                     <div className="relative aspect-square rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
-                      <SafeImage src={track.coverArt} alt={track.title} className="w-full h-full object-cover" />
+                      <SafeImage src={track.coverArt} alt={track.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                       <div className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg">
                         {isCurrentPlaying ? (
                           <Pause className="w-4 h-4 fill-current" />

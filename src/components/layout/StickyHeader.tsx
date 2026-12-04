@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  Bookmark,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Download,
   ListMusic,
   Megaphone,
+  Music2,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -32,7 +34,17 @@ import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { NotificationItem } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { playNotificationSound, showDeviceNotification } from '../../utils/notificationSound';
+import {
+  getSavedNotificationSoundProfile,
+  NOTIFICATION_SOUND_PROFILES,
+  NotificationSoundProfileId,
+  playNotificationSound,
+  previewNotificationSound,
+  sanitizeNotificationArtwork,
+  sanitizeNotificationRoute,
+  setSavedNotificationSoundProfile,
+  showDeviceNotification,
+} from '../../utils/notificationSound';
 import {
   CREATOR_PWA_INSTALLED_KEY,
   MAIN_PWA_INSTALLED_KEY,
@@ -56,6 +68,9 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   const {
     notifications,
     unreadCount,
+    isNotificationPinned,
+    togglePinNotification,
+    dismissNotification,
     isNotificationRead,
     markAsRead,
     markAllAsRead,
@@ -69,7 +84,11 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   const { currentRoute, navigate, searchParams } = useRouter();
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [notifFilter, setNotifFilter] = useState<'all' | 'unread' | 'news'>('all');
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread' | 'saved' | 'news'>('all');
+  const [soundPanelOpen, setSoundPanelOpen] = useState(false);
+  const [soundProfile, setSoundProfile] = useState<NotificationSoundProfileId>(() =>
+    getSavedNotificationSoundProfile()
+  );
   const [isMainPwaStandalone, setIsMainPwaStandalone] = useState(false);
   const [isCreatorPwaInstalled, setIsCreatorPwaInstalled] = useState(false);
   const [notifPermission, setNotifPermission] = useState<string>(() =>
@@ -153,12 +172,12 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
     type === 'upload_failed';
 
   const updatesCount = notifications.filter((item) => isUpdateType(item.type)).length;
+  const savedCount = notifications.filter((item) => isNotificationPinned(item.id)).length;
 
   const filteredNotifications = notifications.filter((item) => {
     if (notifFilter === 'unread') return !isNotificationRead(item);
-    if (notifFilter === 'news') {
-      return isUpdateType(item.type);
-    }
+    if (notifFilter === 'saved') return isNotificationPinned(item.id);
+    if (notifFilter === 'news') return isUpdateType(item.type);
     return true;
   });
 
@@ -166,28 +185,64 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
     if (!isNotificationRead(item)) {
       await markAsRead(item.id);
     }
-    if (item.actionRoute) {
-      navigate(item.actionRoute);
+    const safeRoute = sanitizeNotificationRoute(item.actionRoute);
+    if (safeRoute) {
+      navigate(safeRoute);
       setIsNotifOpen(false);
+    }
+  };
+
+  const getNotificationTypeLabel = (type: NotificationItem['type']): string => {
+    switch (type) {
+      case 'new_release':
+        return 'New Release';
+      case 'new_feature':
+        return 'Platform Feature';
+      case 'platform_announcement':
+        return 'Platform Update';
+      case 'playlist_update':
+        return 'Mix & Charts';
+      case 'account_security':
+        return 'Security';
+      case 'maintenance':
+        return 'Maintenance';
+      case 'withdrawal_status':
+        return 'Payout';
+      case 'artist_approved':
+        return 'Creator Verified';
+      case 'upload_completed':
+        return 'Upload Complete';
+      case 'news':
+        return 'News';
+      default:
+        return 'Notice';
     }
   };
 
   const getNotificationActionLabel = (item: NotificationItem): string => {
     if (item.actionLabel && item.actionLabel.trim()) return item.actionLabel;
-    if (item.actionRoute?.startsWith('/artistcreator') || item.actionRoute?.startsWith('/studio')) {
+    const safeRoute = sanitizeNotificationRoute(item.actionRoute);
+    if (safeRoute?.startsWith('/artistcreator') || safeRoute?.startsWith('/studio')) {
       return t('open_artist_creator', 'Open Artist Creator →').replace(/\s*→$/, '');
     }
-    if (item.actionRoute?.startsWith('/artists')) {
+    if (safeRoute?.startsWith('/albums/')) {
+      return 'Open Album';
+    }
+    if (safeRoute?.startsWith('/tracks/')) {
+      return 'Play Track';
+    }
+    if (safeRoute?.startsWith('/artists')) {
       return t('view_artist', 'View Artist →').replace(/\s*→$/, '');
     }
     return t('open_arrow', 'Open →').replace(/\s*→$/, '');
   };
 
   const renderNotifIcon = (item: NotificationItem) => {
-    if (item.artworkUrl) {
+    const safeArt = sanitizeNotificationArtwork(item.artworkUrl);
+    if (safeArt) {
       return (
         <img
-          src={item.artworkUrl}
+          src={safeArt}
           alt={item.title}
           referrerPolicy="no-referrer"
           onError={(e) => {
@@ -437,24 +492,22 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={async () => {
-                          const next = userSettings.notifications.soundEnabled === false;
-                          await updateUserSettings({ notifications: { soundEnabled: next } });
-                          if (next) void playNotificationSound('artist');
-                        }}
-                        className="min-w-[40px] min-h-[40px] rounded-xl bg-[var(--surface-2)] hover:border-[var(--border-strong)] border border-[var(--border)] flex items-center justify-center transition cursor-pointer text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                        title={
-                          userSettings.notifications.soundEnabled === false
-                            ? 'Notification sound muted — click to enable'
-                            : 'Notification sound active'
-                        }
-                        aria-label="Toggle notification sound"
+                        onClick={() => setSoundPanelOpen((prev) => !prev)}
+                        className={`min-w-[40px] min-h-[40px] px-2.5 rounded-xl border flex items-center justify-center gap-1 transition cursor-pointer text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                          soundPanelOpen
+                            ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent-text)]'
+                            : 'bg-[var(--surface-2)] hover:border-[var(--border-strong)] border-[var(--border)] text-[var(--text)]'
+                        }`}
+                        title="Sound settings & chime profile"
+                        aria-label="Notification sound settings"
+                        aria-expanded={soundPanelOpen}
                       >
                         {userSettings.notifications.soundEnabled === false ? (
                           <VolumeX className="w-4 h-4 text-[var(--text-muted)]" />
                         ) : (
                           <Volume2 className="w-4 h-4 text-[var(--accent-text)]" />
                         )}
+                        <span className="hidden sm:inline">Sound</span>
                       </button>
 
                       {unreadCount > 0 && (
@@ -478,6 +531,61 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {/* Sound & Memorized Chime Controls Strip */}
+                  {soundPanelOpen && (
+                    <div className="px-4 py-3 bg-[var(--surface-2)]/70 border-b border-[var(--border)] space-y-2.5 shrink-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
+                          <Music2 className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                          <span>Chime Tone &amp; Audio Alerts</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const next = userSettings.notifications.soundEnabled === false;
+                            await updateUserSettings({ notifications: { soundEnabled: next } });
+                            if (next) void previewNotificationSound(soundProfile, 'artist');
+                          }}
+                          className={`px-3 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                            userSettings.notifications.soundEnabled === false
+                              ? 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)]'
+                              : 'bg-[var(--accent)] text-[var(--accent-contrast)] border-[var(--accent)]'
+                          }`}
+                        >
+                          {userSettings.notifications.soundEnabled === false ? 'Muted' : 'Active'}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {NOTIFICATION_SOUND_PROFILES.map((opt) => {
+                          const selected = soundProfile === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setSoundProfile(opt.id);
+                                setSavedNotificationSoundProfile(opt.id);
+                                void previewNotificationSound(opt.id, 'release');
+                              }}
+                              className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                                selected
+                                  ? 'bg-[var(--surface)] border-[var(--accent)] text-[var(--text)]'
+                                  : 'bg-[var(--surface)]/50 border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                              }`}
+                            >
+                              <div className="text-[11px] font-bold flex items-center justify-between gap-1">
+                                <span className="truncate">{opt.label}</span>
+                                {selected && <Check className="w-3 h-3 text-[var(--accent-text)] shrink-0" />}
+                              </div>
+                              <div className="text-[10px] opacity-80 truncate">{opt.description}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* OS & FCM Lock-Screen Push Prompt Bar */}
                   {(notifPermission === 'default' ||
@@ -521,7 +629,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                                   showToast(res.error, 'info');
                                 }
                               }
-                              void playNotificationSound('artist');
+                              void playNotificationSound('artist', { bypassCooldown: true });
                               void showDeviceNotification({
                                 title: 'LOWERVIBE alerts enabled',
                                 body: 'You will get sound & device alerts for new music releases and updates.',
@@ -544,7 +652,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                   <div
                     role="tablist"
                     aria-label="Notification filter"
-                    className="px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-2)]/45 grid grid-cols-3 gap-1.5 shrink-0"
+                    className="px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-2)]/45 grid grid-cols-4 gap-1 shrink-0"
                   >
                     {[
                       {
@@ -556,6 +664,11 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                         id: 'unread' as const,
                         label: t('notif_tab_unread', 'Unread'),
                         count: unreadCount,
+                      },
+                      {
+                        id: 'saved' as const,
+                        label: 'Saved',
+                        count: savedCount,
                       },
                       {
                         id: 'news' as const,
@@ -571,16 +684,18 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                           role="tab"
                           aria-selected={active}
                           onClick={() => setNotifFilter(tab.id)}
-                          className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                          className={`min-h-[38px] px-2 rounded-xl text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                             active
                               ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-bold shadow-xs'
                               : 'text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)]'
                           }`}
                         >
                           <span>{tab.label}</span>
-                          <span className="font-mono text-[10px] tabular-nums opacity-85">
-                            {tab.count}
-                          </span>
+                          {tab.count > 0 && (
+                            <span className="font-mono text-[10px] tabular-nums opacity-85">
+                              {tab.count}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -589,7 +704,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                   {/* Scrollable Notification & Active Platform Alerts Body */}
                   <div className="flex-1 overflow-y-auto overscroll-contain">
                     {/* Active Platform Alert Banners Section (syncs seamlessly across Browser & installed WebApp) */}
-                    {activePlatformBanners.length > 0 && (
+                    {activePlatformBanners.length > 0 && notifFilter !== 'saved' && (
                       <div className="px-3.5 pt-3 pb-2.5 border-b border-[var(--border)] bg-[var(--surface-2)]/25 space-y-2">
                         <div className="flex items-center justify-between px-0.5">
                           <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -600,53 +715,57 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                           </span>
                         </div>
                         <div className="space-y-2">
-                          {activePlatformBanners.slice(0, 3).map((banner) => (
-                            <div
-                              key={banner.id}
-                              className="p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border-strong)] flex items-start gap-2.5 shadow-xs"
-                            >
-                              {banner.artworkUrl ? (
-                                <img
-                                  src={banner.artworkUrl}
-                                  alt={banner.title}
-                                  referrerPolicy="no-referrer"
-                                  onError={(e) => {
-                                    (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                                  }}
-                                  className="w-9 h-9 rounded-xl object-cover border border-[var(--border)] shrink-0"
-                                />
-                              ) : (
-                                <div className="w-9 h-9 rounded-xl bg-[var(--accent)]/15 text-[var(--accent-text)] border border-[var(--accent)]/30 flex items-center justify-center shrink-0">
-                                  <Megaphone className="w-4 h-4" />
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold text-[var(--text)] leading-snug line-clamp-1">
-                                  {banner.title}
-                                </p>
-                                <p className="text-[11.5px] text-[var(--text-muted)] leading-snug line-clamp-2 mt-0.5">
-                                  {banner.message}
-                                </p>
-                                {(banner.actionRoute || banner.onAction) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (banner.onAction) {
-                                        banner.onAction();
-                                      } else if (banner.actionRoute) {
-                                        navigate(banner.actionRoute);
-                                      }
-                                      setIsNotifOpen(false);
+                          {activePlatformBanners.slice(0, 3).map((banner) => {
+                            const safeBannerArt = sanitizeNotificationArtwork(banner.artworkUrl);
+                            const safeBannerRoute = sanitizeNotificationRoute(banner.actionRoute);
+                            return (
+                              <div
+                                key={banner.id}
+                                className="p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border-strong)] flex items-start gap-2.5 shadow-xs"
+                              >
+                                {safeBannerArt ? (
+                                  <img
+                                    src={safeBannerArt}
+                                    alt={banner.title}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
                                     }}
-                                    className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
-                                  >
-                                    <span>{banner.actionLabel || t('open_arrow', 'Open →').replace(/\s*→$/, '')}</span>
-                                    <ArrowRight className="w-3 h-3" />
-                                  </button>
+                                    className="w-9 h-9 rounded-xl object-cover border border-[var(--border)] shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-9 h-9 rounded-xl bg-[var(--accent)]/15 text-[var(--accent-text)] border border-[var(--accent)]/30 flex items-center justify-center shrink-0">
+                                    <Megaphone className="w-4 h-4" />
+                                  </div>
                                 )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-bold text-[var(--text)] leading-snug line-clamp-1">
+                                    {banner.title}
+                                  </p>
+                                  <p className="text-[11.5px] text-[var(--text-muted)] leading-snug line-clamp-2 mt-0.5">
+                                    {banner.message}
+                                  </p>
+                                  {(safeBannerRoute || banner.onAction) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (banner.onAction) {
+                                          banner.onAction();
+                                        } else if (safeBannerRoute) {
+                                          navigate(safeBannerRoute);
+                                        }
+                                        setIsNotifOpen(false);
+                                      }}
+                                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
+                                    >
+                                      <span>{banner.actionLabel || t('open_arrow', 'Open →').replace(/\s*→$/, '')}</span>
+                                      <ArrowRight className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -655,17 +774,21 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                     {filteredNotifications.length === 0 ? (
                       <div className="px-6 py-10 text-center space-y-2.5">
                         <div className="w-12 h-12 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--text-muted)]">
-                          <Bell className="w-5 h-5" />
+                          {notifFilter === 'saved' ? <Bookmark className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
                         </div>
                         <p className="text-sm font-bold text-[var(--text)]">
                           {notifFilter === 'unread'
                             ? t('no_unread_notifs', 'No unread notifications')
+                            : notifFilter === 'saved'
+                            ? 'No saved notifications yet'
                             : notifFilter === 'news'
                             ? t('no_updates_yet', 'No updates yet')
                             : t('no_notifs_yet', 'No notifications yet')}
                         </p>
                         <p className="text-xs text-[var(--text-muted)] max-w-xs mx-auto leading-relaxed">
-                          {notifFilter === 'unread'
+                          {notifFilter === 'saved'
+                            ? 'Tap the bookmark icon on any release, chart alert, or update to keep it memorized here.'
+                            : notifFilter === 'unread'
                             ? t(
                                 'no_unread_desc',
                                 'You have read all incoming creator and account activity.'
@@ -680,16 +803,20 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                       <div className="p-2.5 space-y-1.5">
                         {filteredNotifications.map((item) => {
                           const read = isNotificationRead(item);
+                          const pinned = isNotificationPinned(item.id);
+                          const safeRoute = sanitizeNotificationRoute(item.actionRoute);
                           return (
                             <div
                               key={item.id}
                               className={`group rounded-2xl border transition-all duration-150 ${
-                                !read
-                                  ? 'bg-[var(--surface-2)]/70 border-[var(--border-strong)] shadow-xs'
-                                  : 'bg-transparent border-transparent hover:bg-[var(--surface-2)]/40 hover:border-[var(--border)]'
+                                pinned
+                                  ? 'bg-[var(--surface-2)]/85 border-[var(--accent)]/40 shadow-xs'
+                                  : !read
+                                  ? 'bg-[var(--surface-2)]/65 border-[var(--border-strong)] shadow-xs'
+                                  : 'bg-transparent border-[var(--border)]/50 hover:bg-[var(--surface-2)]/40 hover:border-[var(--border)]'
                               }`}
                             >
-                              <div className="p-3 flex items-start gap-3">
+                              <div className="p-3 flex items-start gap-2.5">
                                 <button
                                   type="button"
                                   onClick={() => handleNotificationClick(item)}
@@ -700,7 +827,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                                     <div className="flex items-start justify-between gap-2">
                                       <span
                                         className={`text-[13px] leading-snug line-clamp-1 ${
-                                          read
+                                          read && !pinned
                                             ? 'font-semibold text-[var(--text-dim)]'
                                             : 'font-bold text-[var(--text)]'
                                         }`}
@@ -719,16 +846,54 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                                         )}
                                       </div>
                                     </div>
+                                    <div className="text-[10.5px] font-semibold text-[var(--accent-text)]">
+                                      {getNotificationTypeLabel(item.type)}
+                                      {pinned ? ' · Saved' : ''}
+                                    </div>
                                     <p className="text-xs text-[var(--text-muted)] leading-relaxed line-clamp-3">
                                       {item.message}
                                     </p>
                                   </div>
                                 </button>
+
+                                <div className="flex flex-col gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      togglePinNotification(item.id);
+                                      showToast(
+                                        pinned ? 'Removed from saved' : 'Notification saved for later'
+                                      );
+                                    }}
+                                    className={`w-8 h-8 rounded-lg border flex items-center justify-center transition cursor-pointer ${
+                                      pinned
+                                        ? 'bg-[var(--accent)]/15 border-[var(--accent)]/40 text-[var(--accent-text)]'
+                                        : 'bg-[var(--surface)]/70 border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                                    }`}
+                                    title={pinned ? 'Unsave notification' : 'Save notification'}
+                                    aria-label={pinned ? 'Unsave notification' : 'Save notification'}
+                                  >
+                                    <Bookmark className={`w-3.5 h-3.5 ${pinned ? 'fill-current' : ''}`} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      dismissNotification(item.id);
+                                    }}
+                                    className="w-8 h-8 rounded-lg bg-[var(--surface)]/70 border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] flex items-center justify-center transition cursor-pointer"
+                                    title="Hide notification"
+                                    aria-label="Hide notification"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
 
-                              {(item.actionRoute || !read) && (
+                              {(safeRoute || !read) && (
                                 <div className="px-3 pb-2.5 pl-[64px] flex items-center justify-between gap-2">
-                                  {item.actionRoute ? (
+                                  {safeRoute ? (
                                     <button
                                       type="button"
                                       onClick={() => handleNotificationClick(item)}

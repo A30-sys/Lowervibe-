@@ -355,6 +355,38 @@ html.light .stroke-numeral {
   will-change: transform, opacity;
 }
 
+@keyframes lv-sheet-slide-up {
+  from {
+    opacity: 0.4;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lv-sheet-slide-down {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.animate-sheet-slide-up {
+  animation: lv-sheet-slide-up 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-sheet-slide-down {
+  animation: lv-sheet-slide-down 230ms cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
+}
+
 @keyframes lv-step-slide-in-right {
   from {
     opacity: 0;
@@ -439,13 +471,155 @@ html.light .stroke-numeral {
 
 .shimmer-placeholder {
   background: linear-gradient(
-    90deg,
-    rgba(128, 134, 128, 0.08) 0%,
-    rgba(128, 134, 128, 0.18) 50%,
-    rgba(128, 134, 128, 0.08) 100%
+    110deg,
+    rgba(128, 134, 128, 0.08) 10%,
+    rgba(198, 255, 61, 0.16) 42%,
+    rgba(139, 110, 255, 0.14) 55%,
+    rgba(128, 134, 128, 0.08) 85%
   );
-  background-size: 200% 100%;
-  animation: shimmer-sweep 1.6s infinite ease-in-out;
+  background-size: 220% 100%;
+  animation: shimmer-sweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+html.light .shimmer-placeholder {
+  background: linear-gradient(
+    110deg,
+    rgba(11, 13, 11, 0.05) 10%,
+    rgba(42, 73, 0, 0.12) 45%,
+    rgba(81, 48, 212, 0.1) 58%,
+    rgba(11, 13, 11, 0.05) 85%
+  );
+  background-size: 220% 100%;
+  animation: shimmer-sweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Artwork Skeleton Loading State */
+.lv-artwork-skeleton {
+  background: linear-gradient(
+    115deg,
+    var(--surface-2) 12%,
+    rgba(198, 255, 61, 0.16) 44%,
+    rgba(139, 110, 255, 0.14) 56%,
+    var(--surface-2) 86%
+  );
+  background-size: 240% 100%;
+  animation: shimmer-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+html.light .lv-artwork-skeleton {
+  background: linear-gradient(
+    115deg,
+    var(--surface-2) 12%,
+    rgba(42, 73, 0, 0.12) 45%,
+    rgba(81, 48, 212, 0.1) 58%,
+    var(--surface-2) 86%
+  );
+  background-size: 240% 100%;
+  animation: shimmer-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Crisp Compositor Page Entry & Tactile Press Feedback */
+@keyframes lv-page-enter-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lv-page-enter {
+  animation: lv-page-enter-kf 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes lv-stagger-in-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lv-stagger-in {
+  animation: lv-stagger-in-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Independent CSS scale property preserves Tailwind translate/rotate classes cleanly */
+button:not(:disabled),
+a[role='button'],
+.lv-btn-press {
+  transition:
+    scale 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+button:not(:disabled):active,
+a[role='button']:active,
+.lv-btn-press:active {
+  scale: 0.968;
+}
+
+.lv-card-interactive {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 220ms ease;
+}
+
+@media (hover: hover) {
+  .lv-card-interactive:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+.lv-card-interactive:active {
+  transform: scale(0.988);
+}
+
+/* Founder / Profile Builder Architectural Jade & Burnished Amber Monograph Theme */
+.font-editorial {
+  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+}
+
+.lv-founder-theme {
+  --founder-bg: #07100e;
+  --founder-surface: #0e1916;
+  --founder-surface-2: #152420;
+  --founder-text: #f3f2ed;
+  --founder-muted: #9eb0a9;
+  --founder-gold: #f2b949;
+  --founder-gold-soft: rgba(242, 185, 73, 0.14);
+  --founder-gold-ink: #120d02;
+  --founder-copper: #df7d4a;
+  --founder-jade: #38c99a;
+  --founder-border: rgba(242, 185, 73, 0.18);
+  --founder-border-strong: rgba(56, 201, 154, 0.34);
+  color: var(--founder-text);
+}
+
+html.light .lv-founder-theme {
+  --founder-bg: #f4f2ec;
+  --founder-surface: #ffffff;
+  --founder-surface-2: #ebe7dc;
+  --founder-text: #111c18;
+  --founder-muted: #4b5a53;
+  --founder-gold: #9a5b00;
+  --founder-gold-soft: rgba(154, 91, 0, 0.1);
+  --founder-gold-ink: #fffdf7;
+  --founder-copper: #9b4218;
+  --founder-jade: #0d7a58;
+  --founder-border: rgba(17, 28, 24, 0.15);
+  --founder-border-strong: rgba(13, 122, 88, 0.38);
 }
 
 @keyframes lv-toast-countdown {
@@ -560,7 +734,41 @@ html.light .stroke-numeral {
 
 .lv-intro-progress-fill-fast {
   transform-origin: left center;
-  animation: lv-intro-fill 1600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: lv-intro-fill 6000ms linear forwards;
+  will-change: transform;
+}
+
+@keyframes lv-trend-drift-up {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lv-trend-drift-down {
+  0% {
+    transform: translate3d(0, -10px, 0);
+  }
+  50% {
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+.animate-lv-trend-up {
+  animation: lv-trend-drift-up 6.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-lv-trend-down {
+  animation: lv-trend-drift-down 7.5s ease-in-out infinite;
   will-change: transform;
 }
 
@@ -597,7 +805,8 @@ html.battery-saver .animate-lv-spin,
 html.battery-saver .animate-pulse,
 html.battery-saver .animate-ping,
 html.battery-saver .animate-bounce,
-html.battery-saver .shimmer-placeholder {
+html.battery-saver .shimmer-placeholder,
+html.battery-saver .lv-artwork-skeleton {
   animation: none !important;
 }
 

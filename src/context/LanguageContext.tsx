@@ -384,10 +384,10 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     syncing_offline_progress: 'Saving offline {completed}/{total}',
 
     // Opening 6-second Experience
-    intro_skip: 'Skip intro',
+    intro_skip: 'Start listening',
     intro_tagline: 'Independent African Music',
     intro_direct_artists: 'Direct to artists · Built for offline listening',
-    intro_now_streaming: 'Now streaming',
+    intro_now_streaming: 'Trending right now',
     intro_offline_ready: 'Offline library ready',
     intro_ready_to_listen: 'Your sound is ready',
     intro_vibe_1_title: 'Afro-Soul Sunrise',
@@ -817,10 +817,10 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     syncing_offline_progress: 'Ikusunga {completed}/{total}',
 
     // Opening 6-second Experience (Chichewa)
-    intro_skip: 'Pitani kunyumba',
+    intro_skip: 'Yambani kumvera',
     intro_tagline: 'Nyimbo za Oimba Odziyimira ku Africa',
     intro_direct_artists: 'Mwachindunji kwa oimba · Zosungidwa popanda intaneti',
-    intro_now_streaming: 'Zikusewera pano',
+    intro_now_streaming: 'Zikutchuka pano',
     intro_offline_ready: 'Nyimbo zanu zosungidwa zakonzeka',
     intro_ready_to_listen: 'Mawu anu akonzeka',
     intro_vibe_1_title: "M'mawa wa Afro-Soul",

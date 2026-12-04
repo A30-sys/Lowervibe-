@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlignLeft,
+  ChevronUp,
   Heart,
   Maximize2,
   Pause,
@@ -28,6 +29,7 @@ import { formatTime, isTrackLikedByUser } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 import { getActiveLrcIndex, parseLrc } from '../../utils/lrcParser';
 import { usePinnedPlayerSession } from '../../utils/playerSessionStore';
+import { SafeImage } from '../SafeImage';
 
 interface DynamicVolumeCanvasProps {
   volume: number;
@@ -290,9 +292,22 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   const { language, t } = useLanguage();
   const { showToast } = useToast();
   const isNy = language === 'ny';
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
-  const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [likePopping, setLikePopping] = useState(false);
+
+  // Smooth pull-up / swipe gesture state (mouse, touch & stylus via Pointer Events)
+  const cardDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'vertical' | 'horizontal' | null;
+    dragOffset: number;
+    dragX: number;
+  } | null>(null);
+  const suppressClickRef = useRef<boolean>(false);
+  const [cardPullY, setCardPullY] = useState<number>(0);
+  const [cardSwipeX, setCardSwipeX] = useState<number>(0);
+  const [isCardDragging, setIsCardDragging] = useState<boolean>(false);
 
   // Touch & pointer scrubbing state
   const scrubTrackRef = useRef<HTMLDivElement | null>(null);
@@ -330,6 +345,10 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     setIsScrubbing(false);
     setScrubTime(null);
     activePointerIdRef.current = null;
+    cardDragRef.current = null;
+    setIsCardDragging(false);
+    setCardPullY(0);
+    setCardSwipeX(0);
   }, [displayTrack?.id]);
 
   const parsedDisplayLyrics = useMemo(() => parseLrc(displayTrack?.lyrics), [displayTrack?.lyrics]);
@@ -489,12 +508,6 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     }
   };
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (isScrubbing) return;
-    setTouchStartX(e.touches[0].clientX);
-    setTouchStartY(e.touches[0].clientY);
-  };
-
   const handleClose = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     if (isExiting) return;
@@ -506,30 +519,139 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     }
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (isScrubbing || touchStartX === null || touchStartY === null) {
-      setTouchStartX(null);
-      setTouchStartY(null);
+  const resetCardDrag = () => {
+    cardDragRef.current = null;
+    setIsCardDragging(false);
+    setCardPullY(0);
+    setCardSwipeX(0);
+  };
+
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isScrubbing || isExiting) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      target.closest('[data-no-player-drag], input, canvas, [role="slider"]')
+    ) {
       return;
     }
-    const diffX = e.changedTouches[0].clientX - touchStartX;
-    const diffY = e.changedTouches[0].clientY - touchStartY;
 
-    if (diffY < -35 && Math.abs(diffY) > Math.abs(diffX)) {
-      triggerHaptic('tap');
-      onOpenFullscreen();
-    } else if (diffY > 45 && Math.abs(diffY) > Math.abs(diffX)) {
-      handleClose();
-    } else if (diffX < -45 && Math.abs(diffX) > Math.abs(diffY)) {
-      triggerHaptic('tap');
-      playNextTrack();
-    } else if (diffX > 45 && Math.abs(diffX) > Math.abs(diffY)) {
-      triggerHaptic('tap');
-      playPrevTrack();
+    // Allow vertical grab from top handle pill even if inside drag container,
+    // while ignoring interactive action buttons inside the transport bar.
+    if (target && target.closest('button:not([data-pull-handle])')) {
+      return;
     }
 
-    setTouchStartX(null);
-    setTouchStartY(null);
+    suppressClickRef.current = false;
+    cardDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      axis: null,
+      dragOffset: 0,
+      dragX: 0,
+    };
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = cardDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || isScrubbing) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+
+    if (!drag.axis) {
+      if (Math.abs(dy) < 7 && Math.abs(dx) < 7) return;
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        drag.axis = 'vertical';
+        suppressClickRef.current = true;
+        setIsCardDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {}
+      } else {
+        drag.axis = 'horizontal';
+        suppressClickRef.current = true;
+        setIsCardDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {}
+      }
+    }
+
+    if (drag.axis === 'vertical') {
+      // Smooth rubber-band feel: upward drag feels crisp; downward drag is slightly cushioned
+      const clampedY =
+        dy < 0 ? Math.max(-108, dy * 0.88) : Math.min(78, dy * 0.78);
+      drag.dragOffset = clampedY;
+      setCardPullY(clampedY);
+    } else if (drag.axis === 'horizontal') {
+      const clampedX = Math.max(-110, Math.min(110, dx * 0.72));
+      drag.dragX = clampedX;
+      setCardSwipeX(clampedX);
+    }
+  };
+
+  const handleCardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = cardDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+
+    const elapsed = Math.max(1, Date.now() - drag.startTime);
+
+    if (drag.axis === 'vertical') {
+      const dy = e.clientY - drag.startY;
+      const velocityY = Math.abs(dy) / elapsed;
+      if (drag.dragOffset <= -36 || (dy < -18 && velocityY > 0.28)) {
+        triggerHaptic('tap');
+        resetCardDrag();
+        onOpenFullscreen();
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+        return;
+      }
+      if (drag.dragOffset >= 44 || (dy > 26 && velocityY > 0.3)) {
+        resetCardDrag();
+        handleClose();
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+        return;
+      }
+    } else if (drag.axis === 'horizontal') {
+      const dx = e.clientX - drag.startX;
+      const velocityX = Math.abs(dx) / elapsed;
+      if (dx < -45 || (dx < -24 && velocityX > 0.3)) {
+        triggerHaptic('tap');
+        playNextTrack();
+      } else if (dx > 45 || (dx > 24 && velocityX > 0.3)) {
+        triggerHaptic('tap');
+        playPrevTrack();
+      }
+    }
+
+    resetCardDrag();
+    if (suppressClickRef.current) {
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 120);
+    }
+  };
+
+  const handleCardPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = cardDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    resetCardDrag();
+    suppressClickRef.current = false;
   };
 
   const handleLike = (e: React.MouseEvent) => {
@@ -541,12 +663,33 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     showToast(isLiked ? t('removed_from_liked') : t('added_to_liked'));
   };
 
+  const pullProgress = cardPullY < 0 ? Math.min(1, Math.abs(cardPullY) / 72) : 0;
+
   return (
     <div
       className="fixed bottom-[calc(64px+env(safe-area-inset-bottom,0px))] md:bottom-3 left-0 right-0 z-30 px-2 sm:px-4 pointer-events-none"
       aria-label={isNy ? 'Choleretsa nyimbo' : 'Main audio player'}
     >
       <div className="relative max-w-5xl mx-auto">
+        {/* Pull-up hint toast pill when user drags player upward */}
+        {isCardDragging && cardPullY < -14 && (
+          <div
+            className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-[var(--lv-surface)] border border-[var(--lv-accent)]/45 shadow-lg text-[10px] font-bold tracking-wide text-[var(--lv-accent-text)] inline-flex items-center gap-1 whitespace-nowrap"
+            style={{ opacity: Math.min(1, 0.45 + pullProgress * 0.55) }}
+          >
+            <ChevronUp className="w-3 h-3" />
+            <span>
+              {cardPullY <= -36
+                ? isNy
+                  ? 'Masulani kuti mutsegule choleretsa chonse'
+                  : 'Release for full player'
+                : isNy
+                ? 'Kokani mmwamba'
+                : 'Pull up for full player'}
+            </span>
+          </div>
+        )}
+
         {/* Live floating scrub timestamp preview */}
         {isScrubbing && scrubTime !== null && effectiveDuration > 0 && (
           <div
@@ -561,12 +704,36 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
         )}
 
         <div
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          className={`lv-player-surface rounded-2xl bg-[var(--lv-surface)] border border-[var(--lv-border-strong)] shadow-2xl ${
+          onPointerDown={handleCardPointerDown}
+          onPointerMove={handleCardPointerMove}
+          onPointerUp={handleCardPointerUp}
+          onPointerCancel={handleCardPointerCancel}
+          style={{
+            transform:
+              cardPullY !== 0 || cardSwipeX !== 0
+                ? `translate3d(${cardSwipeX}px, ${cardPullY}px, 0) scale(${
+                    cardPullY < 0
+                      ? (1 + pullProgress * 0.018).toFixed(4)
+                      : cardPullY > 0
+                      ? Math.max(0.96, 1 - cardPullY / 900).toFixed(4)
+                      : 1
+                  })`
+                : undefined,
+            transition: isCardDragging
+              ? 'none'
+              : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 200ms ease',
+            opacity: cardPullY > 0 ? Math.max(0.55, 1 - cardPullY / 160) : 1,
+          }}
+          className={`lv-player-surface rounded-2xl bg-[var(--lv-surface)] border shadow-2xl touch-pan-x select-none ${
+            cardPullY <= -36
+              ? 'border-[var(--lv-accent)]/70 shadow-[0_20px_50px_rgba(198,255,61,0.18)]'
+              : 'border-[var(--lv-border-strong)]'
+          } ${
             isExiting
               ? 'animate-player-slide-down pointer-events-none'
-              : 'animate-player-pop-up pointer-events-auto'
+              : !isCardDragging && cardPullY === 0 && cardSwipeX === 0
+              ? 'animate-player-pop-up pointer-events-auto'
+              : 'pointer-events-auto'
           }`}
         >
           {/* Touch & pointer-enabled progress scrubber */}
@@ -643,12 +810,33 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
             </div>
           )}
 
+          {/* Grab-up handle strip (tap or pull up cleanly into full player) */}
+          <div className="flex justify-center pt-1.5 -mb-0.5">
+            <button
+              type="button"
+              data-pull-handle="true"
+              onClick={() => {
+                if (suppressClickRef.current) return;
+                triggerHaptic('tap');
+                onOpenFullscreen();
+              }}
+              aria-label={isNy ? 'Kokani mmwamba kuti mutsegule choleretsa chonse' : 'Pull up or tap to expand full player'}
+              title={isNy ? 'Kokani mmwamba kapena dinani' : 'Pull up or click to expand'}
+              className="group/handle px-6 py-1 rounded-full cursor-grab active:cursor-grabbing flex items-center justify-center touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+            >
+              <span className="w-9 h-1 rounded-full bg-white/25 group-hover/handle:bg-[var(--lv-accent)] transition-colors" />
+            </button>
+          </div>
+
           {/* Primary sticky controls row */}
-          <div className="flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-3.5 py-2">
-            {/* Cover + Title + Artist (tapping expands Fullscreen Player) */}
+          <div className="flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-3.5 py-1.5 sm:py-2">
+            {/* Cover + Title + Artist (tapping or pulling up expands Fullscreen Player) */}
             <div
-              onClick={onOpenFullscreen}
-              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 cursor-pointer group"
+              onClick={() => {
+                if (suppressClickRef.current) return;
+                onOpenFullscreen();
+              }}
+              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 cursor-pointer group touch-none"
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -659,24 +847,15 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
               }}
               aria-label={`Open full player for ${displayTrack.title}`}
             >
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-sm">
-                <img
-                  src={displayTrack.coverArt || '/icons/pwa-512x512.png'}
-                  alt={displayTrack.title}
-                  loading="eager"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    const img = e.currentTarget as HTMLImageElement;
-                    if (!img.dataset.fallbackTried) {
-                      img.dataset.fallbackTried = '1';
-                      img.src = '/icons/pwa-512x512.png';
-                    } else {
-                      img.src = LOWERVIBE_ICON_ARTWORK;
-                    }
-                  }}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              <SafeImage
+                src={displayTrack.coverArt || LOWERVIBE_ICON_ARTWORK}
+                alt={displayTrack.title}
+                fallbackSrc={LOWERVIBE_ICON_ARTWORK}
+                loading="eager"
+                referrerPolicy="no-referrer"
+                containerClassName="w-11 h-11 sm:w-12 sm:h-12 rounded-xl shrink-0 border border-[var(--lv-border)] shadow-sm"
+                className="w-full h-full object-cover"
+              />
 
               <div className="min-w-0 flex-1">
                 <p className="text-xs sm:text-sm font-bold text-[var(--lv-text)] line-clamp-1">

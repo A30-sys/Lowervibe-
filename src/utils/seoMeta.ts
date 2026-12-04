@@ -1,4 +1,4 @@
-import { Artist, FounderProfile, Track } from '../types';
+import { Album, Artist, FounderProfile, Track } from '../types';
 
 const DEFAULT_TITLE = 'LOWERVIBE — African Independent Music';
 const DEFAULT_DESCRIPTION =
@@ -47,6 +47,10 @@ function getNormalizedCanonicalUrl(): string {
   const shortArtist = rawPath.match(/^\/(?:a|artist)\/([^/]+)$/);
   if (shortArtist) {
     return `${origin}/artists/${shortArtist[1]}`;
+  }
+  const shortAlbum = rawPath.match(/^\/albums?\/([^/]+)$/);
+  if (shortAlbum) {
+    return `${origin}/albums/${shortAlbum[1]}`;
   }
   if (rawPath === '/studio') {
     return `${origin}/artistcreator`;
@@ -131,11 +135,13 @@ export function formatTrackShareTitle(trackTitle: string, artistName: string): s
   const safeTrack = (trackTitle || 'Track').replace(/\s+/g, ' ').trim();
   const safeArtist = (artistName || 'Independent Artist').replace(/\s+/g, ' ').trim();
   const full = `${safeTrack} by ${safeArtist} – LOWERVIBE`;
-  if (full.length <= 70) return full;
+  if (full.length <= 60) return full;
 
-  const trimmedTrack = safeTrack.length > 28 ? `${safeTrack.slice(0, 27).trim()}…` : safeTrack;
-  const trimmedArtist = safeArtist.length > 22 ? `${safeArtist.slice(0, 21).trim()}…` : safeArtist;
-  return `${trimmedTrack} by ${trimmedArtist} – LOWERVIBE`;
+  const trimmedTrack = safeTrack.length > 24 ? `${safeTrack.slice(0, 23).trim()}…` : safeTrack;
+  const trimmedArtist = safeArtist.length > 18 ? `${safeArtist.slice(0, 17).trim()}…` : safeArtist;
+  const compact = `${trimmedTrack} by ${trimmedArtist} – LOWERVIBE`;
+  if (compact.length <= 60) return compact;
+  return `${trimmedTrack} – LOWERVIBE`;
 }
 
 function toShareableSocialImageUrl(rawUrl: string): string {
@@ -391,6 +397,20 @@ export function buildTrackSeoPayload(
       name: safeArtist,
       ...(artistUrl ? { url: artistUrl } : {}),
     },
+    ...(track.albumId && track.albumTitle
+      ? {
+          inAlbum: {
+            '@type': 'MusicAlbum',
+            name: track.albumTitle,
+            url: `${options.origin}/albums/${encodeURIComponent(track.albumId)}`,
+          },
+        }
+      : {}),
+    publisher: {
+      '@type': 'Organization',
+      name: 'LOWERVIBE Media House',
+      url: `${options.origin}/`,
+    },
     genre: track.genre || 'Independent',
     url: options.canonicalUrl,
     image,
@@ -505,14 +525,17 @@ export function applyChartsSeoMeta(options?: {
     ? 'Most Trending Chart'
     : 'Most Played & Trending Charts';
 
-  const title = safeTrack
+  let title = safeTrack
     ? `${chartLabel} (#1: ${safeTrack}${safeArtist ? ` by ${safeArtist}` : ''}) – LOWERVIBE`
     : `${chartLabel} – LOWERVIBE`;
+  if (title.length > 60) {
+    title = `${chartLabel} – LOWERVIBE`;
+  }
 
   const description = truncateText(
     safeTrack
-      ? `Explore ${options?.totalCount || 'top'} tracks on LOWERVIBE ${chartLabel}. #1 right now: "${safeTrack}"${safeArtist ? ` by ${safeArtist}` : ''}. Stream free and share.`
-      : 'Explore and share the most played songs, fastest-rising trending tracks, and top genres across LOWERVIBE.',
+      ? `Explore ${options?.totalCount || 'top'} tracks on LOWERVIBE ${chartLabel}. #1 right now: "${safeTrack}"${safeArtist ? ` by ${safeArtist}` : ''}. Stream free offline & online.`
+      : 'Explore the most played songs, fastest-rising trending tracks, and top genres across LOWERVIBE Media House. Stream independent African music.',
     160
   );
 
@@ -560,6 +583,27 @@ export function applyChartsSeoMeta(options?: {
   setMetaTag('name', 'twitter:description', description);
   setMetaTag('name', 'twitter:image', image);
   setMetaTag('name', 'twitter:image:alt', imageAlt);
+
+  setStructuredData({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        url: canonicalUrl,
+        description,
+        image,
+        isPartOf: { '@id': `${origin}/#website` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+          { '@type': 'ListItem', position: 2, name: chartLabel, item: canonicalUrl },
+        ],
+      },
+    ],
+  });
 }
 
 function extractFounderSameAs(profile?: Partial<FounderProfile> | null): string[] {
@@ -590,6 +634,7 @@ function buildFounderAndCompanyGraph(
 } {
   const sameAs = extractFounderSameAs(profile);
   const photoUrl = resolvePublicImageUrl(profile?.photoUrl, origin);
+  const bannerUrl = profile?.bannerUrl ? resolvePublicImageUrl(profile.bannerUrl, origin) : photoUrl;
   const logoUrl = `${origin}/icons/pwa-512x512.png`;
   const companyId = `${origin}/about#organization`;
   const personId = `${origin}/brownjnr#person`;
@@ -598,14 +643,17 @@ function buildFounderAndCompanyGraph(
     '@type': 'Organization',
     '@id': companyId,
     name: 'LOWERVIBE Media House',
-    alternateName: 'LOWERVIBE',
+    alternateName: ['LOWERVIBE', 'LOWERVIBE Music'],
     url: `${origin}/`,
+    description:
+      'LOWERVIBE Media House is an independent African music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
     logo: {
       '@type': 'ImageObject',
       url: logoUrl,
       width: 512,
       height: 512,
     },
+    image: bannerUrl || logoUrl,
     email: 'odulamw@gmail.com',
     foundingDate: '2025',
     founder: { '@id': personId },
@@ -619,6 +667,13 @@ function buildFounderAndCompanyGraph(
       addressLocality: 'Nsanje',
       addressRegion: 'Southern Region',
       addressCountry: 'MW',
+    },
+    contactPoint: {
+      '@type': 'ContactPoint',
+      email: 'odulamw@gmail.com',
+      contactType: 'Bookings, Press & Creator Support',
+      areaServed: ['MW', 'AF', 'Worldwide'],
+      availableLanguage: ['English', 'Chichewa'],
     },
     areaServed: ['Malawi', 'Africa', 'Worldwide'],
     ...(sameAs.length > 0 ? { sameAs } : {}),
@@ -638,6 +693,9 @@ function buildFounderAndCompanyGraph(
     '@type': 'Person',
     '@id': personId,
     name: 'John Innocent George',
+    givenName: 'John',
+    additionalName: 'Innocent',
+    familyName: 'George',
     alternateName: ['brownjnr', '@brownjnr'],
     birthDate: '2008-02-08',
     birthPlace: {
@@ -671,7 +729,7 @@ function buildFounderAndCompanyGraph(
           'Malawian Independent Music',
         ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
       )
-    ).slice(0, 16),
+    ).slice(0, 18),
     ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 
@@ -696,8 +754,19 @@ function buildFounderAndCompanyGraph(
             '@id': `${canonicalUrl}#profile`,
             url: canonicalUrl,
             name: title,
+            headline: 'John Innocent George (brownjnr) — Founder & Lead Developer',
             description,
+            inLanguage: 'en-US',
+            primaryImageOfPage: { '@type': 'ImageObject', url: bannerUrl || photoUrl },
+            isPartOf: { '@id': `${origin}/#website` },
             mainEntity: { '@id': personId },
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+              { '@type': 'ListItem', position: 2, name: 'John Innocent George (brownjnr)', item: canonicalUrl },
+            ],
           },
           personNode,
           companyNode,
@@ -726,9 +795,20 @@ function buildFounderAndCompanyGraph(
           '@id': `${canonicalUrl}#webpage`,
           url: canonicalUrl,
           name: title,
+          headline: 'About LOWERVIBE Media House',
           description,
+          inLanguage: 'en-US',
+          primaryImageOfPage: { '@type': 'ImageObject', url: logoUrl },
+          isPartOf: { '@id': `${origin}/#website` },
           about: { '@id': companyId },
           mainEntity: { '@id': companyId },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+            { '@type': 'ListItem', position: 2, name: 'About LOWERVIBE Media House', item: canonicalUrl },
+          ],
         },
         companyNode,
         personNode,
@@ -820,9 +900,187 @@ export function applyAboutSeoMeta(profile?: Partial<FounderProfile> | null): voi
   setStructuredData(seo.structuredData);
 }
 
+export function buildAlbumSeoPayload(
+  album: Partial<Album> & { id?: string; title?: string; artistName?: string },
+  options: {
+    origin: string;
+    canonicalUrl: string;
+    albumTracks?: Track[];
+    artist?: Artist | null;
+  }
+) {
+  const safeTitle = (album.title || 'Album').replace(/\s+/g, ' ').trim();
+  const safeArtist = (album.artistName || options.artist?.name || 'Independent Artist').replace(/\s+/g, ' ').trim();
+  const typeLabel =
+    album.albumType === 'ep'
+      ? 'EP'
+      : album.albumType === 'mixtape'
+      ? 'Mixtape'
+      : album.albumType === 'single_collection'
+      ? 'Compilation'
+      : 'Album';
+
+  let title = `${safeTitle} (${typeLabel}) by ${safeArtist} – LOWERVIBE`;
+  if (title.length < 30) {
+    title = `${safeTitle} ${typeLabel} by ${safeArtist} — Stream on LOWERVIBE`;
+  }
+  if (title.length > 60) {
+    const compact = `${safeTitle} by ${safeArtist} – LOWERVIBE`;
+    if (compact.length <= 60) {
+      title = compact;
+    } else {
+      const trimmedTitle = safeTitle.length > 26 ? `${safeTitle.slice(0, 25).trim()}…` : safeTitle;
+      const trimmedArtist = safeArtist.length > 18 ? `${safeArtist.slice(0, 17).trim()}…` : safeArtist;
+      title = `${trimmedTitle} (${trimmedArtist}) – LOWERVIBE`;
+    }
+  }
+
+  const albumTracks = options.albumTracks || [];
+  const trackCount = albumTracks.length || album.trackIds?.length || 0;
+  const genreText = (album.genre || 'Independent African Music').trim();
+  const yearText = album.releaseDate ? ` (${album.releaseDate.slice(0, 4)})` : '';
+  const rawDesc = (album.description || '').replace(/\s+/g, ' ').trim();
+
+  const generatedDesc = `Stream the ${typeLabel.toLowerCase()} "${safeTitle}"${yearText} by ${safeArtist} on LOWERVIBE. ${
+    trackCount > 0 ? `${trackCount} ${trackCount === 1 ? 'track' : 'tracks'} in ` : ''
+  }${genreText}. Listen free online or save offline.`;
+
+  const baseDesc = rawDesc
+    ? `${rawDesc} Listen to ${safeTitle} by ${safeArtist} on LOWERVIBE (${trackCount || 'full'} tracks, ${genreText}).`
+    : generatedDesc;
+  const description = truncateText(baseDesc, 160);
+
+  const albumCoverPath = album.id ? `/og/album/${encodeURIComponent(album.id)}/cover` : undefined;
+  const rawImg =
+    [album.coverArt, albumTracks[0]?.coverArt, options.artist?.avatar, options.artist?.banner].find(
+      (candidate) =>
+        typeof candidate === 'string' &&
+        candidate.trim().length > 0 &&
+        !candidate.includes('pwa-512x512.png') &&
+        !candidate.startsWith('data:image/svg+xml')
+    ) || album.coverArt;
+  const image = resolvePublicImageUrl(rawImg, options.origin, albumCoverPath);
+
+  const artistHandle = String(options.artist?.slug || album.artistId || '').trim();
+  const artistUrl = artistHandle ? `${options.origin}/artists/${encodeURIComponent(artistHandle)}` : undefined;
+  const productionType =
+    album.albumType === 'ep'
+      ? 'https://schema.org/EPRelease'
+      : album.albumType === 'mixtape'
+      ? 'https://schema.org/MixtapeAlbum'
+      : album.albumType === 'single_collection'
+      ? 'https://schema.org/CompilationAlbum'
+      : 'https://schema.org/StudioAlbum';
+
+  const trackNodes = albumTracks.slice(0, 30).map((tr, idx) => {
+    const secs = Math.round(tr.durationSeconds || tr.metadata?.duration || 0);
+    const iso = formatIsoDuration(secs);
+    return {
+      '@type': 'MusicRecording',
+      position: idx + 1,
+      name: tr.title,
+      url: `${options.origin}/tracks/${encodeURIComponent(tr.id)}`,
+      ...(iso ? { duration: iso } : {}),
+    };
+  });
+
+  const structuredData: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'MusicAlbum',
+    name: safeTitle,
+    albumReleaseType: productionType,
+    byArtist: {
+      '@type': 'MusicGroup',
+      name: safeArtist,
+      ...(artistUrl ? { url: artistUrl } : {}),
+    },
+    ...(album.genre ? { genre: album.genre } : {}),
+    ...(album.releaseDate ? { datePublished: album.releaseDate.slice(0, 10) } : {}),
+    ...(trackCount > 0 ? { numTracks: trackCount } : {}),
+    ...(trackNodes.length > 0 ? { track: trackNodes } : {}),
+    image,
+    url: options.canonicalUrl,
+    description,
+  };
+
+  return {
+    title,
+    description,
+    image,
+    imageAlt: `${safeTitle} ${typeLabel} artwork`,
+    canonicalUrl: options.canonicalUrl,
+    artistUrl,
+    keywords: [
+      safeTitle,
+      safeArtist,
+      `${safeTitle} ${typeLabel}`,
+      `${safeTitle} download stream`,
+      album.genre || 'African Music',
+      album.region || 'Malawi',
+      'LOWERVIBE',
+      'LOWERVIBE Media House',
+    ]
+      .filter(Boolean)
+      .join(', '),
+    structuredData,
+  };
+}
+
+export function applyAlbumSeoMeta(
+  album: Album,
+  albumTracks: Track[] = [],
+  artist?: Artist | null
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const origin = getPublicOrigin();
+  const canonicalUrl = `${origin}/albums/${encodeURIComponent(album.id)}`;
+  const seo = buildAlbumSeoPayload(album, {
+    origin,
+    canonicalUrl,
+    albumTracks,
+    artist,
+  });
+
+  clearDynamicMediaMetaTags();
+  document.title = seo.title;
+  setCanonicalLink(seo.canonicalUrl);
+  setMetaTag('name', 'description', seo.description);
+  setMetaTag(
+    'name',
+    'robots',
+    'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+  );
+  setMetaTag('name', 'keywords', seo.keywords);
+
+  setMetaTag('property', 'og:type', 'music.album');
+  setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:site_name', 'LOWERVIBE');
+  setMetaTag('property', 'og:title', seo.title);
+  setMetaTag('property', 'og:description', seo.description);
+  setMetaTag('property', 'og:image', seo.image);
+  if (seo.image.startsWith('https://')) {
+    setMetaTag('property', 'og:image:secure_url', seo.image);
+  }
+  setMetaTag('property', 'og:image:width', '512');
+  setMetaTag('property', 'og:image:height', '512');
+  setMetaTag('property', 'og:image:alt', seo.imageAlt);
+  setMetaTag('property', 'og:url', seo.canonicalUrl);
+  if (seo.artistUrl) {
+    setMetaTag('property', 'music:musician', seo.artistUrl);
+  }
+
+  setMetaTag('name', 'twitter:card', 'summary_large_image');
+  setMetaTag('name', 'twitter:title', seo.title);
+  setMetaTag('name', 'twitter:description', seo.description);
+  setMetaTag('name', 'twitter:image', seo.image);
+  setMetaTag('name', 'twitter:image:alt', seo.imageAlt);
+
+  setStructuredData(seo.structuredData);
+}
+
 export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  if (route === 'artist_detail' || route === 'track_detail') return;
+  if (route === 'artist_detail' || route === 'track_detail' || route === 'album_detail') return;
   if (route === 'founder') {
     applyFounderSeoMeta();
     return;
@@ -987,7 +1245,14 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
   setMetaTag('name', 'twitter:image', routeImage);
   setMetaTag('name', 'twitter:image:alt', meta.title);
 
-  if (route === 'home' || route === 'discover' || route === 'artists' || route === 'charts') {
+  if (
+    route === 'home' ||
+    route === 'discover' ||
+    route === 'artists' ||
+    route === 'charts' ||
+    route === 'studio'
+  ) {
+    const isChild = route !== 'home';
     setStructuredData({
       '@context': 'https://schema.org',
       '@graph': [
@@ -995,6 +1260,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
           '@type': 'WebSite',
           '@id': `${origin}/#website`,
           name: 'LOWERVIBE',
+          alternateName: 'LOWERVIBE Media House',
           url: `${origin}/`,
           description: DEFAULT_DESCRIPTION,
           potentialAction: {
@@ -1008,9 +1274,18 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
         },
         {
           '@type': 'Organization',
-          '@id': `${origin}/#organization`,
-          name: 'LOWERVIBE',
+          '@id': `${origin}/about#organization`,
+          name: 'LOWERVIBE Media House',
+          alternateName: 'LOWERVIBE',
           url: `${origin}/`,
+          email: 'odulamw@gmail.com',
+          founder: {
+            '@type': 'Person',
+            '@id': `${origin}/brownjnr#person`,
+            name: 'John Innocent George',
+            alternateName: 'brownjnr',
+            url: `${origin}/brownjnr`,
+          },
           logo: {
             '@type': 'ImageObject',
             url: defaultImage,
@@ -1031,6 +1306,17 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
             priceCurrency: 'USD',
           },
         },
+        ...(isChild
+          ? [
+              {
+                '@type': 'BreadcrumbList',
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+                  { '@type': 'ListItem', position: 2, name: meta.title, item: canonicalUrl },
+                ],
+              },
+            ]
+          : []),
       ],
     });
   } else {

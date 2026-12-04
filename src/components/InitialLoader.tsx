@@ -1,17 +1,20 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Flame, Play } from 'lucide-react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { Track } from '../types';
+import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
-import { SafeImage } from './SafeImage';
+import { formatNumber, getTrackLikeCount } from '../utils/formatters';
 import { BRAND_LOGO_SRC, LowerVibeLogo } from './brand/LowerVibeLogo';
+import { SafeImage } from './SafeImage';
 
-const INTRO_DURATION_MS = 6000;
-const INTRO_FAST_DURATION_MS = 1600;
-const VIBE_INDEX_STORAGE_KEY = 'lowervibe_intro_vibe_idx_v1';
+const OPENING_STAGE_DURATION_MS = 6000;
+const OPENING_STAGE_FAST_DURATION_MS = 6000;
+const SCENE_INDEX_STORAGE_KEY = 'lowervibe_opening_scene_idx_v2';
 
-interface IntroVibePreset {
+interface OpeningScenePreset {
   id: string;
   titleKey: string;
   titleFallback: string;
@@ -20,7 +23,7 @@ interface IntroVibePreset {
   ambientClass: string;
 }
 
-const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
+const OPENING_SCENE_PRESETS: OpeningScenePreset[] = [
   {
     id: 'afro-soul-sunrise',
     titleKey: 'intro_vibe_1_title',
@@ -28,7 +31,7 @@ const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
     subKey: 'intro_vibe_1_sub',
     subFallback: 'Warm acoustic melodies & fresh Malawi voices',
     ambientClass:
-      'bg-[radial-gradient(circle_at_50%_38%,rgba(198,255,61,0.14)_0%,rgba(124,92,255,0.12)_34%,transparent_66%)]',
+      'bg-[radial-gradient(circle_at_50%_38%,rgba(198,255,61,0.16)_0%,rgba(124,92,255,0.14)_36%,transparent_68%)]',
   },
   {
     id: 'blantyre-bassline',
@@ -37,7 +40,7 @@ const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
     subKey: 'intro_vibe_2_sub',
     subFallback: 'Trap, Dancehall & street-level energy',
     ambientClass:
-      'bg-[radial-gradient(circle_at_50%_38%,rgba(124,92,255,0.22)_0%,rgba(198,255,61,0.08)_38%,transparent_68%)]',
+      'bg-[radial-gradient(circle_at_50%_38%,rgba(124,92,255,0.22)_0%,rgba(198,255,61,0.10)_38%,transparent_68%)]',
   },
   {
     id: 'lake-malawi-sunset',
@@ -46,7 +49,7 @@ const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
     subKey: 'intro_vibe_3_sub',
     subFallback: 'Amapiano log drums & sunlit grooves',
     ambientClass:
-      'bg-[radial-gradient(circle_at_50%_38%,rgba(198,255,61,0.16)_0%,rgba(165,190,120,0.12)_32%,transparent_65%)]',
+      'bg-[radial-gradient(circle_at_50%_38%,rgba(198,255,61,0.18)_0%,rgba(165,190,120,0.12)_32%,transparent_66%)]',
   },
   {
     id: 'lilongwe-studio',
@@ -55,7 +58,7 @@ const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
     subKey: 'intro_vibe_4_sub',
     subFallback: 'Independent creators, direct to every listener',
     ambientClass:
-      'bg-[radial-gradient(circle_at_50%_38%,rgba(124,92,255,0.16)_0%,rgba(198,255,61,0.12)_35%,transparent_66%)]',
+      'bg-[radial-gradient(circle_at_50%_38%,rgba(124,92,255,0.18)_0%,rgba(198,255,61,0.12)_35%,transparent_66%)]',
   },
   {
     id: 'pan-african-pulse',
@@ -64,7 +67,7 @@ const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
     subKey: 'intro_vibe_5_sub',
     subFallback: 'Sound moving from Malawi across the continent',
     ambientClass:
-      'bg-[radial-gradient(circle_at_50%_38%,rgba(198,255,61,0.18)_0%,rgba(124,92,255,0.14)_36%,transparent_68%)]',
+      'bg-[radial-gradient(circle_at_50%_38%,rgba(198,255,61,0.18)_0%,rgba(124,92,255,0.15)_36%,transparent_68%)]',
   },
   {
     id: 'after-hours-echo',
@@ -73,22 +76,22 @@ const INTRO_VIBE_PRESETS: IntroVibePreset[] = [
     subKey: 'intro_vibe_6_sub',
     subFallback: 'R&B, chill sessions & late-night replay',
     ambientClass:
-      'bg-[radial-gradient(circle_at_50%_38%,rgba(124,92,255,0.20)_0%,rgba(165,190,120,0.09)_35%,transparent_66%)]',
+      'bg-[radial-gradient(circle_at_50%_38%,rgba(124,92,255,0.20)_0%,rgba(165,190,120,0.10)_35%,transparent_66%)]',
   },
 ];
 
-function getNextVisitVibe(): IntroVibePreset {
+function getNextVisitScene(): OpeningScenePreset {
   try {
-    const raw = localStorage.getItem(VIBE_INDEX_STORAGE_KEY);
+    const raw = localStorage.getItem(SCENE_INDEX_STORAGE_KEY);
     const prevIdx = raw !== null ? Number.parseInt(raw, 10) : -1;
     const nextIdx =
       Number.isFinite(prevIdx) && prevIdx >= 0
-        ? (prevIdx + 1) % INTRO_VIBE_PRESETS.length
+        ? (prevIdx + 1) % OPENING_SCENE_PRESETS.length
         : 0;
-    localStorage.setItem(VIBE_INDEX_STORAGE_KEY, String(nextIdx));
-    return INTRO_VIBE_PRESETS[nextIdx];
+    localStorage.setItem(SCENE_INDEX_STORAGE_KEY, String(nextIdx));
+    return OPENING_SCENE_PRESETS[nextIdx];
   } catch {
-    return INTRO_VIBE_PRESETS[0];
+    return OPENING_SCENE_PRESETS[0];
   }
 }
 
@@ -107,13 +110,15 @@ export const LowerVibeWaveLoader: React.FC<{ label?: string }> = ({ label }) => 
 
 /**
  * Coordinates the instant pre-React #lv-boot-splash in index.html and orchestrates
- * a 6-second LOWERVIBE opening animation centered on the official brand logo without equalizer bars or numeric timers.
+ * a 6-second LOWERVIBE opening experience showcasing the official logo and live trending songs
+ * across the background stage — with zero countdown seconds, zero equalizer bars, and zero "intro" text.
  */
 export const InitialLoader: React.FC = () => {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { authReady } = useAuth();
-  const { tracks, offlineTrackIds } = useAudio();
+  const { tracks, offlineTrackIds, playTrack } = useAudio();
   const batterySaver = useBatterySaver();
+  const isNy = language === 'ny';
 
   const isAdminRoute =
     typeof window !== 'undefined' && /^\/administrationside/i.test(window.location.pathname);
@@ -124,17 +129,19 @@ export const InitialLoader: React.FC = () => {
   });
 
   const isConstrainedMotion = prefersReducedMotion || batterySaver.active;
-  const targetDurationMs = isConstrainedMotion ? INTRO_FAST_DURATION_MS : INTRO_DURATION_MS;
+  const targetDurationMs = isConstrainedMotion
+    ? OPENING_STAGE_FAST_DURATION_MS
+    : OPENING_STAGE_DURATION_MS;
 
-  const vibeRef = useRef<IntroVibePreset | null>(null);
-  if (!vibeRef.current) {
-    vibeRef.current = getNextVisitVibe();
+  const sceneRef = useRef<OpeningScenePreset | null>(null);
+  if (!sceneRef.current) {
+    sceneRef.current = getNextVisitScene();
   }
-  const activeVibe = vibeRef.current;
+  const activeScene = sceneRef.current;
 
   const startTimeRef = useRef<number>(Date.now());
   const [elapsedMs, setElapsedMs] = useState<number>(0);
-  const [skipRequested, setSkipRequested] = useState<boolean>(false);
+  const [enterRequested, setEnterRequested] = useState<boolean>(false);
   const [isExiting, setIsExiting] = useState<boolean>(false);
   const [isDone, setIsDone] = useState<boolean>(isAdminRoute);
   const [isOffline] = useState<boolean>(() =>
@@ -152,16 +159,15 @@ export const InitialLoader: React.FC = () => {
     if (isDone || isExiting) return;
 
     const timer = window.setInterval(() => {
-      const next = Date.now() - startTimeRef.current;
-      setElapsedMs(next);
-    }, 150);
+      setElapsedMs(Date.now() - startTimeRef.current);
+    }, 180);
 
     return () => window.clearInterval(timer);
   }, [isDone, isExiting]);
 
   useEffect(() => {
     if (isDone || isExiting) return;
-    const readyToExit = authReady && (skipRequested || elapsedMs >= targetDurationMs);
+    const readyToExit = authReady && (enterRequested || elapsedMs >= targetDurationMs);
     if (!readyToExit) return;
 
     setIsExiting(true);
@@ -170,102 +176,172 @@ export const InitialLoader: React.FC = () => {
     }, 460);
 
     return () => window.clearTimeout(finishTimer);
-  }, [authReady, skipRequested, elapsedMs, targetDurationMs, isDone, isExiting]);
+  }, [authReady, enterRequested, elapsedMs, targetDurationMs, isDone, isExiting]);
 
-  const spotlightTracks = useMemo(() => {
+  // Live trending catalog ranked by real plays + engagement likes
+  const trendingTracks = useMemo(() => {
     const available = tracks.filter(
       (item) =>
         item &&
         item.title &&
         !item.isDraft &&
+        !item.isDeranked &&
         (!item.moderationStatus ||
           item.moderationStatus === 'approved' ||
           item.moderationStatus === 'published') &&
         (!isOffline || offlineTrackIds.includes(item.id))
     );
     const pool = available.length > 0 ? available : tracks.filter((item) => item && item.title);
-    const withCovers = pool.filter((item) => Boolean(item.coverArt));
-    const ordered = withCovers.length >= 3 ? withCovers : pool;
-    const vibeIndex = INTRO_VIBE_PRESETS.findIndex((v) => v.id === activeVibe.id);
-    if (ordered.length <= 3 || vibeIndex <= 0) {
-      return ordered.slice(0, 3);
+    return [...pool]
+      .sort(
+        (a, b) =>
+          (b.plays || 0) +
+          getTrackLikeCount(b) * 3 -
+          ((a.plays || 0) + getTrackLikeCount(a) * 3)
+      )
+      .slice(0, 12);
+  }, [tracks, offlineTrackIds, isOffline]);
+
+  const mosaicSlots = useMemo(() => {
+    if (trendingTracks.length === 0) return [];
+    const list: Track[] = [];
+    for (let i = 0; i < 12; i++) {
+      list.push(trendingTracks[i % trendingTracks.length]);
     }
-    const offset = vibeIndex % ordered.length;
-    return [...ordered.slice(offset), ...ordered.slice(0, offset)].slice(0, 3);
-  }, [tracks, offlineTrackIds, isOffline, activeVibe.id]);
+    return list;
+  }, [trendingTracks]);
+
+  const spotlightIdx = useMemo(() => {
+    if (trendingTracks.length <= 1) return 0;
+    const cycle = Math.floor(elapsedMs / 1950);
+    return cycle % Math.min(trendingTracks.length, 4);
+  }, [elapsedMs, trendingTracks.length]);
+
+  const activeTrendingTrack = trendingTracks[spotlightIdx] || null;
+  const featuredThree = trendingTracks.slice(0, 3);
+
+  const handleEnterWithTrack = (track?: Track) => {
+    if (track) {
+      playTrack(track);
+    }
+    setEnterRequested(true);
+  };
 
   if (isDone) {
     return null;
   }
 
-  // 3-Act Choreography across the 6 seconds
-  const act: 1 | 2 | 3 =
-    isConstrainedMotion
-      ? elapsedMs >= 900
-        ? 3
-        : 1
-      : elapsedMs >= 4300
-      ? 3
-      : elapsedMs >= 1800
-      ? 2
-      : 1;
+  // Smooth 3-phase visual progression across 6 seconds (no numeric timers or labels)
+  const phase: 1 | 2 | 3 =
+    elapsedMs >= 4100 ? 3 : elapsedMs >= 1650 ? 2 : 1;
 
-  const canShowSkip = elapsedMs >= 750 && !isExiting;
-  const leadTrack = spotlightTracks[0];
+  const canShowEnterButton = elapsedMs >= 850 && !isExiting;
 
   return (
     <div
       role="status"
       aria-live="polite"
       aria-label={t('intro_tagline', 'Independent African Music')}
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-between px-6 py-8 sm:py-12 bg-[var(--bg)] text-[var(--text)] select-none overflow-hidden transition-all duration-[460ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-between px-5 sm:px-6 py-7 sm:py-10 bg-[var(--bg)] text-[var(--text)] select-none overflow-hidden transition-all duration-[460ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
         isExiting ? 'opacity-0 scale-[1.025] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
+      {/* Animated Trending Songs Artwork Backdrop Mosaic */}
+      {mosaicSlots.length > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden opacity-35 dark:opacity-30"
+        >
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4 -m-8 sm:-m-10 rotate-[-4deg] scale-[1.06]">
+            {mosaicSlots.map((track, idx) => {
+              const colEven = idx % 2 === 0;
+              return (
+                <div
+                  key={`${track.id}-bg-${idx}`}
+                  className={`relative aspect-square rounded-2xl overflow-hidden border border-white/10 shadow-xl bg-[var(--surface)] ${
+                    isConstrainedMotion
+                      ? ''
+                      : colEven
+                      ? 'animate-lv-trend-up'
+                      : 'animate-lv-trend-down'
+                  }`}
+                  style={
+                    isConstrainedMotion
+                      ? undefined
+                      : { animationDelay: `${(idx % 4) * 380}ms` }
+                  }
+                >
+                  <SafeImage
+                    src={track.coverArt || DEFAULT_ARTWORK_SVG}
+                    alt=""
+                    fallbackSrc={DEFAULT_ARTWORK_SVG}
+                    loading="eager"
+                    containerClassName="w-full h-full"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent">
+                    <p className="text-[10px] font-bold text-white truncate">{track.title}</p>
+                    <p className="text-[9px] text-white/70 truncate">{track.artistName}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* Soft Center Spotlight Scrim so Logo & Text remain Razor-Sharp */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 46%, rgba(10, 11, 10, 0.72) 0%, rgba(10, 11, 10, 0.88) 46%, rgba(10, 11, 10, 0.96) 82%)',
+            }}
+          />
+        </div>
+      )}
+
       {/* Dynamic Ambient Sound Field */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 ${activeVibe.ambientClass}`}
+        className={`pointer-events-none absolute inset-0 ${activeScene.ambientClass}`}
       />
 
-      {/* Top Subtle Cultural Bar */}
-      <div className="relative z-10 w-full max-w-md flex items-center justify-between text-[11px] font-semibold tracking-[0.14em] uppercase text-[var(--text-muted)] pt-safe">
+      {/* Top Subtle Brand Line */}
+      <div className="relative z-10 w-full max-w-lg flex items-center justify-between text-[11px] font-semibold tracking-[0.16em] uppercase text-[var(--text-muted)] pt-safe">
         <span>LOWERVIBE</span>
         <span>Malawi · Africa</span>
       </div>
 
-      {/* Centerpiece Brand Logo Stage */}
-      <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center my-auto">
-        <div className="relative w-64 h-40 sm:w-72 sm:h-44 flex items-center justify-center mb-5">
+      {/* Centerpiece Brand Logo & Trending Songs Stage */}
+      <div className="relative z-10 w-full max-w-lg flex flex-col items-center text-center my-auto">
+        <div className="relative w-64 h-36 sm:w-72 sm:h-40 flex items-center justify-center mb-4">
           {!isConstrainedMotion && (
             <>
               <span
                 aria-hidden="true"
-                className="absolute inset-x-3 inset-y-6 rounded-[34px] border border-[#C6FF3D]/35 animate-lv-ripple-1 pointer-events-none"
+                className="absolute inset-x-3 inset-y-5 rounded-[34px] border border-[#C6FF3D]/40 animate-lv-ripple-1 pointer-events-none"
               />
               <span
                 aria-hidden="true"
-                className="absolute inset-x-3 inset-y-6 rounded-[34px] border border-[#7C5CFF]/40 animate-lv-ripple-2 pointer-events-none"
+                className="absolute inset-x-3 inset-y-5 rounded-[34px] border border-[#8B6EFF]/45 animate-lv-ripple-2 pointer-events-none"
               />
             </>
           )}
 
-          {/* Subtle Harmonic Glow Orbit Behind Official Logo */}
+          {/* Smooth Orbital Rings Around Official Logo */}
           <div
             aria-hidden="true"
-            className={`absolute w-40 h-40 rounded-full border border-dashed border-[#7C5CFF]/35 pointer-events-none ${
+            className={`absolute w-36 h-36 sm:w-40 sm:h-40 rounded-full border border-dashed border-[#8B6EFF]/40 pointer-events-none ${
               isConstrainedMotion ? '' : 'animate-lv-orbit'
             }`}
           />
           <div
             aria-hidden="true"
-            className={`absolute w-32 h-32 rounded-full border border-[#C6FF3D]/25 pointer-events-none ${
+            className={`absolute w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-[#C6FF3D]/30 pointer-events-none ${
               isConstrainedMotion ? '' : 'animate-lv-orbit-reverse'
             }`}
           />
 
           {/* Official LOWERVIBE Brand Logo */}
-          <div className="relative z-10 w-52 h-16 sm:w-60 sm:h-[72px] rounded-2xl bg-white border border-[var(--border-strong)] shadow-[0_20px_52px_rgba(0,0,0,0.45)] flex items-center justify-center overflow-hidden px-3 animate-lv-beat-in">
+          <div className="relative z-10 w-52 h-16 sm:w-64 sm:h-[74px] rounded-2xl bg-white border border-white/30 shadow-[0_24px_64px_rgba(0,0,0,0.65)] flex items-center justify-center overflow-hidden px-3 animate-lv-beat-in">
             <img
               src={BRAND_LOGO_SRC}
               alt="LOWERVIBE"
@@ -275,84 +351,106 @@ export const InitialLoader: React.FC = () => {
           </div>
         </div>
 
-        <p className="text-xs sm:text-sm font-semibold tracking-[0.06em] uppercase text-[var(--text-muted)]">
+        <p className="text-xs sm:text-sm font-semibold tracking-[0.08em] uppercase text-[var(--text-dim)]">
           {t('intro_tagline', 'Independent African Music')}
         </p>
 
-        {/* 3-Act Crossfading Story Container */}
-        <div className="mt-6 min-h-[88px] w-full flex flex-col items-center justify-center">
-          {act === 1 && (
-            <div key="act-1" className="animate-lv-beat-in flex flex-col items-center">
-              <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--text)]">
-                {t(activeVibe.titleKey, activeVibe.titleFallback)}
-              </p>
-              <p className="text-xs sm:text-sm text-[var(--text-dim)] mt-1 max-w-xs">
-                {t(activeVibe.subKey, activeVibe.subFallback)}
-              </p>
-            </div>
-          )}
-
-          {act === 2 && (
-            <div key="act-2" className="animate-lv-beat-in flex flex-col items-center gap-2.5">
-              {spotlightTracks.length > 0 ? (
-                <>
-                  <div className="flex items-center justify-center -space-x-2.5">
-                    {spotlightTracks.map((track, idx) => (
-                      <div
-                        key={track.id}
-                        className={`w-11 h-11 rounded-xl overflow-hidden border-2 border-[var(--bg)] shadow-md bg-[var(--surface)] ${
-                          idx === 1 ? 'scale-105 z-10' : 'opacity-95'
-                        }`}
-                      >
-                        <SafeImage
-                          src={track.coverArt}
-                          alt={track.title}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    ))}
+        {/* Live Interactive Trending Songs Spotlight */}
+        <div className="mt-5 w-full max-w-md space-y-3">
+          {trendingTracks.length > 0 ? (
+            <>
+              {activeTrendingTrack && (
+                <button
+                  type="button"
+                  key={activeTrendingTrack.id}
+                  onClick={() => handleEnterWithTrack(activeTrendingTrack)}
+                  className="animate-lv-beat-in w-full flex items-center gap-3.5 p-3 rounded-2xl bg-[var(--surface)]/92 backdrop-blur-md border border-[var(--border-strong)] hover:border-[var(--accent)] shadow-2xl text-left transition cursor-pointer group"
+                >
+                  <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)]">
+                    <SafeImage
+                      src={activeTrendingTrack.coverArt || DEFAULT_ARTWORK_SVG}
+                      alt={activeTrendingTrack.title}
+                      fallbackSrc={DEFAULT_ARTWORK_SVG}
+                      containerClassName="w-full h-full"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
                   </div>
-                  {leadTrack && (
-                    <div className="max-w-xs">
-                      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--accent-text)]">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--accent-text)]">
+                      <Flame className="w-3.5 h-3.5 shrink-0" />
+                      <span>
                         {isOffline
                           ? t('intro_offline_ready', 'Offline library ready')
-                          : t('intro_now_streaming', 'Now streaming')}
-                      </p>
-                      <p className="text-xs sm:text-sm font-semibold text-[var(--text)] truncate mt-0.5">
-                        {leadTrack.title} ·{' '}
-                        <span className="text-[var(--text-muted)] font-medium">
-                          {leadTrack.artistName}
-                        </span>
-                      </p>
+                          : t('intro_now_streaming', 'Trending right now')}
+                      </span>
                     </div>
-                  )}
-                </>
-              ) : (
-                <p className="text-xs sm:text-sm font-medium text-[var(--text-dim)] max-w-xs">
-                  {t('intro_direct_artists', 'Direct to artists · Built for offline listening')}
-                </p>
+                    <p className="text-sm sm:text-base font-extrabold text-[var(--text)] truncate mt-0.5">
+                      {activeTrendingTrack.title}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] truncate">
+                      {activeTrendingTrack.artistName}
+                      {(activeTrendingTrack.plays || 0) > 0 && (
+                        <span className="font-mono tabular-nums">
+                          {' · '}
+                          {formatNumber(activeTrendingTrack.plays || 0)} {isNy ? 'masewera' : 'plays'}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shrink-0 shadow-md group-hover:scale-105 transition-transform">
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </span>
+                </button>
               )}
-            </div>
-          )}
 
-          {act === 3 && (
-            <div key="act-3" className="animate-lv-beat-in flex flex-col items-center">
+              {featuredThree.length > 1 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {featuredThree.map((item) => (
+                    <button
+                      key={`spotlight-${item.id}`}
+                      type="button"
+                      onClick={() => handleEnterWithTrack(item)}
+                      className="p-2 rounded-xl bg-[var(--surface)]/80 backdrop-blur-sm border border-[var(--border)] hover:border-[var(--accent)] text-left flex items-center gap-2 transition cursor-pointer min-h-[44px]"
+                    >
+                      <SafeImage
+                        src={item.coverArt || DEFAULT_ARTWORK_SVG}
+                        alt={item.title}
+                        fallbackSrc={DEFAULT_ARTWORK_SVG}
+                        containerClassName="w-8 h-8 rounded-lg shrink-0 border border-[var(--border)]"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-bold text-[var(--text)] truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)] truncate">
+                          {item.artistName}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div key={`phase-${phase}`} className="animate-lv-beat-in min-h-[76px] flex flex-col items-center justify-center">
               <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--text)]">
-                {t('intro_ready_to_listen', 'Your sound is ready')}
+                {phase === 3
+                  ? t('intro_ready_to_listen', 'Your sound is ready')
+                  : t(activeScene.titleKey, activeScene.titleFallback)}
               </p>
-              <p className="text-xs text-[var(--text-muted)] mt-1">
-                {t(activeVibe.titleKey, activeVibe.titleFallback)}
+              <p className="text-xs sm:text-sm text-[var(--text-dim)] mt-1 max-w-xs">
+                {t(activeScene.subKey, activeScene.subFallback)}
               </p>
             </div>
           )}
         </div>
 
-        {/* Clean Sleek Progress Rail (No numeric countdown) */}
-        <div className="mt-5 w-52 sm:w-60">
+        {/* Sleek Smooth Preparing Rail (Zero Countdown Seconds) */}
+        <div className="mt-5 w-56 sm:w-64">
           <div className="w-full h-[3px] rounded-full bg-[var(--border-strong)]/45 overflow-hidden">
             <div
-              className={`w-full h-full rounded-full bg-gradient-to-r from-[#7C5CFF] to-[#C6FF3D] ${
+              className={`w-full h-full rounded-full bg-gradient-to-r from-[#8B6EFF] via-[#C6FF3D] to-[#C6FF3D] ${
                 isConstrainedMotion ? 'lv-intro-progress-fill-fast' : 'lv-intro-progress-fill'
               }`}
             />
@@ -360,17 +458,17 @@ export const InitialLoader: React.FC = () => {
         </div>
       </div>
 
-      {/* Thumb-Zone Skip Affordance (44px+ touch target) */}
+      {/* Thumb-Zone Enter CTA (44px+ touch target, zero mention of 'intro') */}
       <div className="relative z-10 pb-safe flex items-center justify-center min-h-[48px]">
         <button
           type="button"
-          onClick={() => setSkipRequested(true)}
-          disabled={!canShowSkip}
-          className={`min-h-[44px] min-w-[116px] px-5 rounded-xl inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--text-dim)] hover:text-[var(--text)] hover:bg-[var(--surface-2)]/80 border border-[var(--border)]/70 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] active:scale-[0.98] ${
-            canShowSkip ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+          onClick={() => setEnterRequested(true)}
+          disabled={!canShowEnterButton}
+          className={`min-h-[44px] min-w-[148px] px-5 rounded-xl inline-flex items-center justify-center gap-2 text-xs font-bold bg-[var(--surface)]/85 backdrop-blur-md text-[var(--text)] hover:text-[var(--accent-text)] border border-[var(--border-strong)] hover:border-[var(--accent)] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer shadow-lg ${
+            canShowEnterButton ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
           }`}
         >
-          <span>{t('intro_skip', 'Skip intro')}</span>
+          <span>{t('enter_lowervibe', isNy ? 'Yambani kumvera' : 'Start listening')}</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>

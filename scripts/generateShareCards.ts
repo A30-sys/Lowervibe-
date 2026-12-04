@@ -372,9 +372,10 @@ async function main() {
   const templateHtml = fs.readFileSync(DIST_INDEX, 'utf8');
   const cfg = readFirebaseConfig();
 
-  const [rawTracks, rawArtists, founderDoc] = await Promise.all([
+  const [rawTracks, rawArtists, rawAlbums, founderDoc] = await Promise.all([
     listFirestoreCollection(cfg, 'tracks', 600),
     listFirestoreCollection(cfg, 'artists', 400),
+    listFirestoreCollection(cfg, 'albums', 400),
     getFirestoreDoc(cfg, 'config/founderProfile'),
   ]);
 
@@ -396,8 +397,13 @@ async function main() {
     })
     .sort((a, b) => Number(b.plays || 0) - Number(a.plays || 0));
 
+  const validAlbums = rawAlbums.filter(
+    (a) => Boolean(a?.id) && !a.isDraft && !isExcludedDemo(a)
+  );
+
   let trackCardsGenerated = 0;
   let artistCardsGenerated = 0;
+  let albumCardsGenerated = 0;
 
   // 1. Track Share Cards (/s/:id, /tracks/:id, /song/:id + /share-meta/track/:id.json)
   for (const track of validTracks) {
@@ -406,7 +412,11 @@ async function main() {
     const artist = artistById.get(String(track.artistId || ''));
     const safeTitle = String(track.title || 'Track').trim();
     const safeArtist = String(track.artistName || artist?.name || 'Independent Artist').trim();
-    const shareTitle = `${safeTitle} by ${safeArtist} – LOWERVIBE`;
+    const rawShareTitle = `${safeTitle} by ${safeArtist} – LOWERVIBE`;
+    const shareTitle =
+      rawShareTitle.length <= 60
+        ? rawShareTitle
+        : `${safeTitle.slice(0, 24).trim()} by ${safeArtist.slice(0, 18).trim()} – LOWERVIBE`;
     const genreLabel = String(track.genre || 'Independent African Music').trim();
     const regionLabel = String(track.region || 'Malawi').trim();
     const rawDesc =
@@ -545,19 +555,129 @@ async function main() {
     artistCardsGenerated++;
   }
 
+  // 2b. Album & EP Share Cards (/albums/:id, /album/:id + /share-meta/album/:id.json)
+  const validTrackMap = new Map(validTracks.map((t) => [String(t.id), t]));
+  for (const album of validAlbums) {
+    const safeId = sanitizePathSegment(String(album.id));
+    if (!safeId) continue;
+
+    const artist = artistById.get(String(album.artistId || ''));
+    const safeTitle = String(album.title || 'Album').trim();
+    const safeArtist = String(album.artistName || artist?.name || 'Independent Artist').trim();
+    const typeLabel =
+      album.albumType === 'ep'
+        ? 'EP'
+        : album.albumType === 'mixtape'
+        ? 'Mixtape'
+        : album.albumType === 'single_collection'
+        ? 'Compilation'
+        : 'Album';
+    const shareTitle = `${safeTitle} (${typeLabel}) by ${safeArtist} – LOWERVIBE`;
+
+    const orderedTracks: Array<Record<string, any>> = [];
+    const seen = new Set<string>();
+    const ids = Array.isArray(album.trackIds) ? album.trackIds : [];
+    for (const tid of ids) {
+      const matched = validTrackMap.get(String(tid));
+      if (matched && !seen.has(String(matched.id))) {
+        seen.add(String(matched.id));
+        orderedTracks.push(matched);
+      }
+    }
+    for (const tr of validTracks) {
+      if (tr.albumId === album.id && !seen.has(String(tr.id))) {
+        seen.add(String(tr.id));
+        orderedTracks.push(tr);
+      }
+    }
+
+    const genreLabel = String(album.genre || 'Independent African Music').trim();
+    const rawDesc =
+      typeof album.description === 'string' && album.description.trim()
+        ? `${album.description.trim()} Stream "${safeTitle}" by ${safeArtist} (${orderedTracks.length} tracks) on LOWERVIBE.`
+        : `Stream the ${typeLabel.toLowerCase()} "${safeTitle}" by ${safeArtist} (${orderedTracks.length} tracks, ${genreLabel}) free on LOWERVIBE.`;
+    const description = truncateSeoText(rawDesc, 160);
+    const imageUrl = await resolveStaticShareImage(
+      cfg,
+      [album.coverArt, orderedTracks[0]?.coverArt, artist?.avatar, artist?.banner],
+      `album-${safeId}`
+    );
+    const canonicalUrl = `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(safeId)}`;
+    const shortUrl = `${PRODUCTION_ORIGIN}/album/${encodeURIComponent(safeId)}`;
+    const artistHandle = String(artist?.slug || album.artistId || '').trim();
+    const artistUrl = artistHandle ? `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(artistHandle)}` : undefined;
+
+    const html = buildInjectedHtml(templateHtml, {
+      title: shareTitle,
+      description,
+      canonicalUrl,
+      imageUrl,
+      ogType: 'music.album',
+      extraMeta: [
+        artistUrl ? `    <meta property="music:musician" content="${escapeHtmlAttr(artistUrl)}" />` : '',
+        album.releaseDate
+          ? `    <meta property="music:release_date" content="${escapeHtmlAttr(String(album.releaseDate))}" />`
+          : '',
+      ].filter(Boolean),
+      structuredData: {
+        '@context': 'https://schema.org',
+        '@type': 'MusicAlbum',
+        name: safeTitle,
+        url: canonicalUrl,
+        image: imageUrl,
+        genre: genreLabel,
+        numTracks: orderedTracks.length || ids.length,
+        byArtist: {
+          '@type': 'MusicGroup',
+          name: safeArtist,
+          ...(artistUrl ? { url: artistUrl } : {}),
+        },
+        track: orderedTracks.slice(0, 30).map((tr, idx) => ({
+          '@type': 'MusicRecording',
+          position: idx + 1,
+          name: String(tr.title || `Track ${idx + 1}`),
+          url: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(tr.id))}`,
+        })),
+      },
+    });
+
+    writeRouteHtml(`albums/${safeId}`, html);
+    writeRouteHtml(`album/${safeId}`, html);
+    writeShareMetaJson(`album/${safeId}.json`, {
+      ok: true,
+      found: true,
+      staticGenerated: true,
+      type: 'album',
+      id: safeId,
+      isDraft: false,
+      title: safeTitle,
+      artistName: safeArtist,
+      shareTitle,
+      description,
+      imageUrl,
+      coverEndpointUrl: imageUrl,
+      shortUrl,
+      canonicalUrl,
+    });
+    albumCardsGenerated++;
+  }
+
   // 3. Charts & Promo Card (/charts, /trending, /promo + /share-meta/charts.json)
   const topTrack = validTracks[0] || null;
   const topArtist = topTrack ? artistById.get(String(topTrack.artistId || '')) : undefined;
-  const chartsTitle = topTrack
-    ? `LOWERVIBE Top Charts (#1: ${topTrack.title} by ${
-        topTrack.artistName || topArtist?.name || 'Artist'
-      })`
+  const chartsRawTitle = topTrack
+    ? `Top Charts (#1: ${topTrack.title} by ${topTrack.artistName || topArtist?.name || 'Artist'}) – LOWERVIBE`
     : 'Most Played & Trending Charts – LOWERVIBE';
+  const chartsTitle =
+    chartsRawTitle.length <= 60 ? chartsRawTitle : 'Most Played & Trending Charts – LOWERVIBE';
   const chartsDesc = topTrack
-    ? `Explore ${validTracks.length} independent African songs on LOWERVIBE Charts. #1 right now: "${topTrack.title}" by ${
-        topTrack.artistName || topArtist?.name || 'Independent Artist'
-      }.`
-    : 'Explore the most played songs and fastest-trending African independent tracks on LOWERVIBE.';
+    ? truncateSeoText(
+        `Explore ${validTracks.length} independent African songs on LOWERVIBE Charts. #1 right now: "${topTrack.title}" by ${
+          topTrack.artistName || topArtist?.name || 'Independent Artist'
+        }. Stream free.`,
+        160
+      )
+    : 'Explore the most played songs and fastest-trending African independent tracks on LOWERVIBE Media House.';
   const chartsImg = topTrack
     ? await resolveStaticShareImage(
         cfg,
@@ -572,13 +692,25 @@ async function main() {
     canonicalUrl: `${PRODUCTION_ORIGIN}/charts`,
     imageUrl: chartsImg,
     ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
     structuredData: {
       '@context': 'https://schema.org',
-      '@type': 'CollectionPage',
-      name: chartsTitle,
-      url: `${PRODUCTION_ORIGIN}/charts`,
-      description: chartsDesc,
-      image: chartsImg,
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: chartsTitle,
+          url: `${PRODUCTION_ORIGIN}/charts`,
+          description: chartsDesc,
+          image: chartsImg,
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+            { '@type': 'ListItem', position: 2, name: 'Top Charts', item: `${PRODUCTION_ORIGIN}/charts` },
+          ],
+        },
+      ],
     },
   });
   writeRouteHtml('charts', chartsHtml);
@@ -617,10 +749,17 @@ async function main() {
   const personId = `${PRODUCTION_ORIGIN}/brownjnr#person`;
   const companyId = `${PRODUCTION_ORIGIN}/about#organization`;
 
+  const founderBannerUrl = founderDoc?.bannerUrl
+    ? await resolveStaticShareImage(cfg, [founderDoc.bannerUrl], 'founder-banner')
+    : founderPhotoUrl;
+
   const founderPersonNode: Record<string, unknown> = {
     '@type': 'Person',
     '@id': personId,
     name: 'John Innocent George',
+    givenName: 'John',
+    additionalName: 'Innocent',
+    familyName: 'George',
     alternateName: ['brownjnr', '@brownjnr'],
     birthDate: '2008-02-08',
     birthPlace: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
@@ -639,13 +778,19 @@ async function main() {
         ? founderDoc.bio.trim()
         : 'John Innocent George (brownjnr) is an 18-year-old Malawian software developer born in Nsanje Boma, TA Ngabu and Founder of LOWERVIBE Media House.',
     worksFor: { '@id': companyId },
-    knowsAbout: [
-      'Full-Stack Web Development',
-      'Progressive Web Apps',
-      'Music Streaming Architecture',
-      'React & TypeScript',
-      'Malawian Independent Music',
-    ],
+    knowsAbout: Array.from(
+      new Set(
+        [
+          ...(Array.isArray(founderDoc?.skills?.technical) ? founderDoc.skills.technical : []),
+          ...(Array.isArray(founderDoc?.skills?.professional) ? founderDoc.skills.professional : []),
+          'Full-Stack Web Development',
+          'Progressive Web Apps',
+          'Music Streaming Architecture',
+          'React & TypeScript',
+          'Malawian Independent Music',
+        ].filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      )
+    ).slice(0, 18),
     ...(founderSameAs.length > 0 ? { sameAs: founderSameAs } : {}),
   };
 
@@ -653,9 +798,12 @@ async function main() {
     '@type': 'Organization',
     '@id': companyId,
     name: 'LOWERVIBE Media House',
-    alternateName: 'LOWERVIBE',
+    alternateName: ['LOWERVIBE', 'LOWERVIBE Music'],
     url: `${PRODUCTION_ORIGIN}/`,
+    description:
+      'LOWERVIBE Media House is an independent African music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
     logo: { '@type': 'ImageObject', url: logoUrl, width: 512, height: 512 },
+    image: founderBannerUrl || logoUrl,
     email: 'odulamw@gmail.com',
     foundingDate: '2025',
     founder: { '@id': personId },
@@ -666,6 +814,13 @@ async function main() {
       addressLocality: 'Nsanje',
       addressRegion: 'Southern Region',
       addressCountry: 'MW',
+    },
+    contactPoint: {
+      '@type': 'ContactPoint',
+      email: 'odulamw@gmail.com',
+      contactType: 'Bookings, Press & Creator Support',
+      areaServed: ['MW', 'AF', 'Worldwide'],
+      availableLanguage: ['English', 'Chichewa'],
     },
     areaServed: ['Malawi', 'Africa', 'Worldwide'],
     ...(founderSameAs.length > 0 ? { sameAs: founderSameAs } : {}),
@@ -696,8 +851,22 @@ async function main() {
           '@id': `${PRODUCTION_ORIGIN}/brownjnr#profile`,
           url: `${PRODUCTION_ORIGIN}/brownjnr`,
           name: founderTitle,
+          headline: 'John Innocent George (brownjnr) — Founder & Lead Developer',
           description: founderDesc,
+          primaryImageOfPage: { '@type': 'ImageObject', url: founderBannerUrl || founderPhotoUrl },
           mainEntity: { '@id': personId },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: 'John Innocent George (brownjnr)',
+              item: `${PRODUCTION_ORIGIN}/brownjnr`,
+            },
+          ],
         },
         founderPersonNode,
         companyOrgNode,
@@ -730,9 +899,22 @@ async function main() {
           '@id': `${PRODUCTION_ORIGIN}/about#webpage`,
           url: `${PRODUCTION_ORIGIN}/about`,
           name: aboutTitle,
+          headline: 'About LOWERVIBE Media House',
           description: aboutDesc,
           about: { '@id': companyId },
           mainEntity: { '@id': companyId },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: 'About LOWERVIBE Media House',
+              item: `${PRODUCTION_ORIGIN}/about`,
+            },
+          ],
         },
         companyOrgNode,
         founderPersonNode,
@@ -753,6 +935,12 @@ async function main() {
     { loc: `${PRODUCTION_ORIGIN}/privacy`, priority: '0.5' },
     { loc: `${PRODUCTION_ORIGIN}/copyright`, priority: '0.5' },
   ];
+  for (const album of validAlbums) {
+    urls.push({
+      loc: `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(album.id))}`,
+      priority: '0.85',
+    });
+  }
   for (const track of validTracks) {
     urls.push({
       loc: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(track.id))}`,
@@ -775,7 +963,7 @@ async function main() {
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 
   console.log(
-    `[generateShareCards] Generated ${trackCardsGenerated} track OpenGraph cards, ${artistCardsGenerated} artist cards, /charts, /about, and /brownjnr in dist/.`
+    `[generateShareCards] Generated ${trackCardsGenerated} track cards, ${artistCardsGenerated} artist cards, ${albumCardsGenerated} album cards, /charts, /about, and /brownjnr in dist/.`
   );
 }
 

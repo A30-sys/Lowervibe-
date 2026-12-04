@@ -1,12 +1,16 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlignLeft,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Disc3,
   FileAudio,
+  HardDrive,
   Image as ImageIcon,
   Link2,
   Plus,
@@ -27,11 +31,22 @@ import {
 import { db, formatFirebaseError } from '../../services/firebase';
 import {
   compressImage,
+  getStoragePoolSummary,
+  setCachedStoragePoolConfig,
+  StoragePoolSummary,
   uploadTrackCoverArtwork,
   uploadValidatedTrackAudio,
   validateTrack,
 } from '../../services/uploadService';
-import { Album, AlbumType, Artist, Track } from '../../types';
+import {
+  Album,
+  AlbumType,
+  Artist,
+  CloudinaryBucketConfig,
+  StoragePoolConfig,
+  SupabaseStorageConfig,
+  Track,
+} from '../../types';
 import {
   DEFAULT_AVATAR_SVG,
   DEFAULT_BANNER_SVG,
@@ -117,8 +132,103 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStatusText, setUploadStatusText] = useState('');
 
+  // Multi-stage zero-cost storage capacity summary & inline expansion
+  const [storageSummary, setStorageSummary] = useState<StoragePoolSummary | null>(null);
+  const [isStorageGuideOpen, setIsStorageGuideOpen] = useState(false);
+  const [quickAddType, setQuickAddType] = useState<'supabase' | 'cloudinary'>('supabase');
+  const [quickLabel, setQuickLabel] = useState('');
+  const [quickSupaUrl, setQuickSupaUrl] = useState('');
+  const [quickSupaKey, setQuickSupaKey] = useState('');
+  const [quickSupaBucket, setQuickSupaBucket] = useState('lowervibe-media');
+  const [quickCloudName, setQuickCloudName] = useState('');
+  const [quickCloudPreset, setQuickCloudPreset] = useState('');
+  const [isSavingQuickBucket, setIsSavingQuickBucket] = useState(false);
+  const [quickBucketMessage, setQuickBucketMessage] = useState('');
+
   const batchAudioInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    getStoragePoolSummary()
+      .then(setStorageSummary)
+      .catch(() => {});
+  }, []);
+
+  const handleQuickAddStorageBucket = async () => {
+    setQuickBucketMessage('');
+    if (!currentUser?.isAdmin) return;
+    setIsSavingQuickBucket(true);
+    try {
+      const currentCfg: StoragePoolConfig = storageSummary?.rawConfig || {
+        id: 'storage',
+        primaryProvider: 'auto',
+        remoteMediaServerUrl: '',
+        cloudinaryBuckets: [],
+        supabaseBuckets: [],
+      };
+      let nextConfig: StoragePoolConfig;
+      if (quickAddType === 'supabase') {
+        const cleanUrl = quickSupaUrl.trim().replace(/\/+$/, '');
+        const cleanKey = quickSupaKey.trim();
+        const cleanBucket = quickSupaBucket.trim() || 'lowervibe-media';
+        if (!/^https:\/\/.+/.test(cleanUrl) || !cleanKey) {
+          setQuickBucketMessage('Enter a valid https:// Supabase URL and anon public key.');
+          setIsSavingQuickBucket(false);
+          return;
+        }
+        const newBucket: SupabaseStorageConfig = {
+          id: `supa-${Date.now()}`,
+          label: quickLabel.trim() || `Supabase Node ${(currentCfg.supabaseBuckets?.length || 0) + 1}`,
+          url: cleanUrl,
+          anonKey: cleanKey,
+          bucket: cleanBucket,
+          maxFileMb: 50,
+          active: true,
+        };
+        nextConfig = {
+          ...currentCfg,
+          supabaseBuckets: [...(currentCfg.supabaseBuckets || []), newBucket],
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        const cleanCloud = quickCloudName.trim();
+        const cleanPreset = quickCloudPreset.trim();
+        if (!cleanCloud || !cleanPreset) {
+          setQuickBucketMessage('Enter both Cloudinary Cloud Name and unsigned Upload Preset.');
+          setIsSavingQuickBucket(false);
+          return;
+        }
+        const newCloud: CloudinaryBucketConfig = {
+          id: `cloud-${Date.now()}`,
+          label: quickLabel.trim() || `Cloudinary Node ${(currentCfg.cloudinaryBuckets?.length || 0) + 1}`,
+          cloudName: cleanCloud,
+          uploadPreset: cleanPreset,
+          maxFileMb: 10,
+          active: true,
+        };
+        nextConfig = {
+          ...currentCfg,
+          cloudinaryBuckets: [...(currentCfg.cloudinaryBuckets || []), newCloud],
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
+      await setDoc(doc(db, 'config', 'storage'), nextConfig, { merge: true });
+      setCachedStoragePoolConfig(nextConfig);
+      const refreshed = await getStoragePoolSummary(true);
+      setStorageSummary(refreshed);
+      setQuickLabel('');
+      setQuickSupaUrl('');
+      setQuickSupaKey('');
+      setQuickCloudName('');
+      setQuickCloudPreset('');
+      setQuickBucketMessage('Storage stage added! You can continue uploading your album immediately.');
+    } catch (err) {
+      setQuickBucketMessage(formatFirebaseError(err, 'Could not save storage stage.'));
+    } finally {
+      setIsSavingQuickBucket(false);
+    }
+  };
 
   const handleCoverSelect = async (file: File) => {
     setCoverError('');
@@ -563,9 +673,11 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
       setUploadProgress(100);
       onSuccess(savedAlbum, savedTracks);
     } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : formatFirebaseError(err, 'Could not upload album.')
-      );
+      const msg = err instanceof Error ? err.message : formatFirebaseError(err, 'Could not upload album.');
+      setUploadError(msg);
+      if (/quota|storage|limit|full|space|bucket|cloud/i.test(msg)) {
+        setIsStorageGuideOpen(true);
+      }
     } finally {
       setIsUploading(false);
     }
@@ -576,12 +688,198 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
       {uploadError && (
         <div
           role="alert"
-          className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--danger)] text-xs text-[var(--danger)] flex items-start gap-2"
+          className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--danger)] text-xs text-[var(--danger)] flex items-start justify-between gap-3"
         >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{uploadError}</span>
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{uploadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsStorageGuideOpen(true)}
+            className="text-[11px] font-bold underline shrink-0 cursor-pointer text-[var(--accent-text)]"
+          >
+            Expand Storage
+          </button>
         </div>
       )}
+
+      {/* Multi-Stage Free Storage Capacity & Expansion Accordion */}
+      <div className="rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setIsStorageGuideOpen((v) => !v)}
+          className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[var(--surface)] transition min-h-[44px]"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <HardDrive className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[var(--text)] truncate">
+                {isNy
+                  ? 'Malo Oposungira Nyimbo & Momwe Mungawonjezere Zaulere'
+                  : 'Album Upload Storage & Multi-Stage Free Expansion'}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] truncate tabular-nums">
+                {storageSummary
+                  ? `Active pool: ${storageSummary.activeSupabaseCount} Supabase · ${storageSummary.activeCloudinaryCount} Cloudinary${
+                      storageSummary.hasRemoteNode ? ' · Remote Disk Connected' : ''
+                    }${storageSummary.estimatedFreeGb > 0 ? ` (~${storageSummary.estimatedFreeGb} GB free pool)` : ' · Failover active'}`
+                  : 'Automatic multi-provider upload routing active'}
+              </div>
+            </div>
+          </div>
+          {isStorageGuideOpen ? (
+            <ChevronUp className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+          )}
+        </button>
+
+        {isStorageGuideOpen && (
+          <div className="px-4 pb-4 pt-2 border-t border-[var(--border)] space-y-3 text-xs">
+            <p className="text-[var(--text-muted)] leading-relaxed">
+              Need more space for full albums at $0 cost? LOWERVIBE chains unlimited free stages automatically in priority order so your uploads never hit a single provider wall:
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+                <div className="font-bold text-[var(--text)]">Stage 1 · Supabase Buckets (+1 GB each)</div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Create a free project on supabase.com, add a public bucket named <span className="font-mono">lowervibe-media</span> (50 MB/file), and paste its URL + anon key.
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+                <div className="font-bold text-[var(--text)]">Stage 2 · Cloudinary Presets (+25 GB each)</div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Create a free Cloudinary account, enable an Unsigned Upload Preset, and add the Cloud Name + Preset for automatic overflow failover.
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+                <div className="font-bold text-[var(--text)]">Stage 3 · Unlimited Phone / VPS Disk</div>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Run the LOWERVIBE server in Termux or a VPS with Cloudflare Tunnel (<span className="font-mono">trycloudflare.com</span>) to stream straight from your own disk.
+                </p>
+              </div>
+            </div>
+
+            {currentUser?.isAdmin ? (
+              <div className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--text)]">
+                    Quick-Add Storage Stage (keeps your queued tracks safe)
+                  </span>
+                  <div className="inline-flex rounded-lg bg-[var(--surface-2)] p-0.5 border border-[var(--border)]">
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddType('supabase')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                        quickAddType === 'supabase'
+                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      + Supabase (1 GB)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddType('cloudinary')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                        quickAddType === 'cloudinary'
+                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      + Cloudinary (25 GB)
+                    </button>
+                  </div>
+                </div>
+
+                {quickAddType === 'supabase' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="url"
+                      value={quickSupaUrl}
+                      onChange={(e) => setQuickSupaUrl(e.target.value)}
+                      placeholder="https://xxxx.supabase.co"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={quickSupaKey}
+                      onChange={(e) => setQuickSupaKey(e.target.value)}
+                      placeholder="Supabase anon public key"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={quickSupaBucket}
+                      onChange={(e) => setQuickSupaBucket(e.target.value)}
+                      placeholder="Bucket name (lowervibe-media)"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={quickLabel}
+                      onChange={(e) => setQuickLabel(e.target.value)}
+                      placeholder="Label (e.g. Album Pool 2)"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={quickCloudName}
+                      onChange={(e) => setQuickCloudName(e.target.value)}
+                      placeholder="Cloud Name"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={quickCloudPreset}
+                      onChange={(e) => setQuickCloudPreset(e.target.value)}
+                      placeholder="Unsigned Upload Preset"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <input
+                      type="text"
+                      value={quickLabel}
+                      onChange={(e) => setQuickLabel(e.target.value)}
+                      placeholder="Label (e.g. Cloud Overflow)"
+                      className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--accent-text)] font-medium">
+                    {quickBucketMessage}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isSavingQuickBucket}
+                    onClick={() => void handleQuickAddStorageBucket()}
+                    className="min-h-[40px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{isSavingQuickBucket ? 'Adding Stage...' : 'Save Storage Stage'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Tip: Artists can also paste direct https:// MP3/M4A links per track if uploading large multi-track projects on slow data, or ask platform admin to attach another Supabase/Cloudinary stage in Administration → Storage Pool.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Album Search Engine Indexing Notice */}
+      <div className="px-4 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[11px] text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-2">
+        <span>
+          Publishing creates an SEO-indexed album URL (<span className="font-mono text-[var(--text)]">/albums/&lt;id&gt;</span>) with Schema.org <span className="font-mono">MusicAlbum</span> data &amp; social preview cards for Google, Bing, Yandex, and WhatsApp.
+        </span>
+      </div>
 
       {/* 1. Album Metadata */}
       <div className="space-y-4">

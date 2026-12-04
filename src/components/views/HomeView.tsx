@@ -37,6 +37,7 @@ import {
 } from '../../utils/mixEngine';
 import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
+import { SafeImage } from '../SafeImage';
 import { HeroFeaturedCard } from '../hero/HeroFeaturedCard';
 import { NewReleasesShelf } from '../shelves/NewReleasesShelf';
 import { TopTenShelf } from '../shelves/TopTenShelf';
@@ -109,7 +110,11 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
             <div
               key={track.id}
               onClick={() => onPlayTrack(track)}
-              className="group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-all duration-150 cursor-pointer space-y-2.5"
+              className={`lv-card-interactive group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-2.5 ${
+                isCurrent
+                  ? 'border-[var(--accent)]/60 ring-1 ring-[var(--accent)]/25'
+                  : 'border-[var(--border)] hover:border-[var(--border-strong)]'
+              }`}
             >
               <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
                 <LazySlideImage
@@ -918,11 +923,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="flex flex-col gap-2.5 p-3 sm:p-3.5 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer"
               >
                 <div className="flex items-center gap-3.5">
-                  <img
+                  <SafeImage
                     src={track.coverArt || DEFAULT_ARTWORK_SVG}
                     alt={track.title}
+                    fallbackSrc={DEFAULT_ARTWORK_SVG}
                     referrerPolicy="no-referrer"
-                    className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                    containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
+                    className="w-full h-full object-cover"
                   />
                   <div className="min-w-0 flex-1">
                     <button
@@ -1024,7 +1031,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div
                   key={track.id}
                   onClick={() => handleTrackPlay(track)}
-                  className="group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-all duration-150 cursor-pointer space-y-2.5"
+                  className={`lv-card-interactive group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-2.5 ${
+                    isCurrent
+                      ? 'border-[var(--accent)]/60 ring-1 ring-[var(--accent)]/25'
+                      : 'border-[var(--border)] hover:border-[var(--border-strong)]'
+                  }`}
                 >
                   <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
                     <LazySlideImage
@@ -1171,17 +1182,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div
                   key={artist.id}
                   onClick={() => onSelectArtist(artist.id)}
-                  className="shrink-0 snap-start w-[172px] sm:w-[190px] p-3.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer flex flex-col justify-between gap-3"
+                  className="lv-card-interactive shrink-0 snap-start w-[172px] sm:w-[190px] p-3.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2.5 text-center">
-                    <div className="w-20 h-20 mx-auto rounded-full overflow-hidden border border-[var(--border)] bg-[var(--surface-2)]">
-                      <img
-                        src={artist.avatar || DEFAULT_AVATAR_SVG}
-                        alt={artist.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
+                    <SafeImage
+                      src={artist.avatar || DEFAULT_AVATAR_SVG}
+                      alt={artist.name}
+                      fallbackSrc={DEFAULT_AVATAR_SVG}
+                      referrerPolicy="no-referrer"
+                      containerClassName="w-20 h-20 mx-auto rounded-full border border-[var(--border)]"
+                      className="w-full h-full object-cover"
+                    />
                     <div className="space-y-0.5">
                       <div className="flex items-center justify-center gap-1">
                         <h3 className="text-xs sm:text-sm font-bold text-[var(--text)] truncate">
@@ -1265,7 +1276,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     playTrackList(resolvedTracks, 0);
                     showToast(album.title);
                   }}
-                  className="group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer flex flex-col justify-between gap-3"
+                  className="lv-card-interactive group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2.5">
                     <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
@@ -1340,7 +1351,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     recordPlaylistPlay(playlist.id);
                     showToast(playlist.name);
                   }}
-                  className="group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer flex flex-col justify-between gap-3"
+                  className="lv-card-interactive group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2.5">
                     <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">

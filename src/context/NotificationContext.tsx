@@ -14,17 +14,22 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { isVerifiedAdminGoogleSession } from '../services/authService';
-import { auth, db } from '../services/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../services/firebase';
 import {
+  BannerVerificationRecord,
   NotificationCategory,
   NotificationItem,
   NotificationType,
   PayoutRequest,
   PlatformBanner,
 } from '../types';
+import { BannerVerificationInput, runBannerSystemCheckup } from '../utils/bannerVerifier';
 import {
   initNotificationAudioUnlock,
+  NotificationSoundVariant,
   playNotificationSound,
+  sanitizeNotificationArtwork,
+  sanitizeNotificationRoute,
   showDeviceNotification,
 } from '../utils/notificationSound';
 import {
@@ -74,21 +79,29 @@ export interface ActiveTransientBanner extends PlatformBanner {
 
 interface NotificationContextType {
   notifications: NotificationItem[];
+  allBroadcastNotifications: NotificationItem[];
   unreadCount: number;
+  pinnedNotificationIds: string[];
+  isNotificationPinned: (id: string) => boolean;
+  togglePinNotification: (id: string) => void;
+  dismissNotification: (id: string) => void;
+  clearDismissedNotifications: () => void;
   isNotificationRead: (item: NotificationItem) => boolean;
   markAsRead: (notificationId: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   sendNotification: (input: CreateNotificationInput) => Promise<NotificationItem | null>;
   banners: PlatformBanner[];
+  bannerVerifications: BannerVerificationRecord[];
   activePlatformBanners: ActiveTransientBanner[];
   visibleBanners: ActiveTransientBanner[];
   dismissBanner: (bannerId: string) => void;
   pushTransientBanner: (input: TransientBannerInput) => string;
   clearTransientBanner: (bannerId: string) => void;
   refreshBanners: () => Promise<void>;
+  verifyBannerDraft: (input: BannerVerificationInput) => BannerVerificationRecord;
   savePlatformBanner: (
     banner: Omit<PlatformBanner, 'id' | 'createdAt'> & { id?: string }
-  ) => Promise<{ success: boolean; error?: string }>;
+  ) => Promise<{ success: boolean; error?: string; verification?: BannerVerificationRecord }>;
   togglePlatformBanner: (bannerId: string, active: boolean) => Promise<void>;
   deletePlatformBanner: (bannerId: string) => Promise<void>;
   fcmStatus: FcmRegistrationStatus;
@@ -104,6 +117,33 @@ const NOTIF_STORAGE_KEY = 'lowervibe_notifications_v1';
 const BANNERS_STORAGE_KEY = 'lowervibe_platform_banners_v1';
 const LAST_SEEN_TS_PREFIX = 'lowervibe_last_notif_seen_at_';
 const DISMISSED_BANNERS_KEY = 'lowervibe_dismissed_banners_v1';
+const PINNED_NOTIFS_PREFIX = 'lowervibe_pinned_notifs_v1_';
+const DISMISSED_NOTIFS_PREFIX = 'lowervibe_dismissed_notifs_v1_';
+
+function mapSoundVariantForType(type: NotificationType): NotificationSoundVariant {
+  switch (type) {
+    case 'new_release':
+      return 'release';
+    case 'artist_approved':
+    case 'withdrawal_status':
+    case 'upload_completed':
+      return 'reward';
+    case 'account_security':
+    case 'maintenance':
+    case 'upload_failed':
+    case 'artist_rejected':
+      return 'alert';
+    case 'new_follower':
+    case 'playlist_update':
+      return 'artist';
+    case 'platform_announcement':
+    case 'new_feature':
+    case 'news':
+      return 'admin';
+    default:
+      return 'default';
+  }
+}
 
 function isStandaloneWebApp(): boolean {
   if (typeof window === 'undefined') return false;
@@ -200,6 +240,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return [];
   });
 
+  const [bannerVerifications, setBannerVerifications] = useState<BannerVerificationRecord[]>([]);
   const [transientBanners, setTransientBanners] = useState<ActiveTransientBanner[]>([]);
   const [dismissedBannerIds, setDismissedBannerIds] = useState<string[]>(() => {
     try {
@@ -211,6 +252,74 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch {}
     return [];
   });
+
+  const userScopeId = currentUser?.id || 'guest';
+  const [pinnedNotificationIds, setPinnedNotificationIds] = useState<string[]>([]);
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const rawPinned = localStorage.getItem(`${PINNED_NOTIFS_PREFIX}${userScopeId}`);
+      setPinnedNotificationIds(rawPinned && Array.isArray(JSON.parse(rawPinned)) ? JSON.parse(rawPinned) : []);
+    } catch {
+      setPinnedNotificationIds([]);
+    }
+    try {
+      const rawDismissed = localStorage.getItem(`${DISMISSED_NOTIFS_PREFIX}${userScopeId}`);
+      setDismissedNotificationIds(
+        rawDismissed && Array.isArray(JSON.parse(rawDismissed)) ? JSON.parse(rawDismissed) : []
+      );
+    } catch {
+      setDismissedNotificationIds([]);
+    }
+  }, [userScopeId]);
+
+  const isNotificationPinned = useCallback(
+    (id: string) => pinnedNotificationIds.includes(id),
+    [pinnedNotificationIds]
+  );
+
+  const togglePinNotification = useCallback(
+    (id: string) => {
+      setPinnedNotificationIds((prev) => {
+        const exists = prev.includes(id);
+        const next = exists ? prev.filter((item) => item !== id) : [id, ...prev].slice(0, 60);
+        try {
+          localStorage.setItem(`${PINNED_NOTIFS_PREFIX}${userScopeId}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [userScopeId]
+  );
+
+  const dismissNotification = useCallback(
+    (id: string) => {
+      setPinnedNotificationIds((prev) => {
+        const next = prev.filter((item) => item !== id);
+        try {
+          localStorage.setItem(`${PINNED_NOTIFS_PREFIX}${userScopeId}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      setDismissedNotificationIds((prev) => {
+        if (prev.includes(id)) return prev;
+        const next = [id, ...prev].slice(0, 200);
+        try {
+          localStorage.setItem(`${DISMISSED_NOTIFS_PREFIX}${userScopeId}`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [userScopeId]
+  );
+
+  const clearDismissedNotifications = useCallback(() => {
+    setDismissedNotificationIds([]);
+    try {
+      localStorage.removeItem(`${DISMISSED_NOTIFS_PREFIX}${userScopeId}`);
+    } catch {}
+  }, [userScopeId]);
 
   const knownIdsRef = useRef<Set<string>>(new Set());
   const knownBannerIdsRef = useRef<Set<string>>(new Set());
@@ -499,6 +608,31 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [applyLoadedBanners, refreshBanners]);
 
+  // Real-time Banner Verification Audit History subscription (verified admin session)
+  useEffect(() => {
+    const fbUser = auth.currentUser;
+    if (!authReady || !fbUser || !isVerifiedAdminGoogleSession(fbUser)) {
+      setBannerVerifications([]);
+      return;
+    }
+
+    const unsub = onSnapshot(
+      collection(db, 'bannerVerifications'),
+      (snap) => {
+        const records = snap.docs
+          .map((d) => ({ ...d.data(), id: d.id } as BannerVerificationRecord))
+          .sort((a, b) => new Date(b.checkedAt || 0).getTime() - new Date(a.checkedAt || 0).getTime())
+          .slice(0, 60);
+        setBannerVerifications(records);
+      },
+      (err) => {
+        console.warn('Banner verification history listener notice:', err);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, firebaseAuthUid, currentUser?.email]);
+
   useEffect(() => {
     const fbUser = auth.currentUser;
     if (!authReady || !currentUser || !fbUser || fbUser.uid !== currentUser.id) {
@@ -535,13 +669,14 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
 
       const resolvedRoute =
-        (item.actionRoute && item.actionRoute.trim()) ||
+        sanitizeNotificationRoute(item.actionRoute) ||
         getDefaultRouteForNotification(item.type);
+      const safeArtwork = sanitizeNotificationArtwork(item.artworkUrl);
 
       showToast(item.message, isEssential ? 'info' : 'success', {
         title: item.title,
-        artworkUrl: item.artworkUrl,
-        duration: 5200,
+        artworkUrl: safeArtwork,
+        duration: 5400,
         action: {
           label: item.actionLabel || 'Open',
           onClick: () => navigateRef.current(resolvedRoute),
@@ -553,6 +688,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         isEssential ||
         item.type === 'platform_announcement' ||
         item.type === 'new_release' ||
+        item.type === 'new_feature' ||
         isStandaloneWebApp()
       ) {
         pushTransientBanner({
@@ -561,7 +697,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           category: isEssential ? 'essential' : 'promotional',
           title: item.title,
           message: item.message,
-          artworkUrl: item.artworkUrl,
+          artworkUrl: safeArtwork,
           actionLabel: item.actionLabel || 'Open',
           actionRoute: resolvedRoute,
           dismissible: true,
@@ -569,7 +705,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
 
       if (soundEnabledRef.current) {
-        void playNotificationSound(isArtistUpdate ? 'artist' : 'admin');
+        void playNotificationSound(mapSoundVariantForType(item.type));
       }
 
       const pushAllowed = isEssential
@@ -583,7 +719,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           title: item.title,
           body: item.message,
           url: resolvedRoute,
-          image: item.artworkUrl,
+          image: safeArtwork,
           tag: `lv-${item.id}`,
         });
       }
@@ -708,31 +844,49 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (!currentUser) return [];
     const userEmail = currentUser.email?.toLowerCase();
     const prefs = userSettings.notifications;
+    const dismissedSet = new Set(dismissedNotificationIds);
+    const pinnedSet = new Set(pinnedNotificationIds);
 
-    return allNotifications.filter((item) => {
-      const targeted =
-        item.userId === 'all' ||
-        item.userId === currentUser.id ||
-        Boolean(item.userEmail && userEmail && item.userEmail.toLowerCase() === userEmail);
-      if (!targeted) return false;
+    return allNotifications
+      .filter((item) => {
+        if (dismissedSet.has(item.id) && !pinnedSet.has(item.id)) return false;
+        const targeted =
+          item.userId === 'all' ||
+          item.userId === currentUser.id ||
+          Boolean(item.userEmail && userEmail && item.userEmail.toLowerCase() === userEmail);
+        if (!targeted) return false;
 
-      const isEssential = item.category === 'essential' || isEssentialNotificationType(item.type);
-      if (isEssential) return true;
+        const isEssential = item.category === 'essential' || isEssentialNotificationType(item.type);
+        if (isEssential) return true;
 
-      if (item.type === 'new_release' && prefs.newReleasesInApp === false) return false;
-      if (item.type === 'new_follower' && prefs.likesFollowsInApp === false) return false;
-      if (item.type === 'playlist_update' && prefs.playlistUpdatesInApp === false) return false;
-      if (
-        (item.type === 'news' ||
-          item.type === 'platform_announcement' ||
-          item.type === 'new_feature') &&
-        prefs.productNewsInApp === false
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [allNotifications, currentUser, userSettings.notifications]);
+        if (item.type === 'new_release' && prefs.newReleasesInApp === false) return false;
+        if (item.type === 'new_follower' && prefs.likesFollowsInApp === false) return false;
+        if (item.type === 'playlist_update' && prefs.playlistUpdatesInApp === false) return false;
+        if (
+          (item.type === 'news' ||
+            item.type === 'platform_announcement' ||
+            item.type === 'new_feature') &&
+          prefs.productNewsInApp === false
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aPinned = pinnedSet.has(a.id) ? 1 : 0;
+        const bPinned = pinnedSet.has(b.id) ? 1 : 0;
+        if (aPinned !== bPinned) return bPinned - aPinned;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+  }, [allNotifications, currentUser, userSettings.notifications, dismissedNotificationIds, pinnedNotificationIds]);
+
+  const allBroadcastNotifications = useMemo(
+    () =>
+      allNotifications
+        .filter((item) => item.userId === 'all')
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [allNotifications]
+  );
 
   const isNotificationRead = (item: NotificationItem): boolean => {
     if (!currentUser) return true;
@@ -805,6 +959,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const notifId = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const category: NotificationCategory =
       input.category || (isEssentialNotificationType(input.type) ? 'essential' : 'promotional');
+    const safeArtwork = sanitizeNotificationArtwork(input.artworkUrl);
+    const safeActionRoute = sanitizeNotificationRoute(input.actionRoute);
 
     const newItem: NotificationItem = {
       id: notifId,
@@ -812,14 +968,14 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       ...(input.userEmail ? { userEmail: input.userEmail.toLowerCase() } : {}),
       type: input.type,
       category,
-      title: input.title.trim(),
-      message: input.message.trim(),
-      ...(input.artworkUrl ? { artworkUrl: input.artworkUrl } : {}),
-      ...(input.actionLabel ? { actionLabel: input.actionLabel } : {}),
+      title: input.title.trim().slice(0, 140),
+      message: input.message.trim().slice(0, 600),
+      ...(safeArtwork ? { artworkUrl: safeArtwork } : {}),
+      ...(input.actionLabel?.trim() ? { actionLabel: input.actionLabel.trim().slice(0, 40) } : {}),
       readBy: [],
       createdAt: new Date().toISOString(),
       createdBy: input.createdBy || currentUser?.email || 'system',
-      ...(input.actionRoute ? { actionRoute: input.actionRoute } : {}),
+      ...(safeActionRoute ? { actionRoute: safeActionRoute } : {}),
       ...(input.payoutRequestId ? { payoutRequestId: input.payoutRequestId } : {}),
       ...(input.payoutStatus ? { payoutStatus: input.payoutStatus } : {}),
     };
@@ -873,25 +1029,78 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       .slice(0, 2);
   }, [activePlatformBanners, dismissedBannerIds]);
 
+  const verifyBannerDraft = useCallback(
+    (input: BannerVerificationInput): BannerVerificationRecord => {
+      return runBannerSystemCheckup(input, platformBanners, currentUser?.email || 'admin');
+    },
+    [platformBanners, currentUser?.email]
+  );
+
   const savePlatformBanner = async (
     banner: Omit<PlatformBanner, 'id' | 'createdAt'> & { id?: string }
-  ): Promise<{ success: boolean; error?: string }> => {
+  ): Promise<{ success: boolean; error?: string; verification?: BannerVerificationRecord }> => {
     const id = banner.id || `banner-${Date.now()}`;
+    const resolvedCategory =
+      banner.category || (isEssentialNotificationType(banner.type) ? 'essential' : 'promotional');
+
+    const verification = runBannerSystemCheckup(
+      {
+        bannerId: id,
+        type: banner.type,
+        category: resolvedCategory,
+        title: banner.title,
+        message: banner.message,
+        audience: banner.audience,
+        actionLabel: banner.actionLabel,
+        actionRoute: banner.actionRoute,
+        artworkUrl: banner.artworkUrl,
+        dismissible: banner.dismissible,
+        tone: banner.tone,
+        active: banner.active,
+      },
+      platformBanners,
+      currentUser?.email || 'admin'
+    );
+
+    // Record verification run in immutable history ledger
+    setBannerVerifications((prev) => [verification, ...prev].slice(0, 60));
+    try {
+      await setDoc(doc(db, 'bannerVerifications', verification.id), verification);
+    } catch (auditErr) {
+      handleFirestoreError(auditErr, OperationType.CREATE, `bannerVerifications/${verification.id}`);
+    }
+
+    if (!verification.passed) {
+      return {
+        success: false,
+        error: verification.summary,
+        verification,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
     const docData: PlatformBanner = {
       ...banner,
       id,
-      category:
-        banner.category || (isEssentialNotificationType(banner.type) ? 'essential' : 'promotional'),
-      createdAt: new Date().toISOString(),
+      category: resolvedCategory,
+      active: banner.active !== false,
+      createdAt: nowIso,
       createdBy: currentUser?.email || 'admin',
+      lastVerificationId: verification.id,
+      verificationScore: verification.score,
+      verificationTotal: verification.totalChecks,
+      verificationPassed: true,
+      verificationSummary: verification.summary,
+      autoPublishedAt: nowIso,
     };
     try {
       await setDoc(doc(db, 'banners', id), docData, { merge: true });
-      return { success: true };
+      return { success: true, verification };
     } catch (err: unknown) {
       return {
         success: false,
         error: err instanceof Error ? err.message : 'Could not save banner.',
+        verification,
       };
     }
   };
@@ -912,18 +1121,26 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     <NotificationContext.Provider
       value={{
         notifications,
+        allBroadcastNotifications,
         unreadCount,
+        pinnedNotificationIds,
+        isNotificationPinned,
+        togglePinNotification,
+        dismissNotification,
+        clearDismissedNotifications,
         isNotificationRead,
         markAsRead,
         markAllAsRead,
         sendNotification,
         banners: platformBanners,
+        bannerVerifications,
         activePlatformBanners,
         visibleBanners,
         dismissBanner,
         pushTransientBanner,
         clearTransientBanner,
         refreshBanners,
+        verifyBannerDraft,
         savePlatformBanner,
         togglePlatformBanner,
         deletePlatformBanner,

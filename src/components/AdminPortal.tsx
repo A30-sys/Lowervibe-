@@ -7,6 +7,8 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Disc3,
   DollarSign,
@@ -16,10 +18,12 @@ import {
   FileCheck,
   HardDrive,
   HelpCircle,
+  History,
   Image as ImageIcon,
   Link2,
   Lock,
   LogOut,
+  Megaphone,
   Music,
   Play,
   Plus,
@@ -35,9 +39,10 @@ import {
   TrendingUp,
   Upload,
   Users,
+  Volume2,
   X,
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { collection, deleteDoc, doc, getDocs, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, formatFirebaseError } from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
@@ -48,12 +53,14 @@ import { useToast } from '../context/ToastContext';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG, LOWERVIBE_ICON_ARTWORK } from '../utils/artworkFallback';
 import {
   AdminConfig,
+  BannerVerificationRecord,
   BookingStatus,
   CloudinaryBucketConfig,
   DEFAULT_MONETIZATION_CONFIG,
   FirestoreGenre,
   FounderBooking,
   MonetizationConfig,
+  NotificationType,
   PlatformSocialLinks,
   StoragePoolConfig,
   StoragePrimaryProvider,
@@ -81,6 +88,11 @@ import { LowervibeBanner } from './common/LowervibeBanner';
 import { MoodSelectOrCustom } from './common/MoodSelectOrCustom';
 import { RegionSelect } from './common/RegionSelect';
 import { exportAlertBannerPng } from '../utils/promoBannerExport';
+import {
+  playNotificationSound,
+  sanitizeNotificationArtwork,
+  sanitizeNotificationRoute,
+} from '../utils/notificationSound';
 import { AlbumUploadForm } from './studio/AlbumUploadForm';
 import {
   PLATFORM_SOCIAL_FIELDS,
@@ -136,7 +148,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   } = useAuth();
 
   const {
+    allBroadcastNotifications,
     banners,
+    bannerVerifications,
+    verifyBannerDraft,
     sendNotification,
     savePlatformBanner,
     togglePlatformBanner,
@@ -191,7 +206,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
   useEffect(() => {
     setMonConfigForm({ ...DEFAULT_MONETIZATION_CONFIG, ...monetizationConfig });
-    setSocialLinksForm({ ...(monConfigForm.socialLinks || monetizationConfig.socialLinks || {}) });
+    setSocialLinksForm({ ...(monetizationConfig.socialLinks || {}) });
   }, [monetizationConfig]);
 
   useEffect(() => {
@@ -241,10 +256,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [isPurgingDemoData, setIsPurgingDemoData] = useState(false);
   const [firestoreGenres, setFirestoreGenres] = useState<FirestoreGenre[]>([]);
 
-  // Notification Broadcast State
-  const [broadcastType, setBroadcastType] = useState<'news' | 'system'>('news');
+  // Notification & Live Update Generator State
+  const [broadcastType, setBroadcastType] = useState<NotificationType>('platform_announcement');
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastMessage, setBroadcastMessage] = useState('');
+  const [broadcastActionLabel, setBroadcastActionLabel] = useState('Explore Now');
+  const [broadcastActionRoute, setBroadcastActionRoute] = useState('/discover');
+  const [broadcastArtworkUrl, setBroadcastArtworkUrl] = useState('');
+  const [broadcastAlsoPinBanner, setBroadcastAlsoPinBanner] = useState(true);
   const [isSendingBroadcast, setIsSendingBroadcast] = useState(false);
 
   // Inline Reject / Suspend / Ticket Reply state
@@ -266,7 +285,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [bannerAudience, setBannerAudience] = useState<'all' | 'listeners' | 'artists'>('all');
   const [bannerActionLabel, setBannerActionLabel] = useState('');
   const [bannerActionRoute, setBannerActionRoute] = useState('');
+  const [bannerArtworkUrl, setBannerArtworkUrl] = useState('');
   const [isSavingBanner, setIsSavingBanner] = useState(false);
+  const [latestBannerVerification, setLatestBannerVerification] = useState<BannerVerificationRecord | null>(null);
+  const [expandedVerificationId, setExpandedVerificationId] = useState<string | null>(null);
+
+  const liveBannerCheckup = useMemo(() => {
+    return verifyBannerDraft({
+      type: bannerType,
+      category: bannerCategory,
+      title: bannerTitle,
+      message: bannerMessage,
+      audience: bannerAudience,
+      actionLabel: bannerActionLabel,
+      actionRoute: bannerActionRoute,
+      artworkUrl: bannerArtworkUrl,
+      dismissible: bannerType !== 'maintenance',
+      active: true,
+    });
+  }, [
+    verifyBannerDraft,
+    bannerType,
+    bannerCategory,
+    bannerTitle,
+    bannerMessage,
+    bannerAudience,
+    bannerActionLabel,
+    bannerActionRoute,
+    bannerArtworkUrl,
+  ]);
 
   // Track moderation note input
   const [moderatingTrackId, setModeratingTrackId] = useState<string | null>(null);
@@ -573,24 +620,84 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     }
   };
 
+  const applyBroadcastPreset = (preset: {
+    type: NotificationType;
+    title: string;
+    message: string;
+    actionLabel: string;
+    actionRoute: string;
+    alsoBanner?: boolean;
+  }) => {
+    setBroadcastType(preset.type);
+    setBroadcastTitle(preset.title);
+    setBroadcastMessage(preset.message);
+    setBroadcastActionLabel(preset.actionLabel);
+    setBroadcastActionRoute(preset.actionRoute);
+    if (typeof preset.alsoBanner === 'boolean') {
+      setBroadcastAlsoPinBanner(preset.alsoBanner);
+    }
+  };
+
   const handleSendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!broadcastTitle.trim() || !broadcastMessage.trim()) {
-      showToast('Enter a title and message.');
+      showToast('Enter a headline and message.');
       return;
     }
     setIsSendingBroadcast(true);
     try {
+      const safeRoute = sanitizeNotificationRoute(broadcastActionRoute) || '/discover';
+      const safeArt = sanitizeNotificationArtwork(broadcastArtworkUrl);
+      const isEssentialType =
+        broadcastType === 'maintenance' ||
+        broadcastType === 'account_security' ||
+        broadcastType === 'system';
+
       await sendNotification({
         userId: 'all',
         type: broadcastType,
+        category: isEssentialType ? 'essential' : 'promotional',
         title: broadcastTitle.trim(),
         message: broadcastMessage.trim(),
-        actionRoute: broadcastType === 'news' ? '/discover' : '/',
+        actionLabel: broadcastActionLabel.trim() || 'Open',
+        actionRoute: safeRoute,
+        ...(safeArt ? { artworkUrl: safeArt } : {}),
       });
+
+      let bannerOutcomeMessage = 'Live notification broadcast sent to all users.';
+      if (broadcastAlsoPinBanner) {
+        const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+        const bannerRes = await savePlatformBanner({
+          type: broadcastType,
+          category: isEssentialType ? 'essential' : 'promotional',
+          title: broadcastTitle.trim(),
+          message: broadcastMessage.trim(),
+          ...(safeArt ? { artworkUrl: safeArt } : {}),
+          actionLabel: broadcastActionLabel.trim() || 'Explore',
+          actionRoute: safeRoute,
+          dismissible: true,
+          active: true,
+          priority: 10,
+          audience: 'all',
+          expiresAt,
+        });
+        bannerOutcomeMessage = bannerRes.success
+          ? `Live notification sent & verified banner auto-published (${bannerRes.verification?.score || 5}/${bannerRes.verification?.totalChecks || 5}).`
+          : `Notification sent, but banner auto-publish was blocked: ${bannerRes.error}`;
+      }
+
+      void playNotificationSound(
+        broadcastType === 'new_release'
+          ? 'release'
+          : isEssentialType
+          ? 'alert'
+          : 'admin',
+        { bypassCooldown: true }
+      );
       setBroadcastTitle('');
       setBroadcastMessage('');
-      showToast('Notification sent to all users.');
+      setBroadcastArtworkUrl('');
+      showToast(bannerOutcomeMessage);
     } catch {
       showToast('Could not send notification.');
     } finally {
@@ -836,17 +943,43 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         active: Boolean(b.active),
       }));
 
-    const cleanSupabase: SupabaseStorageConfig[] = (storagePoolForm.supabaseBuckets || [])
-      .filter((b) => normalizeMediaServerUrl(b.url) && b.anonKey.trim() && b.bucket.trim())
-      .map((b, idx) => ({
-        id: b.id || `supa-${idx}-${Date.now()}`,
-        label: b.label.trim() || `Supabase #${idx + 1}`,
-        url: normalizeMediaServerUrl(b.url),
-        anonKey: b.anonKey.trim(),
-        bucket: b.bucket.trim(),
-        maxFileMb: Math.max(1, Math.min(500, Number(b.maxFileMb) || 50)),
-        active: Boolean(b.active),
-      }));
+    const rawSupabase = (storagePoolForm.supabaseBuckets || []).filter(
+      (b) => normalizeMediaServerUrl(b.url) && b.anonKey.trim() && b.bucket.trim()
+    );
+    for (const b of rawSupabase) {
+      const token = b.anonKey.trim();
+      const parts = token.split('.');
+      if (parts.length === 3) {
+        try {
+          const payloadJson = JSON.parse(
+            atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))
+          ) as { role?: string };
+          if (payloadJson.role === 'service_role') {
+            showToast(
+              `Security block: "${b.label || 'Supabase bucket'}" uses a secret service_role key. Paste only the public anon key.`
+            );
+            return;
+          }
+        } catch {
+          // non-JWT publishable keys (sb_publishable_...) are allowed
+        }
+      } else if (token.startsWith('sb_secret_')) {
+        showToast(
+          `Security block: "${b.label || 'Supabase bucket'}" uses a secret key. Paste only the public anon/publishable key.`
+        );
+        return;
+      }
+    }
+
+    const cleanSupabase: SupabaseStorageConfig[] = rawSupabase.map((b, idx) => ({
+      id: b.id || `supa-${idx}-${Date.now()}`,
+      label: b.label.trim() || `Supabase #${idx + 1}`,
+      url: normalizeMediaServerUrl(b.url),
+      anonKey: b.anonKey.trim(),
+      bucket: b.bucket.trim(),
+      maxFileMb: Math.max(1, Math.min(500, Number(b.maxFileMb) || 50)),
+      active: Boolean(b.active),
+    }));
 
     setIsSavingStoragePool(true);
     try {
@@ -1131,69 +1264,299 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             </div>
           </div>
 
-          {/* Broadcast Notification */}
-          <form onSubmit={handleSendBroadcast} className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          {/* Live Notification & Platform Update Generator */}
+          <form onSubmit={handleSendBroadcast} className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold font-heading text-[var(--text)] flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-[var(--accent-text)]" />
-                  <span>Send Notification to All Users</span>
+                  <Megaphone className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>Live Notification &amp; Update Generator</span>
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Appears in the header notification bell for every listener and artist.
+                  Keep listeners and artists engaged with instant release alerts, chart drops, and platform updates with chime playback.
                 </p>
               </div>
-              <div className="flex items-center gap-1.5 bg-[var(--surface-2)] p-1 rounded-full border border-[var(--border)]">
-                <button
-                  type="button"
-                  onClick={() => setBroadcastType('news')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    broadcastType === 'news' ? 'bg-[var(--accent)] text-[var(--accent-contrast)]' : 'text-[var(--text-muted)]'
-                  }`}
+              <button
+                type="button"
+                onClick={() => {
+                  const isAlert =
+                    broadcastType === 'maintenance' ||
+                    broadcastType === 'account_security' ||
+                    broadcastType === 'system';
+                  void playNotificationSound(
+                    broadcastType === 'new_release' ? 'release' : isAlert ? 'alert' : 'admin',
+                    { bypassCooldown: true }
+                  );
+                }}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                <span>Preview Chime</span>
+              </button>
+            </div>
+
+            {/* Quick Update Presets */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Quick Templates (tap to prefill)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: 'New Drop',
+                    type: 'new_release' as NotificationType,
+                    title: 'Fresh Music Drop on LOWERVIBE',
+                    message: 'New independent tracks and albums just landed. Press play to discover tonight’s highlight.',
+                    actionLabel: 'Listen Now',
+                    actionRoute: tracks[0] ? `/tracks/${tracks[0].id}` : '/discover',
+                    alsoBanner: true,
+                  },
+                  {
+                    label: 'Charts Refresh',
+                    type: 'trending_alert' as NotificationType,
+                    title: 'Top Charts Updated Live',
+                    message: 'See which Malawi and African independent releases climbed into the Top 10 today.',
+                    actionLabel: 'Open Charts',
+                    actionRoute: '/charts',
+                    alsoBanner: true,
+                  },
+                  {
+                    label: 'Platform Upgrade',
+                    type: 'platform_update' as NotificationType,
+                    title: 'Platform Upgrade: Faster Streaming & Sync',
+                    message: 'Enjoy smoother continuous playback, live lyric sync, and upgraded notification alerts.',
+                    actionLabel: 'Explore Discover',
+                    actionRoute: '/discover',
+                    alsoBanner: true,
+                  },
+                  {
+                    label: 'Weekend Mix',
+                    type: 'playlist_add' as NotificationType,
+                    title: 'Weekend Listening Pick',
+                    message: 'Queue up chill Afro-Fusion, Amapiano, and Acoustic sessions curated for your weekend.',
+                    actionLabel: 'Start Streaming',
+                    actionRoute: '/discover',
+                    alsoBanner: false,
+                  },
+                  {
+                    label: 'Creator Open Call',
+                    type: 'artist_news' as NotificationType,
+                    title: 'Creators: Upload Singles & Full Albums Free',
+                    message: 'Share full albums and singles directly with fans and get instant share cards & search visibility.',
+                    actionLabel: 'Open Studio',
+                    actionRoute: '/studio',
+                    alsoBanner: false,
+                  },
+                  {
+                    label: 'Trust & Safety',
+                    type: 'system' as NotificationType,
+                    title: 'Verified Streaming & Offline Protection',
+                    message: 'Your saved tracks and play sessions are safely synced across your device.',
+                    actionLabel: 'Open Library',
+                    actionRoute: '/library',
+                    alsoBanner: false,
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyBroadcastPreset(preset)}
+                    className="min-h-[36px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] transition cursor-pointer whitespace-nowrap"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[var(--text-muted)]">Alert Category</label>
+                <select
+                  value={broadcastType}
+                  onChange={(e) => setBroadcastType(e.target.value as NotificationType)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                 >
-                  News
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBroadcastType('system')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
-                    broadcastType === 'system' ? 'bg-[var(--violet)] text-white' : 'text-[var(--text-muted)]'
-                  }`}
+                  <option value="news">Platform News</option>
+                  <option value="platform_update">Feature &amp; App Update</option>
+                  <option value="new_release">New Music / Album Release</option>
+                  <option value="trending_alert">Charts &amp; Trending Alert</option>
+                  <option value="artist_news">Creator / Studio Update</option>
+                  <option value="playlist_add">Playlist Highlight</option>
+                  <option value="system">System &amp; Safety Notice</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[var(--text-muted)]">Destination Page</label>
+                <select
+                  value={broadcastActionRoute}
+                  onChange={(e) => setBroadcastActionRoute(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                 >
-                  System Alert
-                </button>
+                  <option value="/discover">Discover Feed (/discover)</option>
+                  <option value="/charts">Top Charts (/charts)</option>
+                  <option value="/artists">Artists Directory (/artists)</option>
+                  <option value="/library">My Library (/library)</option>
+                  <option value="/studio">Creator Studio (/studio)</option>
+                  {albums.slice(0, 8).map((alb) => (
+                    <option key={alb.id} value={`/albums/${alb.id}`}>
+                      Album: {alb.title}
+                    </option>
+                  ))}
+                  {tracks.slice(0, 8).map((tr) => (
+                    <option key={tr.id} value={`/tracks/${tr.id}`}>
+                      Track: {tr.title} — {tr.artistName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[var(--text-muted)]">Action Button Label</label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={broadcastActionLabel}
+                  onChange={(e) => setBroadcastActionLabel(e.target.value)}
+                  placeholder="Listen Now"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[var(--text-muted)]">Artwork URL (optional)</label>
+                <input
+                  type="url"
+                  value={broadcastArtworkUrl}
+                  onChange={(e) => setBroadcastArtworkUrl(e.target.value)}
+                  placeholder="https://... or /icons/..."
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <input
-                type="text"
-                required
-                placeholder="Headline..."
-                value={broadcastTitle}
-                onChange={(e) => setBroadcastTitle(e.target.value)}
-                className="px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Message visible to listeners and artists..."
-                value={broadcastMessage}
-                onChange={(e) => setBroadcastMessage(e.target.value)}
-                className="md:col-span-2 px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
-              />
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-[var(--text-muted)]">Headline *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={90}
+                  placeholder="Enter a clear, trust-building headline..."
+                  value={broadcastTitle}
+                  onChange={(e) => setBroadcastTitle(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+              <div className="md:col-span-2 space-y-1">
+                <label className="text-[11px] font-semibold text-[var(--text-muted)]">Notification Message *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={240}
+                  placeholder="Tell listeners what is new, trending, or ready to stream..."
+                  value={broadcastMessage}
+                  onChange={(e) => setBroadcastMessage(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
             </div>
 
-            <div className="flex justify-end">
+            {/* Listener Preview Card */}
+            {(broadcastTitle.trim() || broadcastMessage.trim()) && (
+              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                  Live Listener Notification Preview
+                </div>
+                <div className="flex items-start gap-3">
+                  {sanitizeNotificationArtwork(broadcastArtworkUrl) ? (
+                    <img
+                      src={sanitizeNotificationArtwork(broadcastArtworkUrl)}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-xl object-cover border border-[var(--border)] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-[var(--accent)]/15 border border-[var(--border)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+                      <Bell className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-[11px] font-semibold text-[var(--accent-text)]">
+                      {broadcastType.replace(/_/g, ' ')} · Just now
+                    </div>
+                    <p className="text-xs font-bold text-[var(--text)] truncate">
+                      {broadcastTitle.trim() || 'Headline preview'}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] line-clamp-2">
+                      {broadcastMessage.trim() || 'Message preview will appear here.'}
+                    </p>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-bold shrink-0 whitespace-nowrap">
+                    {broadcastActionLabel.trim() || 'Open'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--text)] cursor-pointer min-h-[40px]">
+                <input
+                  type="checkbox"
+                  checked={broadcastAlsoPinBanner}
+                  onChange={(e) => setBroadcastAlsoPinBanner(e.target.checked)}
+                  className="accent-[var(--accent)] w-4 h-4"
+                />
+                <span>Also pin as a 72-hour live banner on the platform</span>
+              </label>
+
               <button
                 type="submit"
                 disabled={isSendingBroadcast}
-                className="px-5 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isSendingBroadcast ? 'Sending...' : 'Send Notification'}</span>
+                <span>{isSendingBroadcast ? 'Publishing Update...' : 'Publish Live Update'}</span>
               </button>
             </div>
+
+            {allBroadcastNotifications.length > 0 && (
+              <div className="pt-3 border-t border-[var(--border)] space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                  Recent Platform Updates ({allBroadcastNotifications.length})
+                </div>
+                <div className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] overflow-hidden">
+                  {allBroadcastNotifications.slice(0, 5).map((item) => (
+                    <div key={item.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[var(--text)] truncate">{item.title}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {item.type.replace(/_/g, ' ')} · {(item.readBy?.length || 0).toLocaleString()} opens
+                          {item.actionRoute ? ` · ${item.actionRoute}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyBroadcastPreset({
+                            type: item.type,
+                            title: item.title,
+                            message: item.message,
+                            actionLabel: item.actionLabel || 'Open',
+                            actionRoute: item.actionRoute || '/discover',
+                            alsoBanner: false,
+                          })
+                        }
+                        className="min-h-[36px] px-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-[11px] font-semibold text-[var(--text)] cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        Reuse
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </form>
 
           {/* System Health & Error Monitor */}
@@ -1630,7 +1993,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         <div className="text-[11px] text-[var(--text-muted)] truncate">
                           {album.artistName} · {album.albumType.toUpperCase()} · {albumTracks.length || album.trackCount || album.trackIds.length} tracks
                         </div>
-                        <div className="flex items-center gap-1.5 pt-0.5">
+                        <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
                           {albumTracks.length > 0 && (
                             <button
                               type="button"
@@ -1640,6 +2003,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               Play
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/albums/${album.id}`)}
+                            className="px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                            title="Open SEO Album Page"
+                          >
+                            <ExternalLink className="w-2.5 h-2.5" />
+                            <span>Album Page</span>
+                          </button>
                           {confirmDeleteAlbumId === album.id ? (
                             <>
                               <button
@@ -1745,7 +2117,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         <td className="p-3.5 font-mono text-[var(--text)] font-bold">{track.plays || 0}</td>
                         <td className="p-3.5">
                           <div className="flex flex-col gap-1">
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] w-fit">
+                            <span
+                              className={`text-[11px] font-mono font-semibold uppercase tracking-wider w-fit ${
+                                track.isDeranked
+                                  ? 'text-[var(--danger)]'
+                                  : track.isDraft
+                                    ? 'text-[var(--text-muted)]'
+                                    : 'text-[var(--accent-text)]'
+                              }`}
+                            >
                               {track.isDeranked ? 'Hidden' : track.isDraft ? 'Draft' : track.moderationStatus || 'published'}
                             </span>
                             {track.moderationFeedback && (
@@ -1867,7 +2247,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
       )}
 
-      {/* TAB 4B: PLATFORM BANNERS & ALERTS CMS */}
+      {/* TAB 4B: PLATFORM BANNERS & AUTOMATED SYSTEM VERIFICATION */}
       {activeTab === 'banners' && (
         <div className="space-y-6">
           <form
@@ -1879,38 +2259,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               }
               setIsSavingBanner(true);
               try {
-                await savePlatformBanner({
+                const result = await savePlatformBanner({
                   type: bannerType,
                   category: bannerCategory,
                   title: bannerTitle.trim(),
                   message: bannerMessage.trim(),
                   audience: bannerAudience,
                   priority: 50,
+                  artworkUrl: bannerArtworkUrl.trim() || undefined,
                   actionLabel: bannerActionLabel.trim() || undefined,
                   actionRoute: bannerActionRoute.trim() || undefined,
                   dismissible: bannerType !== 'maintenance',
                   active: true,
                 });
-                setBannerTitle('');
-                setBannerMessage('');
-                setBannerActionLabel('');
-                setBannerActionRoute('');
-                showToast('Platform banner published.');
+                if (result.verification) {
+                  setLatestBannerVerification(result.verification);
+                  setExpandedVerificationId(result.verification.id);
+                }
+                if (result.success) {
+                  setBannerTitle('');
+                  setBannerMessage('');
+                  setBannerActionLabel('');
+                  setBannerActionRoute('');
+                  setBannerArtworkUrl('');
+                  showToast(
+                    `Banner verified (${result.verification?.score || 5}/${result.verification?.totalChecks || 5}) & auto-published.`
+                  );
+                } else {
+                  showToast(result.error || 'System checkup blocked banner publishing.');
+                }
               } catch {
-                showToast('Could not save banner.');
+                showToast('Could not complete banner checkup.');
               } finally {
                 setIsSavingBanner(false);
               }
             }}
-            className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4"
+            className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5"
           >
-            <div>
-              <h2 className="text-base font-bold font-heading text-[var(--text)]">
-                Create Platform Banner
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Publish a structured LOWERVIBE banner or load a ready-made sample to preview and export for social media.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold font-heading text-[var(--text)]">
+                  Create &amp; Auto-Verify Platform Banner
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Every generated banner passes automated safety, route, WCAG contrast, and collision checks before auto-publishing.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2 text-xs font-mono shrink-0">
+                {liveBannerCheckup.passed ? (
+                  <span className="inline-flex items-center gap-1.5 text-[var(--accent-text)] font-bold">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>
+                      System Checkup {liveBannerCheckup.score}/{liveBannerCheckup.totalChecks} Ready
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-[var(--danger)] font-bold">
+                    <ShieldAlert className="w-4 h-4" />
+                    <span>Checkup Requires Fix</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Ready-to-Use Banner Sample Presets */}
@@ -1945,8 +2354,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     type: 'new_feature' as const,
                     category: 'promotional' as const,
                     audience: 'all' as const,
-                    title: 'Smooth Crossfades & Swipe Player Live',
-                    message: 'Swipe album art left or right to skip tracks with uninterrupted crossfade transitions even when your screen is locked.',
+                    title: 'Smooth Crossfades & Pull-Up Player Live',
+                    message: 'Pull up the player bar smoothly for full screen playback or swipe artwork left and right to skip tracks.',
                     actionLabel: 'Explore',
                     actionRoute: '/',
                   },
@@ -1966,7 +2375,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     category: 'essential' as const,
                     audience: 'all' as const,
                     title: 'Protect Your Creator Account',
-                    message: 'Verify your account email and never share sign-in verification codes with anyone claiming to be support.',
+                    message: 'Verify your account email and remain cautious of anyone asking for your sign-in access on external chats.',
                     actionLabel: 'Account Security',
                     actionRoute: '/account',
                   },
@@ -2036,7 +2445,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 required
                 value={bannerTitle}
                 onChange={(e) => setBannerTitle(e.target.value)}
-                placeholder="Banner headline..."
+                placeholder="Banner headline (4–120 chars)..."
                 className="px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
               />
               <input
@@ -2044,30 +2453,94 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 required
                 value={bannerMessage}
                 onChange={(e) => setBannerMessage(e.target.value)}
-                placeholder="Clear concise banner message..."
+                placeholder="Clear concise banner message (12–360 chars)..."
                 className="md:col-span-2 px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <input
                 type="text"
                 value={bannerActionLabel}
                 onChange={(e) => setBannerActionLabel(e.target.value)}
-                placeholder="Optional CTA button label (e.g. Explore)"
+                placeholder="Optional CTA label (e.g. Explore)"
                 className="px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
               />
               <input
                 type="text"
                 value={bannerActionRoute}
                 onChange={(e) => setBannerActionRoute(e.target.value)}
-                placeholder="Optional route (e.g. /discover)"
+                placeholder="Optional route (/discover or https://...)"
+                className="px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+              />
+              <input
+                type="url"
+                value={bannerArtworkUrl}
+                onChange={(e) => setBannerArtworkUrl(e.target.value)}
+                placeholder="Optional artwork URL (https://...)"
                 className="px-4 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
               />
             </div>
 
+            {/* Automated System Checkup Gates Panel */}
+            <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
+                  <ShieldCheck className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span>Pre-Publish System Verification Checkup</span>
+                </div>
+                <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                  {liveBannerCheckup.score}/{liveBannerCheckup.totalChecks} checks passing
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {liveBannerCheckup.checks.map((chk) => (
+                  <div
+                    key={chk.key}
+                    className={`p-3 rounded-xl border text-xs space-y-1 ${
+                      chk.status === 'passed'
+                        ? 'bg-[var(--surface)] border-[var(--border)]'
+                        : chk.status === 'warning'
+                        ? 'bg-amber-500/8 border-amber-500/35'
+                        : 'bg-rose-500/10 border-rose-500/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-bold">
+                      <span className="text-[var(--text)] truncate">{chk.label}</span>
+                      {chk.status === 'passed' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                      ) : chk.status === 'warning' ? (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      ) : (
+                        <ShieldAlert className="w-3.5 h-3.5 text-[var(--danger)] shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                      {chk.detail}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {latestBannerVerification && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                    latestBannerVerification.passed
+                      ? 'bg-[var(--accent)]/10 border-[var(--accent)]/35 text-[var(--accent-text)]'
+                      : 'bg-rose-500/10 border-rose-500/35 text-[var(--danger)]'
+                  }`}
+                >
+                  <span className="font-semibold">{latestBannerVerification.summary}</span>
+                  <span className="font-mono text-[10px] opacity-80 shrink-0">
+                    {latestBannerVerification.id}
+                  </span>
+                </div>
+              )}
+            </div>
+
             {/* Live Redesigned Banner Preview */}
-            <div className="space-y-2 pt-2">
+            <div className="space-y-2 pt-1">
               <p className="text-[11px] font-semibold text-[var(--text-muted)]">
                 Live Banner Preview
               </p>
@@ -2080,6 +2553,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   bannerMessage.trim() ||
                   'Stream the latest Malawian Afro-Pop, Amapiano, and Hip-Hop drops free on any mobile network.'
                 }
+                artworkUrl={bannerArtworkUrl.trim() || undefined}
                 actionLabel={bannerActionLabel.trim() || 'Listen Now'}
                 actionRoute={bannerActionRoute.trim() || '/discover'}
                 dismissible={bannerType !== 'maintenance'}
@@ -2097,20 +2571,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                       bannerMessage.trim() ||
                       'Stream the latest Malawian Afro-Pop, Amapiano, and Hip-Hop drops free on any mobile network.',
                     actionLabel: bannerActionLabel.trim() || 'Listen Now',
+                    artworkUrl: bannerArtworkUrl.trim() || undefined,
+                    verificationSummary: liveBannerCheckup.passed
+                      ? `${liveBannerCheckup.score}/${liveBannerCheckup.totalChecks} checks verified`
+                      : undefined,
                   });
-                  showToast(ok ? 'Social banner PNG downloaded.' : 'Could not export banner image.');
+                  showToast(ok ? 'Verified social banner PNG downloaded.' : 'Could not export banner image.');
                 }}
-                className="px-4 py-2.5 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Social Banner (PNG)</span>
+                <span>Download Verified Banner (PNG)</span>
               </button>
               <button
                 type="submit"
                 disabled={isSavingBanner}
-                className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                {isSavingBanner ? 'Publishing...' : 'Publish Banner'}
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  {isSavingBanner
+                    ? 'Verifying & Publishing...'
+                    : 'Verify Checkup & Auto-Publish'}
+                </span>
               </button>
             </div>
           </form>
@@ -2138,6 +2621,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         <span className={`text-[11px] font-mono font-semibold ${bn.active ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'}`}>
                           · {bn.active ? 'Active' : 'Paused'}
                         </span>
+                        {bn.verificationPassed && (
+                          <span className="text-[11px] font-mono text-[var(--accent-text)] inline-flex items-center gap-1">
+                            · <CheckCircle2 className="w-3 h-3" /> Verified {bn.verificationScore || 5}/{bn.verificationTotal || 5}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-[var(--text-muted)]">{bn.message}</p>
                     </div>
@@ -2160,6 +2648,108 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Banner System Verification Audit History Ledger */}
+          <div className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[var(--accent-text)]" />
+                <h3 className="text-sm font-bold text-[var(--text)] font-heading">
+                  System Verification Checkup History ({bannerVerifications.length})
+                </h3>
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                Immutable pre-publish audit ledger
+              </span>
+            </div>
+
+            {bannerVerifications.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                Verification records will appear here whenever a banner is verified for auto-publish.
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {bannerVerifications.map((ver) => {
+                  const isExpanded = expandedVerificationId === ver.id;
+                  return (
+                    <div key={ver.id} className="p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {ver.passed ? (
+                              <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                            ) : (
+                              <ShieldAlert className="w-4 h-4 text-[var(--danger)] shrink-0" />
+                            )}
+                            <span className="text-xs font-bold text-[var(--text)]">
+                              {ver.bannerTitle}
+                            </span>
+                            <span
+                              className={`text-[11px] font-mono font-bold ${
+                                ver.passed ? 'text-[var(--accent-text)]' : 'text-[var(--danger)]'
+                              }`}
+                            >
+                              {ver.autoPublished
+                                ? `Verified & Auto-Published (${ver.score}/${ver.totalChecks})`
+                                : `Blocked (${ver.score}/${ver.totalChecks})`}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--text-muted)]">{ver.summary}</p>
+                          <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                            {new Date(ver.checkedAt).toLocaleString()} · Checked by {ver.checkedBy} · ID {ver.id}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedVerificationId(isExpanded ? null : ver.id)
+                          }
+                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 self-start sm:self-center shrink-0 cursor-pointer"
+                        >
+                          <span>{isExpanded ? 'Hide Checks' : 'Inspect Checkup'}</span>
+                          {isExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+
+                      {isExpanded && Array.isArray(ver.checks) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-[var(--border)]">
+                          {ver.checks.map((gate) => (
+                            <div
+                              key={`${ver.id}-${gate.key}`}
+                              className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs space-y-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 font-semibold">
+                                <span className="text-[var(--text)] truncate">{gate.label}</span>
+                                <span
+                                  className={`text-[10px] font-mono uppercase ${
+                                    gate.status === 'passed'
+                                      ? 'text-[var(--accent-text)]'
+                                      : gate.status === 'warning'
+                                      ? 'text-amber-400'
+                                      : 'text-[var(--danger)]'
+                                  }`}
+                                >
+                                  {gate.status}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                                {gate.detail}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

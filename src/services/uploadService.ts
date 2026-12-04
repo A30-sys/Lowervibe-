@@ -137,6 +137,33 @@ export async function loadStoragePoolConfig(forceRefresh = false): Promise<Stora
   return resolved;
 }
 
+export interface StoragePoolSummary {
+  primaryProvider: StoragePoolConfig['primaryProvider'];
+  hasRemoteNode: boolean;
+  remoteMediaServerUrl: string;
+  activeSupabaseCount: number;
+  activeCloudinaryCount: number;
+  estimatedFreeGb: number;
+  rawConfig: StoragePoolConfig;
+}
+
+export async function getStoragePoolSummary(forceRefresh = false): Promise<StoragePoolSummary> {
+  const cfg = await loadStoragePoolConfig(forceRefresh);
+  const activeSupabaseCount = (cfg.supabaseBuckets || []).filter((b) => b.active).length;
+  const activeCloudinaryCount = (cfg.cloudinaryBuckets || []).filter((b) => b.active).length;
+  const hasRemoteNode = Boolean(cfg.remoteMediaServerUrl);
+  const estimatedFreeGb = activeSupabaseCount * 1 + activeCloudinaryCount * 25;
+  return {
+    primaryProvider: cfg.primaryProvider,
+    hasRemoteNode,
+    remoteMediaServerUrl: cfg.remoteMediaServerUrl || '',
+    activeSupabaseCount,
+    activeCloudinaryCount,
+    estimatedFreeGb,
+    rawConfig: cfg,
+  };
+}
+
 const ALLOWED_AUDIO_EXTENSIONS = new Set([
   'mp3',
   'wav',

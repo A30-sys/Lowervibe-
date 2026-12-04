@@ -58,6 +58,7 @@ import {
   parseLrc,
   stripLrcTimestamps,
 } from '../utils/lrcParser';
+import { SafeImage } from './SafeImage';
 import { getShortTrackShareUrl } from '../utils/shareLinks';
 import { LowervibeCornerWatermark } from './brand/LowerVibeLogo';
 
@@ -67,6 +68,7 @@ export const FullscreenPlayerModal: React.FC = () => {
     artists,
     currentTrack,
     isPlaying,
+    isBuffering,
     currentTime,
     duration,
     volume,
@@ -127,8 +129,19 @@ export const FullscreenPlayerModal: React.FC = () => {
   const setActiveTab = setFullscreenPlayerTab;
   const [commentText, setCommentText] = useState('');
   const [copiedLyrics, setCopiedLyrics] = useState(false);
-  const [touchStartY, setTouchStartY] = useState<number | null>(null);
+  const [isClosing, setIsClosing] = useState(false);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [dragOffset, setDragOffset] = useState<number>(0);
+  const modalScrollRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const sheetDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startX: number;
+    startTime: number;
+    active: boolean;
+    fromHandle: boolean;
+  } | null>(null);
   const [artSwipeX, setArtSwipeX] = useState<number>(0);
   const [isArtDragging, setIsArtDragging] = useState<boolean>(false);
   const [artSlideDir, setArtSlideDir] = useState<'next' | 'prev' | null>(null);
@@ -289,14 +302,38 @@ export const FullscreenPlayerModal: React.FC = () => {
   }, [currentTrack?.coverArt]);
 
   useEffect(() => {
+    if (isFullscreenPlayerOpen) {
+      setIsClosing(false);
+      setDragOffset(0);
+      setIsDraggingSheet(false);
+    }
+  }, [isFullscreenPlayerOpen]);
+
+  const requestClose = () => {
+    if (isClosing) return;
+    triggerHaptic('dismiss');
+    setIsDraggingSheet(false);
+    setDragOffset(0);
+    setIsClosing(true);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setIsClosing(false);
+      setIsFullscreenPlayerOpen(false);
+    }, 220);
+  };
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullscreenPlayerOpen) {
-        setIsFullscreenPlayerOpen(false);
+        requestClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isFullscreenPlayerOpen, setIsFullscreenPlayerOpen]);
+  }, [isFullscreenPlayerOpen]);
 
   const playableTracks = useMemo(
     () => tracks.filter((t) => !t.isDraft && !t.isDeranked),
@@ -351,6 +388,9 @@ export const FullscreenPlayerModal: React.FC = () => {
       if (manualScrollTimerRef.current !== null) {
         window.clearTimeout(manualScrollTimerRef.current);
       }
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
     };
   }, []);
 
@@ -361,22 +401,94 @@ export const FullscreenPlayerModal: React.FC = () => {
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const losslessAvailable = isTrackLosslessSource(currentTrack);
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    // Only capture swipe down when at scroll top or on non-scrollable header area
-    setTouchStartY(e.touches[0].clientY);
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isClosing || isLyricsExpanded) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('input, textarea, select')) return;
+
+    const isPullZone = Boolean(target?.closest('[data-sheet-pull-handle]'));
+    if (!isPullZone && target?.closest('button, a')) return;
+
+    const scrollTop = modalScrollRef.current?.scrollTop || 0;
+    if (!isPullZone && scrollTop > 4) return;
+
+    sheetDragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startX: e.clientX,
+      startTime: Date.now(),
+      active: false,
+      fromHandle: isPullZone,
+    };
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (touchStartY === null) return;
-    const diff = e.touches[0].clientY - touchStartY;
-    if (diff > 0) setDragOffset(diff);
-  };
-
-  const handleTouchEnd = () => {
-    if (dragOffset > 80) {
-      setIsFullscreenPlayerOpen(false);
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || isClosing) return;
+    if (artGestureAxisRef.current === 'horizontal') {
+      sheetDragRef.current = null;
+      setIsDraggingSheet(false);
+      setDragOffset(0);
+      return;
     }
-    setTouchStartY(null);
+
+    const dy = e.clientY - drag.startY;
+    const dx = e.clientX - drag.startX;
+
+    if (!drag.active) {
+      if (dy < 8) return;
+      if (!drag.fromHandle && Math.abs(dx) > Math.abs(dy)) {
+        sheetDragRef.current = null;
+        return;
+      }
+      const scrollTop = modalScrollRef.current?.scrollTop || 0;
+      if (!drag.fromHandle && scrollTop > 4) {
+        sheetDragRef.current = null;
+        return;
+      }
+      drag.active = true;
+      setIsDraggingSheet(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+
+    const clamped = Math.max(0, dy);
+    setDragOffset(clamped);
+  };
+
+  const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+
+    const elapsed = Math.max(1, Date.now() - drag.startTime);
+    const dy = Math.max(0, e.clientY - drag.startY);
+    const velocity = dy / elapsed;
+
+    if (drag.active && (dy >= 92 || (dy >= 42 && velocity >= 0.42))) {
+      sheetDragRef.current = null;
+      requestClose();
+      return;
+    }
+
+    sheetDragRef.current = null;
+    setIsDraggingSheet(false);
+    setDragOffset(0);
+  };
+
+  const handleSheetPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    sheetDragRef.current = null;
+    setIsDraggingSheet(false);
     setDragOffset(0);
   };
 
@@ -457,7 +569,8 @@ export const FullscreenPlayerModal: React.FC = () => {
         if (Math.abs(dx) > Math.abs(dy) * 1.1) {
           artGestureAxisRef.current = 'horizontal';
           setIsArtDragging(true);
-          setTouchStartY(null);
+          sheetDragRef.current = null;
+          setIsDraggingSheet(false);
           setDragOffset(0);
         } else {
           artGestureAxisRef.current = 'vertical';
@@ -628,16 +741,34 @@ export const FullscreenPlayerModal: React.FC = () => {
 
   return (
     <div
+      ref={modalScrollRef}
       role="dialog"
       aria-modal="true"
       aria-label="Full screen music player"
-      className="fixed inset-0 z-50 bg-[#0A0B0A] text-[#F4F5F3] flex flex-col justify-between p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom,0px))] select-none animate-fadeIn overflow-y-auto transition-transform duration-150"
+      className={`fixed inset-0 z-50 bg-[#0A0B0A] text-[#F4F5F3] flex flex-col justify-between p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom,0px))] select-none overflow-y-auto ${
+        isClosing
+          ? 'animate-sheet-slide-down pointer-events-none'
+          : !isDraggingSheet && dragOffset === 0
+          ? 'animate-sheet-slide-up'
+          : ''
+      } ${dragOffset > 16 ? 'rounded-t-[28px]' : ''}`}
       style={{
-        transform: dragOffset > 0 ? `translateY(${dragOffset}px)` : undefined,
+        transform:
+          dragOffset > 0
+            ? `translate3d(0, ${dragOffset}px, 0) scale(${Math.max(
+                0.955,
+                1 - dragOffset / 2400
+              )})`
+            : undefined,
+        opacity: dragOffset > 0 ? Math.max(0.28, 1 - dragOffset / 540) : undefined,
+        transition: isDraggingSheet
+          ? 'none'
+          : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
       }}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
+      onPointerDown={handleSheetPointerDown}
+      onPointerMove={handleSheetPointerMove}
+      onPointerUp={handleSheetPointerUp}
+      onPointerCancel={handleSheetPointerCancel}
     >
       {/* Dynamic cover tint + high-contrast dark scrim */}
       <div
@@ -647,17 +778,28 @@ export const FullscreenPlayerModal: React.FC = () => {
         }}
       />
 
-      {/* Top Header */}
-      <div className="relative z-10 w-full max-w-lg mx-auto space-y-3">
-        <div
-          className="w-10 h-1 rounded-full bg-white/25 mx-auto sm:hidden cursor-pointer"
-          onClick={() => setIsFullscreenPlayerOpen(false)}
-        />
+      {/* Top Pull-Down Grab Zone & Header */}
+      <div
+        data-sheet-pull-handle="true"
+        className="relative z-10 w-full max-w-lg mx-auto space-y-2.5 touch-none cursor-grab active:cursor-grabbing"
+      >
+        <div className="flex justify-center pt-0.5 pb-1">
+          <button
+            type="button"
+            data-sheet-pull-handle="true"
+            onClick={requestClose}
+            aria-label={t('close_player', 'Minimize player')}
+            title={isNy ? 'Kokani pansi kapena dinani' : 'Pull down or click to minimize'}
+            className="px-8 py-1.5 rounded-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF3D]"
+          >
+            <span className="block w-12 h-1.5 rounded-full bg-white/30 hover:bg-white/55 transition-colors" />
+          </button>
+        </div>
 
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setIsFullscreenPlayerOpen(false)}
+            onClick={requestClose}
             className="rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
             title={isNy ? 'Chepetsani choleretsa' : 'Minimize player'}
             aria-label={t('close_player')}
@@ -733,17 +875,16 @@ export const FullscreenPlayerModal: React.FC = () => {
                       opacity: artSwipeX > 4 ? Math.min(1, 0.35 + artSwipeX / 220) : 0,
                     }}
                   >
-                    <img
+                    <SafeImage
                       src={prevTrackCandidate.coverArt || DEFAULT_ARTWORK_SVG}
                       alt={prevTrackCandidate.title}
+                      fallbackSrc={DEFAULT_ARTWORK_SVG}
                       draggable={false}
                       referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                      }}
+                      containerClassName="w-full h-full"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
+                    <div className="absolute inset-x-0 bottom-0 z-20 p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
                       <p className="text-[11px] font-semibold text-[#C6FF3D] flex items-center gap-1.5">
                         <SkipBack className="w-3.5 h-3.5 shrink-0" />
                         <span>{isNy ? "Yam'mbuyo" : 'Previous'}</span>
@@ -784,14 +925,13 @@ export const FullscreenPlayerModal: React.FC = () => {
                         : 1,
                   }}
                 >
-                  <img
+                  <SafeImage
                     src={currentTrack.coverArt || DEFAULT_ARTWORK_SVG}
                     alt={currentTrack.title}
+                    fallbackSrc={DEFAULT_ARTWORK_SVG}
                     draggable={false}
                     referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                    }}
+                    containerClassName="w-full h-full"
                     className={`w-full h-full object-cover pointer-events-none transition-transform duration-500 ease-out ${
                       isPlaying ? 'scale-[1.02]' : 'scale-100'
                     }`}
@@ -815,17 +955,16 @@ export const FullscreenPlayerModal: React.FC = () => {
                       opacity: artSwipeX < -4 ? Math.min(1, 0.35 + Math.abs(artSwipeX) / 220) : 0,
                     }}
                   >
-                    <img
+                    <SafeImage
                       src={nextTrackCandidate.coverArt || DEFAULT_ARTWORK_SVG}
                       alt={nextTrackCandidate.title}
+                      fallbackSrc={DEFAULT_ARTWORK_SVG}
                       draggable={false}
                       referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                      }}
+                      containerClassName="w-full h-full"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
+                    <div className="absolute inset-x-0 bottom-0 z-20 p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
                       <p className="text-[11px] font-semibold text-[#C6FF3D] flex items-center gap-1.5">
                         <SkipForward className="w-3.5 h-3.5 shrink-0" />
                         <span>{isNy ? 'Yotsatira' : 'Up Next'}</span>
@@ -968,10 +1107,12 @@ export const FullscreenPlayerModal: React.FC = () => {
                 type="button"
                 onClick={togglePlayPause}
                 className="w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 active:scale-95 transition cursor-pointer shadow-xl"
-                title={isPlaying ? t('pause') : t('play')}
-                aria-label={isPlaying ? t('pause') : t('play')}
+                title={isBuffering ? 'Reconnecting stream...' : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? 'Reconnecting stream' : isPlaying ? t('pause') : t('play')}
               >
-                {isPlaying ? (
+                {isPlaying && isBuffering ? (
+                  <Loader2 className="w-7 h-7 animate-spin text-[#0A0B0A]" />
+                ) : isPlaying ? (
                   <Pause className="w-7 h-7 fill-[#0A0B0A]" />
                 ) : (
                   <Play className="w-7 h-7 fill-[#0A0B0A] ml-1" />
@@ -1361,11 +1502,13 @@ export const FullscreenPlayerModal: React.FC = () => {
                           onClick={() => playTrack(t)}
                           className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <img
+                          <SafeImage
                             src={t.coverArt || DEFAULT_ARTWORK_SVG}
                             alt={t.title}
+                            fallbackSrc={DEFAULT_ARTWORK_SVG}
                             referrerPolicy="no-referrer"
-                            className="w-10 h-10 rounded-xl object-cover shrink-0"
+                            containerClassName="w-10 h-10 rounded-xl shrink-0 border border-white/10"
+                            className="w-full h-full object-cover"
                           />
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-bold text-white line-clamp-1">{t.title}</p>
@@ -1426,14 +1569,13 @@ export const FullscreenPlayerModal: React.FC = () => {
               {/* Top Mini Header */}
               <div className="flex items-center justify-between gap-3 shrink-0 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-3 min-w-0">
-                  <img
+                  <SafeImage
                     src={currentTrack.coverArt || DEFAULT_ARTWORK_SVG}
                     alt={currentTrack.title}
+                    fallbackSrc={DEFAULT_ARTWORK_SVG}
                     referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = DEFAULT_ARTWORK_SVG;
-                    }}
-                    className="w-11 h-11 rounded-xl object-cover border border-white/10 shrink-0"
+                    containerClassName="w-11 h-11 rounded-xl border border-white/10 shrink-0"
+                    className="w-full h-full object-cover"
                   />
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold text-white truncate">{currentTrack.title}</p>
@@ -1571,13 +1713,13 @@ export const FullscreenPlayerModal: React.FC = () => {
                                 activeLineTiming.words.map((word, wIdx) => (
                                   <React.Fragment key={wIdx}>
                                     <span
-                                      className={
+                                      className={`inline-block transition-transform duration-150 ${
                                         word.state === 'sung'
                                           ? 'text-[#C6FF3D]'
                                           : word.state === 'active'
-                                          ? 'text-[#C6FF3D] underline decoration-[#C6FF3D]/70 decoration-2 underline-offset-4'
+                                          ? 'text-white font-black scale-[1.03] underline decoration-[#C6FF3D] decoration-2 underline-offset-4'
                                           : 'text-white/55'
-                                      }
+                                      }`}
                                     >
                                       {word.text}
                                     </span>
@@ -1696,7 +1838,9 @@ export const FullscreenPlayerModal: React.FC = () => {
                       className="w-12 h-12 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center cursor-pointer shadow-lg"
                       aria-label={isPlaying ? t('pause') : t('play')}
                     >
-                      {isPlaying ? (
+                      {isPlaying && isBuffering ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-[#0A0B0A]" />
+                      ) : isPlaying ? (
                         <Pause className="w-5 h-5 fill-[#0A0B0A]" />
                       ) : (
                         <Play className="w-5 h-5 fill-[#0A0B0A] ml-0.5" />
@@ -1877,13 +2021,13 @@ export const FullscreenPlayerModal: React.FC = () => {
                               activeLineTiming.words.map((word, wIdx) => (
                                 <React.Fragment key={wIdx}>
                                   <span
-                                    className={
+                                    className={`inline-block transition-transform duration-150 ${
                                       word.state === 'sung'
                                         ? 'text-[#C6FF3D]'
                                         : word.state === 'active'
-                                        ? 'text-[#C6FF3D] underline decoration-[#C6FF3D]/70 decoration-2 underline-offset-4'
+                                        ? 'text-white font-black scale-[1.03] underline decoration-[#C6FF3D] decoration-2 underline-offset-4'
                                         : 'text-white/55'
-                                    }
+                                    }`}
                                   >
                                     {word.text}
                                   </span>
@@ -1991,11 +2135,13 @@ export const FullscreenPlayerModal: React.FC = () => {
                     >
                       <div className="flex items-center justify-between text-xs gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <img
+                          <SafeImage
                             src={c.userAvatar || DEFAULT_AVATAR_SVG}
                             alt={c.userName}
+                            fallbackSrc={DEFAULT_AVATAR_SVG}
                             referrerPolicy="no-referrer"
-                            className="w-5 h-5 rounded-full object-cover shrink-0"
+                            containerClassName="w-5 h-5 rounded-full shrink-0 border border-white/10"
+                            className="w-full h-full object-cover"
                           />
                           <span className="font-bold text-white truncate">{c.userName}</span>
                           {c.hiddenByModeration && (

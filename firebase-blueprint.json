@@ -299,9 +299,38 @@
         "active": { "type": "boolean" },
         "priority": { "type": "number" },
         "audience": { "type": "string", "enum": ["all", "listeners", "artists"] },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string" },
+        "lastVerificationId": { "type": "string" },
+        "verificationScore": { "type": "number" },
+        "verificationTotal": { "type": "number" },
+        "verificationPassed": { "type": "boolean" },
+        "verificationSummary": { "type": "string" },
+        "autoPublishedAt": { "type": "string" }
       },
       "required": ["id", "type", "title", "message", "active"]
+    },
+    "BannerVerification": {
+      "title": "BannerVerification",
+      "description": "Immutable automated system checkup audit record created before auto-publishing platform banners",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "bannerId": { "type": "string", "maxLength": 128 },
+        "bannerTitle": { "type": "string", "maxLength": 140 },
+        "bannerType": { "type": "string" },
+        "category": { "type": "string", "enum": ["essential", "promotional"] },
+        "audience": { "type": "string", "enum": ["all", "listeners", "artists"] },
+        "actionRoute": { "type": "string", "maxLength": 200 },
+        "passed": { "type": "boolean" },
+        "autoPublished": { "type": "boolean" },
+        "score": { "type": "number" },
+        "totalChecks": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 300 },
+        "checkedAt": { "type": "string", "maxLength": 40 },
+        "checkedBy": { "type": "string", "maxLength": 120 },
+        "checks": { "type": "array" }
+      },
+      "required": ["id", "bannerId", "bannerTitle", "bannerType", "category", "audience", "passed", "autoPublished", "score", "totalChecks", "summary", "checkedAt", "checkedBy", "checks"]
     },
     "FcmPushToken": {
       "title": "FcmPushToken",
@@ -343,6 +372,8 @@
         "skills": { "type": "object" },
         "photoUrl": { "type": "string", "maxLength": 350000 },
         "storagePhotoPath": { "type": "string", "maxLength": 256 },
+        "bannerUrl": { "type": "string", "maxLength": 350000 },
+        "storageBannerPath": { "type": "string", "maxLength": 256 },
         "email": { "type": "string", "format": "email", "maxLength": 120 },
         "socials": { "type": "object" },
         "updatedAt": { "type": "string", "maxLength": 40 }
@@ -408,6 +439,7 @@
     "/tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets" },
     "/bookings/{bookingId}": { "schema": "FounderBooking", "description": "Booking requests sent to John Innocent George (brownjnr) and LOWERVIBE Media House" },
     "/banners/{bannerId}": { "schema": "PlatformBanner", "description": "Platform banners and maintenance announcements" },
+    "/bannerVerifications/{verificationId}": { "schema": "BannerVerification", "description": "Immutable banner verification checkup audit history" },
     "/mediaAssets/{assetId}": { "schema": "MediaAsset", "description": "Uploaded audio and artwork metadata manifests" },
     "/mediaAssets/{assetId}/chunks/{chunkId}": { "schema": "MediaChunk", "description": "Uploaded binary media chunks" },
     "/fcmTokens/{tokenId}": { "schema": "FcmPushToken", "description": "Registered Firebase Cloud Messaging push tokens" }

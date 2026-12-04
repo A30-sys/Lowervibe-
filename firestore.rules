@@ -727,6 +727,83 @@ service cloud.firestore {
       allow create, update, delete: if isValidId(bannerId) && isAdmin();
     }
 
+    function isValidBannerVerificationCreate(data, verificationId) {
+      return data.keys().hasOnly([
+          'id',
+          'bannerId',
+          'bannerTitle',
+          'bannerType',
+          'category',
+          'audience',
+          'actionRoute',
+          'passed',
+          'autoPublished',
+          'score',
+          'totalChecks',
+          'summary',
+          'checkedAt',
+          'checkedBy',
+          'checks'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'bannerId',
+          'bannerTitle',
+          'bannerType',
+          'category',
+          'audience',
+          'passed',
+          'autoPublished',
+          'score',
+          'totalChecks',
+          'summary',
+          'checkedAt',
+          'checkedBy',
+          'checks'
+        ])
+        && data.id == verificationId
+        && data.bannerId is string
+        && data.bannerId.size() >= 2
+        && data.bannerId.size() <= 128
+        && data.bannerTitle is string
+        && data.bannerTitle.size() >= 1
+        && data.bannerTitle.size() <= 140
+        && data.bannerType is string
+        && data.bannerType.size() >= 2
+        && data.bannerType.size() <= 60
+        && data.category in ['essential', 'promotional']
+        && data.audience in ['all', 'listeners', 'artists']
+        && (!('actionRoute' in data) || (data.actionRoute is string && data.actionRoute.size() <= 200))
+        && data.passed is bool
+        && data.autoPublished is bool
+        && data.score is number
+        && data.score >= 0
+        && data.score <= 10
+        && data.totalChecks is number
+        && data.totalChecks >= 1
+        && data.totalChecks <= 10
+        && data.summary is string
+        && data.summary.size() >= 2
+        && data.summary.size() <= 300
+        && data.checkedAt is string
+        && data.checkedAt.size() >= 10
+        && data.checkedAt.size() <= 40
+        && data.checkedBy is string
+        && data.checkedBy.size() >= 2
+        && data.checkedBy.size() <= 120
+        && data.checks is list
+        && data.checks.size() >= 1
+        && data.checks.size() <= 10;
+    }
+
+    match /bannerVerifications/{verificationId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(verificationId)
+        && isAdmin()
+        && isValidBannerVerificationCreate(request.resource.data, verificationId);
+      allow update, delete: if false;
+    }
+
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && (
         isAdmin()

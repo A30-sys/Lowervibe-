@@ -7,6 +7,7 @@ export interface RouteMatch {
     | 'charts'
     | 'artists'
     | 'artist_detail'
+    | 'album_detail'
     | 'track_detail'
     | 'library'
     | 'studio'
@@ -132,6 +133,14 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   if (cleanPath.startsWith('/artist/')) {
     const slug = decodeURIComponent(cleanPath.slice('/artist/'.length));
     return { route: 'artist_detail', params: { slug }, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath.startsWith('/albums/')) {
+    const id = decodeURIComponent(cleanPath.slice('/albums/'.length));
+    return { route: 'album_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath.startsWith('/album/')) {
+    const id = decodeURIComponent(cleanPath.slice('/album/'.length));
+    return { route: 'album_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath.startsWith('/tracks/')) {
     const id = decodeURIComponent(cleanPath.slice('/tracks/'.length));

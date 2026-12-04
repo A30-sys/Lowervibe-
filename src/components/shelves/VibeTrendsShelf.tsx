@@ -77,11 +77,11 @@ export const VibeTrendsShelf: React.FC<VibeTrendsShelfProps> = ({ onFilterVibe }
             key={genre.name}
             type="button"
             onClick={() => onFilterVibe(genre.name)}
-            className="text-left p-4 rounded-[20px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] transition-all duration-150 active:scale-[0.98] cursor-pointer space-y-2 min-h-[88px]"
+            className="lv-card-interactive text-left p-4 rounded-[20px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] cursor-pointer space-y-2 min-h-[88px]"
           >
             <div className="flex items-center justify-between gap-2">
               <Disc3 className="w-4 h-4 text-[var(--lv-violet)] shrink-0" />
-              <span className="text-[11px] font-mono text-[var(--lv-muted)]">
+              <span className="text-[11px] font-mono text-[var(--lv-muted)] tabular-nums">
                 {genre.count}{' '}
                 {genre.count === 1
                   ? t('song_singular', 'song')
@@ -91,7 +91,7 @@ export const VibeTrendsShelf: React.FC<VibeTrendsShelfProps> = ({ onFilterVibe }
             <div className="font-bold text-sm text-[var(--lv-text)] line-clamp-1">
               {translateGenreCategory(genre.name, language)}
             </div>
-            <div className="text-[11px] font-mono text-[var(--lv-muted)]">
+            <div className="text-[11px] font-mono text-[var(--lv-muted)] tabular-nums">
               {t('plays_count', '{count} plays', {
                 count: genre.totalPlays.toLocaleString(),
               })}
