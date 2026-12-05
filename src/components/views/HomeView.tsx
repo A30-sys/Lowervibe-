@@ -18,7 +18,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
-import { useAudio } from '../../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalizedGreeting, useLanguage } from '../../context/LanguageContext';
 import { useOfflineQueue } from '../../context/OfflineQueueContext';
@@ -43,6 +43,99 @@ import { NewReleasesShelf } from '../shelves/NewReleasesShelf';
 import { TopTenShelf } from '../shelves/TopTenShelf';
 import { VibeTrendsShelf } from '../shelves/VibeTrendsShelf';
 import { AllTracksSection } from '../tracks/AllTracksSection';
+
+const ResumeSongCard: React.FC<{
+  track: Track;
+  listenedSec: number;
+  durationSec: number;
+  isCurrent: boolean;
+  isPlaying: boolean;
+  onPlay: () => void;
+  onOpenTrackDetails: (track: Track) => void;
+  onSelectArtist: (artistId: string) => void;
+}> = ({
+  track,
+  listenedSec,
+  durationSec,
+  isCurrent,
+  isPlaying,
+  onPlay,
+  onOpenTrackDetails,
+  onSelectArtist,
+}) => {
+  const { t } = useLanguage();
+  const { currentTime } = usePlaybackTime();
+  const isCurrentPlaying = isCurrent && isPlaying;
+  const elapsed = isCurrent ? currentTime : listenedSec;
+  const safeDuration = Math.max(1, durationSec);
+  const remainingSec = Math.max(0, safeDuration - elapsed);
+  const pct = Math.min(100, Math.max(0, (elapsed / safeDuration) * 100));
+
+  return (
+    <div
+      onClick={onPlay}
+      className="flex flex-col gap-2.5 p-3 sm:p-3.5 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer"
+    >
+      <div className="flex items-center gap-3.5">
+        <SafeImage
+          src={track.coverArt || DEFAULT_ARTWORK_SVG}
+          alt={track.title}
+          fallbackSrc={DEFAULT_ARTWORK_SVG}
+          referrerPolicy="no-referrer"
+          containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
+          className="w-full h-full object-cover"
+        />
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenTrackDetails(track);
+            }}
+            className="text-xs sm:text-sm font-bold text-[var(--text)] hover:text-[var(--accent-text)] hover:underline line-clamp-1 text-left cursor-pointer"
+          >
+            {track.title}
+          </button>
+          <p className="text-[11px] text-[var(--text-muted)] truncate">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectArtist(track.artistId);
+              }}
+              className="hover:text-[var(--text)] hover:underline cursor-pointer"
+            >
+              {track.artistName}
+            </button>
+            {' · '}
+            <span className="font-mono tabular-nums">
+              {t('time_left', '{time} left', { time: formatTime(remainingSec) })}
+            </span>
+          </p>
+        </div>
+        <div
+          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
+            isCurrentPlaying
+              ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+              : 'bg-[var(--surface-2)] text-[var(--text)]'
+          }`}
+        >
+          {isCurrentPlaying ? (
+            <Pause className="w-4 h-4 fill-current" />
+          ) : (
+            <Play className="w-4 h-4 fill-current ml-0.5" />
+          )}
+        </div>
+      </div>
+      <div className="h-1 w-full rounded-full bg-[var(--surface-2)] overflow-hidden">
+        <div
+          className="h-full bg-[var(--accent)] rounded-full transition-[width] duration-200"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+};
 
 interface HomeViewProps {
   onSelectArtist: (artistId: string) => void;
@@ -192,7 +285,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     retryCatalogLoad,
     playHistory,
     currentTrack,
-    currentTime,
     isPlaying,
     playTrack,
     playTrackList,
@@ -909,79 +1001,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <h2 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)]">
             {t('resume_song', 'Resume song')}
           </h2>
-          {continueListening.slice(0, 1).map(({ track, listenedSec, durationSec }) => {
-            const isCurrent = currentTrack?.id === track.id;
-            const isCurrentPlaying = isCurrent && isPlaying;
-            const elapsed = isCurrent ? currentTime : listenedSec;
-            const safeDuration = Math.max(1, durationSec);
-            const remainingSec = Math.max(0, safeDuration - elapsed);
-            const pct = Math.min(100, Math.max(0, (elapsed / safeDuration) * 100));
-            return (
-              <div
-                key={track.id}
-                onClick={() => handleTrackPlay(track)}
-                className="flex flex-col gap-2.5 p-3 sm:p-3.5 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer"
-              >
-                <div className="flex items-center gap-3.5">
-                  <SafeImage
-                    src={track.coverArt || DEFAULT_ARTWORK_SVG}
-                    alt={track.title}
-                    fallbackSrc={DEFAULT_ARTWORK_SVG}
-                    referrerPolicy="no-referrer"
-                    containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenTrackDetails(track);
-                      }}
-                      className="text-xs sm:text-sm font-bold text-[var(--text)] hover:text-[var(--accent-text)] hover:underline line-clamp-1 text-left cursor-pointer"
-                    >
-                      {track.title}
-                    </button>
-                    <p className="text-[11px] text-[var(--text-muted)] truncate">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectArtist(track.artistId);
-                        }}
-                        className="hover:text-[var(--text)] hover:underline cursor-pointer"
-                      >
-                        {track.artistName}
-                      </button>
-                      {' · '}
-                      <span className="font-mono tabular-nums">
-                        {t('time_left', '{time} left', { time: formatTime(remainingSec) })}
-                      </span>
-                    </p>
-                  </div>
-                  <div
-                    className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
-                      isCurrentPlaying
-                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                        : 'bg-[var(--surface-2)] text-[var(--text)]'
-                    }`}
-                  >
-                    {isCurrentPlaying ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </div>
-                </div>
-                <div className="h-1 w-full rounded-full bg-[var(--surface-2)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--accent)] rounded-full transition-[width] duration-200"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
+          {continueListening.slice(0, 1).map(({ track, listenedSec, durationSec }) => (
+            <ResumeSongCard
+              key={track.id}
+              track={track}
+              listenedSec={listenedSec}
+              durationSec={durationSec}
+              isCurrent={currentTrack?.id === track.id}
+              isPlaying={isPlaying}
+              onPlay={() => handleTrackPlay(track)}
+              onOpenTrackDetails={onOpenTrackDetails}
+              onSelectArtist={onSelectArtist}
+            />
+          ))}
         </section>
       )}
 

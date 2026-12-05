@@ -79,6 +79,7 @@ export interface ExtractedAudioMetadata {
   bitDepth: string;
   isMaster24Bit: boolean;
   waveformData: number[];
+  bpm?: number;
   fileSizeFormatted: string;
   fileSizeBytes: number;
   bitrateLabel: string;
@@ -139,6 +140,414 @@ function deriveDeterministicEnvelope(buffer: ArrayBuffer, bars = 48): number[] {
     envelope.push(normalized);
   }
   return envelope;
+}
+
+function estimateBpmFromChannel(channelData: Float32Array, sampleRate: number): number | undefined {
+  if (!channelData || channelData.length < sampleRate * 4 || sampleRate <= 0) return undefined;
+  const startSample = Math.floor(channelData.length * 0.12);
+  const windowSamples = Math.min(channelData.length - startSample, Math.floor(sampleRate * 28));
+  const frameSize = Math.max(256, Math.floor(sampleRate * 0.012)); // ~12ms frames
+  const frameCount = Math.floor(windowSamples / frameSize);
+  if (frameCount < 100) return undefined;
+
+  const energies = new Float32Array(frameCount);
+  let meanEnergy = 0;
+  for (let f = 0; f < frameCount; f++) {
+    let sumSq = 0;
+    const base = startSample + f * frameSize;
+    for (let k = 0; k < frameSize; k += 2) {
+      const v = channelData[base + k];
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / (frameSize / 2));
+    energies[f] = rms;
+    meanEnergy += rms;
+  }
+  meanEnergy /= frameCount;
+  if (meanEnergy <= 0.002) return undefined;
+
+  const threshold = meanEnergy * 1.38;
+  const minPeakGapFrames = Math.max(6, Math.floor((0.26 * sampleRate) / frameSize)); // <= ~230 BPM
+  const peaks: number[] = [];
+  let lastPeak = -minPeakGapFrames;
+
+  for (let f = 1; f < frameCount - 1; f++) {
+    if (
+      energies[f] > threshold &&
+      energies[f] >= energies[f - 1] &&
+      energies[f] >= energies[f + 1] &&
+      f - lastPeak >= minPeakGapFrames
+    ) {
+      peaks.push(f);
+      lastPeak = f;
+    }
+  }
+  if (peaks.length < 6) return undefined;
+
+  const histogram = new Map<number, number>();
+  for (let i = 0; i < peaks.length; i++) {
+    for (let j = i + 1; j < Math.min(peaks.length, i + 6); j++) {
+      const dtSec = ((peaks[j] - peaks[i]) * frameSize) / sampleRate;
+      if (dtSec <= 0.25 || dtSec >= 1.8) continue;
+      let rawBpm = 60 / dtSec;
+      while (rawBpm < 70) rawBpm *= 2;
+      while (rawBpm > 168) rawBpm /= 2;
+      const bucket = Math.round(rawBpm);
+      histogram.set(bucket, (histogram.get(bucket) || 0) + 1);
+    }
+  }
+
+  let bestBpm: number | undefined;
+  let bestWeight = 0;
+  for (const [bpmVal, count] of histogram.entries()) {
+    const neighborhood =
+      count + (histogram.get(bpmVal - 1) || 0) * 0.5 + (histogram.get(bpmVal + 1) || 0) * 0.5;
+    if (neighborhood > bestWeight) {
+      bestWeight = neighborhood;
+      bestBpm = bpmVal;
+    }
+  }
+  return bestBpm;
+}
+
+export interface AudioBeatAnalysis {
+  durationSeconds: number;
+  beatStartSeconds: number;
+  vocalStartSeconds: number;
+  outroStartSeconds: number;
+  bpm?: number;
+}
+
+export function analyzeAudioChannelBeatAndVocals(
+  channelData: Float32Array,
+  sampleRate: number,
+  durationSeconds: number
+): AudioBeatAnalysis {
+  const safeDuration = Math.max(
+    4,
+    Number.isFinite(durationSeconds) && durationSeconds > 0
+      ? durationSeconds
+      : channelData.length / Math.max(1, sampleRate)
+  );
+
+  if (!channelData || channelData.length < sampleRate || sampleRate <= 0) {
+    const defaultVocalStart = Math.min(5, safeDuration * 0.04);
+    return {
+      durationSeconds: safeDuration,
+      beatStartSeconds: 0,
+      vocalStartSeconds: defaultVocalStart,
+      outroStartSeconds: Math.max(defaultVocalStart + 6, safeDuration - 4),
+    };
+  }
+
+  const frameSize = Math.max(256, Math.floor(sampleRate * 0.025)); // 25ms frames
+  const frameCount = Math.floor(channelData.length / frameSize);
+  if (frameCount < 16) {
+    return {
+      durationSeconds: safeDuration,
+      beatStartSeconds: 0,
+      vocalStartSeconds: Math.min(4, safeDuration * 0.04),
+      outroStartSeconds: Math.max(8, safeDuration - 3),
+    };
+  }
+
+  const rmsFrames = new Float32Array(frameCount);
+  const vocalBandFrames = new Float32Array(frameCount);
+  const activeRms: number[] = [];
+  const activeVocal: number[] = [];
+  let prevSample = 0;
+
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * frameSize;
+    let sumSq = 0;
+    let hpSumSq = 0;
+    let count = 0;
+    for (let i = 0; i < frameSize; i += 2) {
+      const s = channelData[start + i];
+      const hp = s - 0.88 * prevSample;
+      prevSample = s;
+      sumSq += s * s;
+      hpSumSq += hp * hp;
+      count++;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, count));
+    const vRms = Math.sqrt(hpSumSq / Math.max(1, count));
+    rmsFrames[f] = rms;
+    vocalBandFrames[f] = vRms;
+    if (rms > 0.002) activeRms.push(rms);
+    if (vRms > 0.0012) activeVocal.push(vRms);
+  }
+
+  activeRms.sort((a, b) => a - b);
+  activeVocal.sort((a, b) => a - b);
+
+  const medianRms =
+    activeRms.length > 0 ? activeRms[Math.floor(activeRms.length * 0.5)] : 0.05;
+  const noiseFloorRms =
+    activeRms.length > 10 ? activeRms[Math.floor(activeRms.length * 0.08)] : 0.004;
+  const medianVocal =
+    activeVocal.length > 0 ? activeVocal[Math.floor(activeVocal.length * 0.5)] : 0.02;
+  const noiseFloorVocal =
+    activeVocal.length > 10 ? activeVocal[Math.floor(activeVocal.length * 0.1)] : 0.002;
+
+  const beatThreshold = Math.max(0.006, noiseFloorRms * 2.5, medianRms * 0.14);
+  let beatFrame = 0;
+  for (let f = 0; f < frameCount - 2; f++) {
+    if (
+      rmsFrames[f] >= beatThreshold &&
+      rmsFrames[f + 1] >= beatThreshold * 0.8
+    ) {
+      beatFrame = f;
+      break;
+    }
+  }
+
+  let beatStartSeconds = Number(((beatFrame * frameSize) / sampleRate).toFixed(2));
+  if (beatStartSeconds < 0.18) beatStartSeconds = 0;
+
+  // Detect where sustained vocal/melodic presence enters at or after the beat start
+  const maxIntroFrames = Math.min(
+    frameCount - 8,
+    Math.floor((Math.min(44, safeDuration * 0.36) * sampleRate) / frameSize)
+  );
+  const vocalThreshold = Math.max(0.005, noiseFloorVocal * 2.4, medianVocal * 0.42);
+  let vocalFrame = beatFrame;
+
+  for (let f = beatFrame; f < maxIntroFrames; f++) {
+    let sustainedSum = 0;
+    const windowSpan = Math.min(12, frameCount - f); // ~300ms window
+    for (let k = 0; k < windowSpan; k++) {
+      sustainedSum += vocalBandFrames[f + k];
+    }
+    const windowMean = sustainedSum / Math.max(1, windowSpan);
+    const localRms = rmsFrames[f];
+    const vocalPresenceRatio = vocalBandFrames[f] / (localRms + 1e-6);
+
+    if (
+      windowMean >= vocalThreshold &&
+      (vocalPresenceRatio >= 0.24 || vocalBandFrames[f] >= medianVocal * 0.6)
+    ) {
+      vocalFrame = f;
+      break;
+    }
+  }
+
+  let vocalStartSeconds = Number(((vocalFrame * frameSize) / sampleRate).toFixed(2));
+  vocalStartSeconds = Math.max(
+    beatStartSeconds,
+    Math.min(Math.max(beatStartSeconds + 1, safeDuration * 0.35), vocalStartSeconds)
+  );
+
+  // Detect where active energy tapers out before silence tail
+  const tailThreshold = Math.max(0.006, medianRms * 0.16);
+  let outroFrame = frameCount - 1;
+  for (let f = frameCount - 1; f > vocalFrame + 8; f--) {
+    if (rmsFrames[f] >= tailThreshold) {
+      outroFrame = f;
+      break;
+    }
+  }
+
+  const rawOutroSec = Number(((outroFrame * frameSize) / sampleRate).toFixed(2));
+  const outroStartSeconds = Math.max(
+    vocalStartSeconds + Math.min(8, safeDuration * 0.25),
+    Math.min(safeDuration - 0.5, rawOutroSec)
+  );
+
+  const bpm = estimateBpmFromChannel(channelData, sampleRate);
+
+  return {
+    durationSeconds: safeDuration,
+    beatStartSeconds,
+    vocalStartSeconds,
+    outroStartSeconds,
+    ...(bpm ? { bpm } : {}),
+  };
+}
+
+export async function analyzeAudioBeatAndVocals(params: {
+  audioFile?: File | null;
+  audioUrl?: string;
+  fallbackDuration?: number;
+}): Promise<AudioBeatAnalysis> {
+  const fallbackDur = Math.max(12, Number(params.fallbackDuration || 180));
+  const fallbackResult = (): AudioBeatAnalysis => {
+    const vocalStart = Math.min(6, Math.max(1.5, Number((fallbackDur * 0.035).toFixed(2))));
+    return {
+      durationSeconds: fallbackDur,
+      beatStartSeconds: 0,
+      vocalStartSeconds: vocalStart,
+      outroStartSeconds: Math.max(vocalStart + 8, fallbackDur - 4),
+    };
+  };
+
+  if (typeof window === 'undefined') return fallbackResult();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return fallbackResult();
+
+  let rawBuffer: ArrayBuffer | null = null;
+  try {
+    if (params.audioFile) {
+      const sliceLimit = Math.min(params.audioFile.size, 18 * 1024 * 1024);
+      rawBuffer = await params.audioFile.slice(0, sliceLimit).arrayBuffer();
+    } else if (params.audioUrl && /^https?:\/\//i.test(params.audioUrl)) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 7500);
+      try {
+        const res = await fetch(params.audioUrl, { signal: controller.signal });
+        if (res.ok) {
+          const contentLen = Number(res.headers.get('content-length') || 0);
+          if (!contentLen || contentLen <= 20 * 1024 * 1024) {
+            rawBuffer = await res.arrayBuffer();
+          }
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+  } catch {
+    return fallbackResult();
+  }
+
+  if (!rawBuffer || rawBuffer.byteLength === 0) return fallbackResult();
+
+  const audioCtx = new AudioCtx();
+  try {
+    const decoded = await Promise.race<AudioBuffer | null>([
+      audioCtx.decodeAudioData(rawBuffer.slice(0)),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 5000)),
+    ]);
+    if (!decoded || decoded.duration <= 0) return fallbackResult();
+    const channelData = decoded.getChannelData(0);
+    const totalDur =
+      params.fallbackDuration && params.fallbackDuration > decoded.duration * 1.15
+        ? params.fallbackDuration
+        : decoded.duration;
+    return analyzeAudioChannelBeatAndVocals(channelData, decoded.sampleRate, totalDur);
+  } catch {
+    return fallbackResult();
+  } finally {
+    await audioCtx.close().catch(() => {});
+  }
+}
+
+function formatLrcTimestampPrecise(seconds: number): string {
+  const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const mins = Math.floor(safe / 60);
+  const secsFloat = safe - mins * 60;
+  let wholeSecs = Math.floor(secsFloat);
+  let hundredths = Math.round((secsFloat - wholeSecs) * 100);
+  if (hundredths >= 100) {
+    wholeSecs += 1;
+    hundredths = 0;
+  }
+  const adjustedMins = mins + Math.floor(wholeSecs / 60);
+  const finalSecs = wholeSecs % 60;
+  return `${String(adjustedMins).padStart(2, '0')}:${String(finalSecs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
+}
+
+export function extractVerbatimArtistLines(rawLyrics: string): string[] {
+  if (!rawLyrics || !rawLyrics.trim()) return [];
+  const lines: string[] = [];
+  for (const raw of rawLyrics.split(/\r?\n/)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    // Strip metadata tags like [ti:...]
+    if (/^\[(ti|ar|al|by|au|length|re|ve|offset):.*\]$/i.test(trimmed)) continue;
+    // Strip any existing LRC timestamps to re-sync artist's exact words cleanly
+    const stripped = trimmed
+      .replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '')
+      .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
+      .trim();
+    if (stripped) {
+      lines.push(stripped);
+    }
+  }
+  return lines;
+}
+
+export function alignPlainLyricsWithBeatTimeline(
+  rawLyrics: string,
+  analysis: AudioBeatAnalysis
+): string {
+  const artistLines = extractVerbatimArtistLines(rawLyrics);
+  if (artistLines.length === 0) return '';
+
+  // Also capture stanza break positions from original blank lines so chorus/verse gaps feel natural
+  const rawBlocks = rawLyrics.split(/\r?\n/);
+  const breakAfterLineIdx = new Set<number>();
+  let lineCursor = -1;
+  let sawBlankSinceLine = false;
+  for (const raw of rawBlocks) {
+    const stripped = raw
+      .trim()
+      .replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '')
+      .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
+      .trim();
+    if (!stripped) {
+      if (lineCursor >= 0) sawBlankSinceLine = true;
+      continue;
+    }
+    if (/^\[(ti|ar|al|by|au|length|re|ve|offset):.*\]$/i.test(raw.trim())) continue;
+    lineCursor += 1;
+    if (sawBlankSinceLine && lineCursor > 0) {
+      breakAfterLineIdx.add(lineCursor - 1);
+    }
+    sawBlankSinceLine = false;
+  }
+
+  const out: string[] = [];
+  const firstIsBeatCue = /^(?:🎶|🎵|♪)+$/.test(artistLines[0]);
+  const beatStart = Math.max(0, analysis.beatStartSeconds || 0);
+  const vocalStart = Math.max(beatStart, analysis.vocalStartSeconds || 0);
+
+  if (vocalStart >= 1.8 && !firstIsBeatCue) {
+    const cueStart = beatStart >= 0.4 ? beatStart : 0;
+    out.push(`[${formatLrcTimestampPrecise(cueStart)}] 🎶`);
+  }
+
+  const startSec = vocalStart;
+  const maxDur = Math.max(startSec + artistLines.length * 1.1, analysis.outroStartSeconds || analysis.durationSeconds - 2);
+  const activeSpan = Math.max(artistLines.length * 1.1, maxDur - startSec);
+
+  const weights = artistLines.map((line, idx) => {
+    const isBeatMarker = /^(?:🎶|🎵|♪)+$/.test(line);
+    const charWeight = isBeatMarker ? 22 : Math.max(12, Math.min(72, line.length + line.split(/\s+/).length * 2.2));
+    const stanzaPause = breakAfterLineIdx.has(idx) ? 8 : 0;
+    return charWeight + stanzaPause;
+  });
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0) || artistLines.length;
+
+  const beatStep =
+    analysis.bpm && analysis.bpm >= 55 && analysis.bpm <= 190
+      ? 60 / analysis.bpm / 2
+      : 0;
+
+  let cursorSec = startSec;
+  let lastEmittedSec = vocalStart >= 1.8 && !firstIsBeatCue ? beatStart : -1;
+
+  for (let i = 0; i < artistLines.length; i++) {
+    let t = i === 0 ? startSec : cursorSec;
+    if (beatStep > 0 && i > 0) {
+      const snapped = beatStart + Math.round((t - beatStart) / beatStep) * beatStep;
+      if (Math.abs(snapped - t) <= beatStep * 0.55) {
+        t = snapped;
+      }
+    }
+    t = Math.max(lastEmittedSec + 0.65, t);
+    if (analysis.durationSeconds > 4 && t > analysis.durationSeconds - 0.8) {
+      t = Math.max(lastEmittedSec + 0.35, analysis.durationSeconds - 0.8);
+    }
+    lastEmittedSec = t;
+    out.push(`[${formatLrcTimestampPrecise(t)}] ${artistLines[i]}`);
+
+    const sliceSec = (weights[i] / totalWeight) * activeSpan;
+    cursorSec += Math.max(0.7, sliceSec);
+  }
+
+  return out.join('\n');
 }
 
 export async function probeAudioUrlMetadata(url: string): Promise<{ durationSeconds: number }> {
@@ -272,12 +681,15 @@ export async function extractAudioMetadata(file: File): Promise<ExtractedAudioMe
               waveformData.push(Number(normalized.toFixed(2)));
             }
 
+            const estimatedBpm = estimateBpmFromChannel(channelData, sampleRate);
+
             return {
               durationSeconds,
               sampleRate,
               bitDepth,
               isMaster24Bit,
               waveformData,
+              ...(estimatedBpm ? { bpm: estimatedBpm } : {}),
               fileSizeFormatted,
               fileSizeBytes,
               bitrateLabel,
@@ -616,7 +1028,31 @@ export async function saveAudioBlob(trackId: string, blob: Blob): Promise<void> 
   }
 }
 
+const cachedAudioObjectUrls = new Map<string, string>();
+
+function revokeCachedAudioObjectUrl(trackId?: string): void {
+  if (trackId) {
+    const existing = cachedAudioObjectUrls.get(trackId);
+    if (existing) {
+      try {
+        URL.revokeObjectURL(existing);
+      } catch {}
+      cachedAudioObjectUrls.delete(trackId);
+    }
+    return;
+  }
+  cachedAudioObjectUrls.forEach((url) => {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
+  });
+  cachedAudioObjectUrls.clear();
+}
+
 export async function getAudioBlobUrl(trackId: string): Promise<string | null> {
+  const existing = cachedAudioObjectUrls.get(trackId);
+  if (existing) return existing;
+
   try {
     const db = await openDb();
     return new Promise((resolve) => {
@@ -625,7 +1061,13 @@ export async function getAudioBlobUrl(trackId: string): Promise<string | null> {
       const req = store.get(trackId);
       req.onsuccess = () => {
         if (req.result instanceof Blob) {
-          resolve(URL.createObjectURL(req.result));
+          const url = URL.createObjectURL(req.result);
+          if (cachedAudioObjectUrls.size > 25) {
+            const oldestKey = cachedAudioObjectUrls.keys().next().value;
+            if (oldestKey) revokeCachedAudioObjectUrl(oldestKey);
+          }
+          cachedAudioObjectUrls.set(trackId, url);
+          resolve(url);
         } else {
           resolve(null);
         }
@@ -709,6 +1151,7 @@ export async function getCachedAudioTrackIds(): Promise<string[]> {
 }
 
 export async function removeTrackOfflineCache(trackId: string): Promise<void> {
+  revokeCachedAudioObjectUrl(trackId);
   try {
     const existing = readLocalOfflineSnapshotsSync().filter((t) => t?.id !== trackId);
     writeLocalOfflineSnapshots(existing);
@@ -806,6 +1249,7 @@ export async function getOfflineCacheStats(): Promise<OfflineCacheStats> {
 }
 
 export async function clearOfflineCache(): Promise<void> {
+  revokeCachedAudioObjectUrl();
   try {
     localStorage.removeItem(OFFLINE_SNAPSHOT_LS_KEY);
   } catch {}

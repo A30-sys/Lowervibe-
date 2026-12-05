@@ -26,7 +26,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       },
@@ -178,18 +178,30 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 
   connectionCheckInFlight = (async () => {
+    let timeoutId: number | undefined;
     try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
-      return true;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message.toLowerCase() : '';
-      const code = ((error as { code?: string })?.code || '').toLowerCase();
-      if (msg.includes('the client is offline') || code === 'unavailable') {
-        return false;
-      }
-      // Expected permission denial on /test/connection still proves the server is reachable
-      return true;
+      const probePromise = getDocFromServer(doc(db, 'test', 'connection')).then(
+        () => true,
+        (error) => {
+          const msg = error instanceof Error ? error.message.toLowerCase() : '';
+          const code = ((error as { code?: string })?.code || '').toLowerCase();
+          if (msg.includes('the client is offline') || code === 'unavailable') {
+            return false;
+          }
+          // Expected permission denial on /test/connection still proves the server is reachable
+          return true;
+        }
+      );
+
+      const timeoutPromise = new Promise<boolean>((resolve) => {
+        timeoutId = window.setTimeout(() => resolve(false), 8000);
+      });
+
+      return await Promise.race([probePromise, timeoutPromise]);
     } finally {
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
       connectionCheckInFlight = null;
     }
   })();

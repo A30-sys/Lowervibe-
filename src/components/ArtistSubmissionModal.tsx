@@ -24,6 +24,7 @@ import { Artist, Track } from '../types';
 import { LOWERVIBE_ICON_ARTWORK, makeAvatarSvg, makeBannerSvg, makeCoverSvg } from '../utils/artworkFallback';
 import { RegionSelect } from './common/RegionSelect';
 import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
+import { extractAudioMetadata } from '../services/audioStorage';
 
 interface ArtistSubmissionModalProps {
   isOpen: boolean;
@@ -86,10 +87,11 @@ export const ArtistSubmissionModal: React.FC<ArtistSubmissionModalProps> = ({
   const [trackTitle, setTrackTitle] = useState('');
   const [albumName, setAlbumName] = useState('');
   const [synthPreset, setSynthPreset] = useState<Track['synthPreset']>('rainy_rhodes');
-  const [bpm, setBpm] = useState(104);
-  const [keySignature, setKeySignature] = useState('F Maj 7');
+  const [bpm, setBpm] = useState(96);
+  const [keySignature, setKeySignature] = useState('');
+  const [audioDurationSeconds, setAudioDurationSeconds] = useState<number>(0);
   const [selectedCover, setSelectedCover] = useState(PRESET_COVERS[0]);
-  const [selectedVibeTags, setSelectedVibeTags] = useState<string[]>(['Afrobeats', 'Lagos Groove']);
+  const [selectedVibeTags, setSelectedVibeTags] = useState<string[]>(['Afrobeats']);
   const [trackStory, setTrackStory] = useState('');
   const [isDownloadable, setIsDownloadable] = useState(true);
   const [uploadedAudioUrl, setUploadedAudioUrl] = useState<string | undefined>(undefined);
@@ -119,12 +121,22 @@ export const ArtistSubmissionModal: React.FC<ArtistSubmissionModalProps> = ({
     const file = e.target.files?.[0];
     if (file) {
       setAudioFileName(file.name);
-      
+
       // Auto-fill track title if empty
       if (!trackTitle.trim()) {
         const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
         setTrackTitle(cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1));
       }
+
+      // Immediately extract real duration & estimated BPM from audio
+      void extractAudioMetadata(file).then((meta) => {
+        if (meta.durationSeconds > 0) {
+          setAudioDurationSeconds(meta.durationSeconds);
+        }
+        if (meta.bpm && meta.bpm >= 54 && meta.bpm <= 180) {
+          setBpm(meta.bpm);
+        }
+      }).catch(() => {});
 
       // Immediately create Blob URL for zero-lag instant playback in current session
       const blobUrl = URL.createObjectURL(file);
@@ -204,12 +216,12 @@ export const ArtistSubmissionModal: React.FC<ArtistSubmissionModalProps> = ({
       coverArt: selectedCover,
       audioUrl: uploadedAudioUrl,
       synthPreset,
-      durationSeconds: 210,
+      durationSeconds: audioDurationSeconds > 0 ? audioDurationSeconds : 0,
       genre: primaryGenre,
       region: resolvedLocation,
       vibeTags: selectedVibeTags,
       bpm,
-      keySignature,
+      ...(keySignature.trim() ? { keySignature: keySignature.trim() } : {}),
       story: trackStory,
       downloadable: isDownloadable,
     });

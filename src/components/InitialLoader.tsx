@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Flame, Play } from 'lucide-react';
+import { Flame, Play } from 'lucide-react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { prefetchTrendingLyrics } from '../services/lyricsService';
 import { Track } from '../types';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
@@ -10,8 +11,8 @@ import { formatNumber, getTrackLikeCount } from '../utils/formatters';
 import { BRAND_LOGO_SRC, LowerVibeLogo } from './brand/LowerVibeLogo';
 import { SafeImage } from './SafeImage';
 
-const OPENING_STAGE_DURATION_MS = 6000;
-const OPENING_STAGE_FAST_DURATION_MS = 6000;
+const OPENING_STAGE_DURATION_MS = 8000;
+const OPENING_STAGE_FAST_DURATION_MS = 8000;
 const SCENE_INDEX_STORAGE_KEY = 'lowervibe_opening_scene_idx_v2';
 
 interface OpeningScenePreset {
@@ -110,8 +111,8 @@ export const LowerVibeWaveLoader: React.FC<{ label?: string }> = ({ label }) => 
 
 /**
  * Coordinates the instant pre-React #lv-boot-splash in index.html and orchestrates
- * a 6-second LOWERVIBE opening experience showcasing the official logo and live trending songs
- * across the background stage — with zero countdown seconds, zero equalizer bars, and zero "intro" text.
+ * an 8-second LOWERVIBE opening experience showcasing the official logo and live trending songs
+ * across the background stage while silently warming up views, artwork, and lyrics.
  */
 export const InitialLoader: React.FC = () => {
   const { language, t } = useLanguage();
@@ -213,12 +214,65 @@ export const InitialLoader: React.FC = () => {
 
   const spotlightIdx = useMemo(() => {
     if (trendingTracks.length <= 1) return 0;
-    const cycle = Math.floor(elapsedMs / 1950);
+    const cycle = Math.floor(elapsedMs / 2000);
     return cycle % Math.min(trendingTracks.length, 4);
   }, [elapsedMs, trendingTracks.length]);
 
   const activeTrendingTrack = trendingTracks[spotlightIdx] || null;
   const featuredThree = trendingTracks.slice(0, 3);
+  const warmedCatalogRef = useRef(false);
+
+  // Silent background warmup of route modules during the 8-second opening stage
+  useEffect(() => {
+    if (isAdminRoute) return;
+    let cancelled = false;
+    const warmViews = () => {
+      if (cancelled) return;
+      void import('./views/DiscoverView').catch(() => {});
+      void import('./views/LibraryView').catch(() => {});
+      void import('./views/SearchResultsView').catch(() => {});
+      void import('./views/AccountView').catch(() => {});
+      void import('./FullscreenPlayerModal').catch(() => {});
+    };
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const idleId = idleWindow.requestIdleCallback(warmViews, { timeout: 1400 });
+      return () => {
+        cancelled = true;
+        idleWindow.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timer = window.setTimeout(warmViews, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isAdminRoute]);
+
+  // Preload & decode trending artwork and prefetch top trending lyrics cleanly
+  useEffect(() => {
+    if (isAdminRoute || warmedCatalogRef.current || trendingTracks.length === 0) return;
+    warmedCatalogRef.current = true;
+
+    trendingTracks.slice(0, 8).forEach((track) => {
+      const src = track.coverArt;
+      if (!src || src === DEFAULT_ARTWORK_SVG || src.startsWith('data:')) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
+    });
+
+    prefetchTrendingLyrics(trendingTracks);
+  }, [isAdminRoute, trendingTracks]);
 
   const handleEnterWithTrack = (track?: Track) => {
     if (track) {
@@ -231,11 +285,9 @@ export const InitialLoader: React.FC = () => {
     return null;
   }
 
-  // Smooth 3-phase visual progression across 6 seconds (no numeric timers or labels)
+  // Smooth 3-phase visual progression across 8 seconds (no numeric timers or labels)
   const phase: 1 | 2 | 3 =
-    elapsedMs >= 4100 ? 3 : elapsedMs >= 1650 ? 2 : 1;
-
-  const canShowEnterButton = elapsedMs >= 850 && !isExiting;
+    elapsedMs >= 5400 ? 3 : elapsedMs >= 2400 ? 2 : 1;
 
   return (
     <div
@@ -458,20 +510,8 @@ export const InitialLoader: React.FC = () => {
         </div>
       </div>
 
-      {/* Thumb-Zone Enter CTA (44px+ touch target, zero mention of 'intro') */}
-      <div className="relative z-10 pb-safe flex items-center justify-center min-h-[48px]">
-        <button
-          type="button"
-          onClick={() => setEnterRequested(true)}
-          disabled={!canShowEnterButton}
-          className={`min-h-[44px] min-w-[148px] px-5 rounded-xl inline-flex items-center justify-center gap-2 text-xs font-bold bg-[var(--surface)]/85 backdrop-blur-md text-[var(--text)] hover:text-[var(--accent-text)] border border-[var(--border-strong)] hover:border-[var(--accent)] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer shadow-lg ${
-            canShowEnterButton ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
-          }`}
-        >
-          <span>{t('enter_lowervibe', isNy ? 'Yambani kumvera' : 'Start listening')}</span>
-          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-      </div>
+      {/* Balanced Safe-Area Bottom Spacing (No bottom "Start listening" label) */}
+      <div className="relative z-10 pb-safe min-h-[16px]" aria-hidden="true" />
     </div>
   );
 };

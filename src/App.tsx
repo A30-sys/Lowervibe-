@@ -91,12 +91,20 @@ const PageLoader: React.FC = () => (
 
 function AppContent() {
   const { currentRoute, navigate, searchParams } = useRouter();
-  const { language, t } = useLanguage();
+  const { language, t, languageSwitchTick } = useLanguage();
   const { visibleBanners, dismissBanner } = useNotifications();
   const { showToast } = useToast();
   const isNy = language === 'ny';
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isPageTransitioning, setIsPageTransitioning] = useState(false);
+  const [isLanguageTransitioning, setIsLanguageTransitioning] = useState(false);
+
+  useEffect(() => {
+    if (languageSwitchTick === 0) return;
+    setIsLanguageTransitioning(true);
+    const timer = window.setTimeout(() => setIsLanguageTransitioning(false), 280);
+    return () => window.clearTimeout(timer);
+  }, [languageSwitchTick]);
   const [tourDismissedInSession, setTourDismissedInSession] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [standaloneGateBypassed, setStandaloneGateBypassed] = useState(false);
@@ -467,21 +475,41 @@ function AppContent() {
 
   // Capture runtime errors into a bounded local buffer for Admin System Health inspection
   useEffect(() => {
+    const isBenignNoise = (msg: string, src?: string) => {
+      const normalized = msg.toLowerCase();
+      if (
+        normalized.includes('resizeobserver loop') ||
+        normalized.includes('aborterror') ||
+        normalized.includes('the play() request was interrupted') ||
+        normalized.includes('the operation was aborted') ||
+        normalized === 'script error.'
+      ) {
+        return true;
+      }
+      if (src && (src.startsWith('chrome-extension://') || src.startsWith('moz-extension://'))) {
+        return true;
+      }
+      return false;
+    };
+
     const pushRuntimeError = (message: string, source: string) => {
+      const cleanMessage = (message || '').trim();
+      if (!cleanMessage || isBenignNoise(cleanMessage, source)) return;
       try {
         const key = 'lowervibe_runtime_errors_v1';
         const raw = localStorage.getItem(key);
         const existing = raw ? JSON.parse(raw) : [];
-        const next = [
-          {
-            id: `err-${Date.now()}`,
-            message: message.slice(0, 240),
-            source,
-            at: new Date().toISOString(),
-          },
-          ...(Array.isArray(existing) ? existing : []),
-        ].slice(0, 20);
+        const isoNow = new Date().toISOString();
+        const entry = {
+          id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          message: cleanMessage.slice(0, 240),
+          source,
+          time: isoNow,
+          at: isoNow,
+        };
+        const next = [entry, ...(Array.isArray(existing) ? existing : [])].slice(0, 20);
         localStorage.setItem(key, JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent('lowervibe:runtime-error', { detail: entry }));
       } catch {}
     };
 
@@ -489,6 +517,7 @@ function AppContent() {
       if (event?.message) pushRuntimeError(event.message, event.filename || 'window.error');
     };
     const onRejection = (event: PromiseRejectionEvent) => {
+      if (event?.reason instanceof Error && event.reason.name === 'AbortError') return;
       const reason =
         event?.reason instanceof Error
           ? event.reason.message
@@ -801,6 +830,8 @@ function AppContent() {
         <main
           key={currentRoute.pathname}
           className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 lv-page-enter ${
+            isLanguageTransitioning ? 'lv-lang-refresh' : ''
+          } ${
             isPlayerMounted && !isPlayerExiting ? 'pb-36' : 'pb-16'
           }`}
         >
@@ -989,7 +1020,7 @@ function AppContent() {
                 </div>
               )}
 
-              <div key={currentRoute.pathname} className="lv-page-enter">
+              <div key={currentRoute.pathname} className={`lv-page-enter ${isLanguageTransitioning ? 'lv-lang-refresh' : ''}`}>
                 <Suspense fallback={<PageLoader />}>
                   {currentRoute.route === 'home' && (
                     <HomeView

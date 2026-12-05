@@ -149,16 +149,18 @@
     background-color: var(--bg);
     color: var(--text);
     touch-action: pan-x pan-y;
+    scroll-behavior: smooth;
   }
 
   body {
     background-color: var(--bg);
     color: var(--text);
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms cubic-bezier(0.22, 1, 0.36, 1);
     overflow-x: hidden;
     touch-action: pan-x pan-y;
     overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -493,36 +495,36 @@ html.light .shimmer-placeholder {
   animation: shimmer-sweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* Artwork Skeleton Loading State */
+/* Artwork Skeleton Loading State for Weak/Slow Networks */
 .lv-artwork-skeleton {
   background: linear-gradient(
-    115deg,
-    var(--surface-2) 12%,
-    rgba(198, 255, 61, 0.16) 44%,
-    rgba(139, 110, 255, 0.14) 56%,
-    var(--surface-2) 86%
+    112deg,
+    var(--surface-2) 8%,
+    rgba(198, 255, 61, 0.2) 38%,
+    rgba(139, 110, 255, 0.18) 52%,
+    var(--surface-2) 82%
   );
-  background-size: 240% 100%;
-  animation: shimmer-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background-size: 260% 100%;
+  animation: shimmer-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 html.light .lv-artwork-skeleton {
   background: linear-gradient(
-    115deg,
-    var(--surface-2) 12%,
-    rgba(42, 73, 0, 0.12) 45%,
-    rgba(81, 48, 212, 0.1) 58%,
-    var(--surface-2) 86%
+    112deg,
+    var(--surface-2) 8%,
+    rgba(42, 73, 0, 0.14) 38%,
+    rgba(81, 48, 212, 0.12) 52%,
+    var(--surface-2) 82%
   );
-  background-size: 240% 100%;
-  animation: shimmer-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background-size: 260% 100%;
+  animation: shimmer-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* Crisp Compositor Page Entry & Tactile Press Feedback */
+/* Crisp Compositor Page Entry, Language Transition & Tactile Press Feedback */
 @keyframes lv-page-enter-kf {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.994);
+    transform: translate3d(0, 12px, 0) scale(0.994);
   }
   to {
     opacity: 1;
@@ -531,7 +533,23 @@ html.light .lv-artwork-skeleton {
 }
 
 .lv-page-enter {
-  animation: lv-page-enter-kf 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: lv-page-enter-kf 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes lv-lang-switch-kf {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lv-lang-refresh {
+  animation: lv-lang-switch-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -728,13 +746,13 @@ html.light .lv-founder-theme {
 
 .lv-intro-progress-fill {
   transform-origin: left center;
-  animation: lv-intro-fill 6000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: lv-intro-fill 8000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform;
 }
 
 .lv-intro-progress-fill-fast {
   transform-origin: left center;
-  animation: lv-intro-fill 6000ms linear forwards;
+  animation: lv-intro-fill 8000ms linear forwards;
   will-change: transform;
 }
 
@@ -784,6 +802,100 @@ html.light .lv-founder-theme {
 .lv-eq-bar-5 { animation: lv-intro-eq-b 0.96s ease-in-out infinite 60ms; }
 .lv-eq-bar-6 { animation: lv-intro-eq-c 0.80s ease-in-out infinite 190ms; }
 
+/* Synced Lyrics Stage Motion & Beat Symbol Rhythms (GPU transform & opacity only) */
+@keyframes lv-beat-notes-dance {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(-2deg);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.1) rotate(3deg);
+    opacity: 1;
+  }
+}
+
+@keyframes lv-lyrics-stage-enter-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lv-lyrics-translation-in-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lv-beat-notes {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: lv-beat-notes-dance 1.35s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.lv-beat-notes-paused {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  transition: opacity 260ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lv-lyrics-stage-enter {
+  animation: lv-lyrics-stage-enter-kf 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.lv-lyrics-line {
+  transform-origin: left center;
+  transition:
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 260ms ease;
+  will-change: transform, opacity;
+}
+
+.lv-lyrics-active-card {
+  background: linear-gradient(
+    115deg,
+    rgba(198, 255, 61, 0.14) 0%,
+    rgba(139, 110, 255, 0.1) 52%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  box-shadow:
+    0 14px 36px -12px rgba(0, 0, 0, 0.55),
+    0 0 28px -10px rgba(198, 255, 61, 0.24);
+}
+
+.lv-lyrics-translation {
+  animation: lv-lyrics-translation-in-kf 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 260ms ease;
+}
+
+.lv-lyrics-word {
+  transition:
+    color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
 /* Reduced Motion & Battery Saver Overrides */
 html.reduced-motion *,
 html.reduced-motion ::before,
@@ -806,7 +918,8 @@ html.battery-saver .animate-pulse,
 html.battery-saver .animate-ping,
 html.battery-saver .animate-bounce,
 html.battery-saver .shimmer-placeholder,
-html.battery-saver .lv-artwork-skeleton {
+html.battery-saver .lv-artwork-skeleton,
+html.battery-saver .lv-beat-notes {
   animation: none !important;
 }
 

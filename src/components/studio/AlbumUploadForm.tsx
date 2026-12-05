@@ -13,6 +13,8 @@ import {
   HardDrive,
   Image as ImageIcon,
   Link2,
+  Loader2,
+  Mic2,
   Plus,
   RefreshCw,
   Trash2,
@@ -38,6 +40,7 @@ import {
   uploadValidatedTrackAudio,
   validateTrack,
 } from '../../services/uploadService';
+import { syncArtistLyricsToBeat } from '../../services/lyricsService';
 import {
   Album,
   AlbumType,
@@ -54,6 +57,7 @@ import {
 } from '../../utils/artworkFallback';
 import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory } from '../../utils/genreCategories';
+import { parseLrc } from '../../utils/lrcParser';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from '../common/MoodSelectOrCustom';
 import { RegionSelect } from '../common/RegionSelect';
@@ -68,6 +72,8 @@ interface QueuedAlbumTrack {
   bpm: string;
   mood: string;
   lyrics: string;
+  detectedLanguage?: string;
+  isRecognizingLyrics?: boolean;
   isExplicit: boolean;
   isExpanded: boolean;
   isAnalyzing: boolean;
@@ -270,9 +276,11 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         audioUrlInput: '',
         extractedMeta: null,
         probedDuration: null,
-        bpm: '108',
+        bpm: '',
         mood: '',
         lyrics: '',
+        detectedLanguage: undefined,
+        isRecognizingLyrics: false,
         isExplicit: false,
         isExpanded: false,
         isAnalyzing: true,
@@ -289,7 +297,12 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         setQueuedTracks((prev) =>
           prev.map((item) =>
             item.localId === targetId
-              ? { ...item, extractedMeta: meta, isAnalyzing: false }
+              ? {
+                  ...item,
+                  extractedMeta: meta,
+                  bpm: item.bpm || (meta.bpm ? String(meta.bpm) : ''),
+                  isAnalyzing: false,
+                }
               : item
           )
         );
@@ -302,13 +315,11 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                   ...item,
                   isAnalyzing: false,
                   extractedMeta: {
-                    durationSeconds: 180,
+                    durationSeconds: 0,
                     sampleRate: 44100,
                     bitDepth: '16-bit',
                     isMaster24Bit: false,
-                    waveformData: Array.from({ length: 48 }, (_, k) =>
-                      Number((0.35 + (k % 5) * 0.08).toFixed(2))
-                    ),
+                    waveformData: [],
                     fileSizeFormatted: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
                     fileSizeBytes: file.size,
                     bitrateLabel: 'Variable',
@@ -323,6 +334,55 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
     }
   };
 
+  const syncRowLyricsToBeat = async (params: {
+    localId: string;
+    lyricsText: string;
+    audioFile?: File | null;
+    audioUrl?: string;
+    title: string;
+    durationSeconds?: number;
+  }): Promise<void> => {
+    const { localId, lyricsText, audioFile, audioUrl, title, durationSeconds } = params;
+    if (!lyricsText.trim()) {
+      setUploadError(
+        isNy
+          ? `Lembani mawu enieni a "${title}" kaye kuti agwirizane ndi beat.`
+          : `Write real lyrics for "${title}" first so LOWERVIBE can detect the beat start and sync them.`
+      );
+      return;
+    }
+    if (!audioFile && !audioUrl) return;
+    setQueuedTracks((prev) =>
+      prev.map((row) => (row.localId === localId ? { ...row, isRecognizingLyrics: true } : row))
+    );
+    try {
+      const res = await syncArtistLyricsToBeat({
+        lyrics: lyricsText.trim(),
+        audioFile: audioFile || undefined,
+        audioUrl: audioFile ? undefined : audioUrl,
+        title,
+        artistName: (lockedArtist?.name || artistNameInput).trim(),
+        durationSeconds,
+      });
+      setQueuedTracks((prev) =>
+        prev.map((row) =>
+          row.localId === localId
+            ? {
+                ...row,
+                isRecognizingLyrics: false,
+                detectedLanguage: res.detectedLanguage || row.detectedLanguage,
+                lyrics: res.rawLyrics || row.lyrics,
+              }
+            : row
+        )
+      );
+    } catch {
+      setQueuedTracks((prev) =>
+        prev.map((row) => (row.localId === localId ? { ...row, isRecognizingLyrics: false } : row))
+      );
+    }
+  };
+
   const addEmptyUrlTrackRow = () => {
     setQueuedTracks((prev) => [
       ...prev,
@@ -333,9 +393,11 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         audioUrlInput: '',
         extractedMeta: null,
         probedDuration: null,
-        bpm: '108',
+        bpm: '',
         mood: '',
         lyrics: '',
+        detectedLanguage: undefined,
+        isRecognizingLyrics: false,
         isExplicit: false,
         isExpanded: true,
         isAnalyzing: false,
@@ -580,8 +642,37 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         }
 
         const resolvedDuration = Math.max(1, Math.round(durationSeconds || 180));
-        const cleanBpm = Math.max(40, Math.min(240, parseInt(row.bpm, 10) || 108));
+        const cleanBpm = row.bpm.trim()
+          ? Math.max(40, Math.min(240, parseInt(row.bpm, 10) || 100))
+          : row.extractedMeta?.bpm || 100;
         const rowMood = (row.mood || mood).trim();
+
+        let resolvedRowLyrics = row.lyrics.trim();
+        let resolvedRowLanguage = row.detectedLanguage;
+        if (resolvedRowLyrics && !parseLrc(resolvedRowLyrics).isSynced && (row.audioFile || finalAudioUrl)) {
+          setUploadStatusText(
+            isNy
+              ? `Kuyanjanitsa mawu ndi beat (${trackNumber}/${totalTracks}): ${row.title}`
+              : `Syncing lyrics to beat start (${trackNumber}/${totalTracks}): ${row.title}`
+          );
+          try {
+            const synced = await Promise.race([
+              syncArtistLyricsToBeat({
+                lyrics: resolvedRowLyrics,
+                audioFile: row.audioFile || undefined,
+                audioUrl: !row.audioFile ? finalAudioUrl : undefined,
+                title: row.title.trim(),
+                artistName: cleanArtistName,
+                durationSeconds: resolvedDuration,
+              }),
+              new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 12_000)),
+            ]);
+            if (synced?.rawLyrics) resolvedRowLyrics = synced.rawLyrics;
+            if (synced?.detectedLanguage) resolvedRowLanguage = synced.detectedLanguage;
+          } catch {
+            // Keep artist's original lyrics cleanly if beat sync fails
+          }
+        }
 
         const savedTrack = await saveNewTrack({
           id: trackId,
@@ -612,8 +703,9 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             fileSize: row.extractedMeta?.fileSizeFormatted,
             audioFormat: row.extractedMeta?.audioFormat,
             bpm: cleanBpm,
+            ...(resolvedRowLanguage ? { language: resolvedRowLanguage } : {}),
             checksum: row.extractedMeta?.audioChecksum,
-            verifiedSource: row.audioFile ? 'firebase_storage' : 'https_stream',
+            verifiedSource: storageAudioPath || row.audioFile ? 'cloud_media_storage' : 'https_stream',
           },
           genre: canonicalGenre,
           mood: rowMood || undefined,
@@ -625,12 +717,15 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
           ].filter(Boolean),
           bpm: cleanBpm,
           isExplicit: row.isExplicit,
-          lyrics: row.lyrics.trim() || undefined,
+          lyrics: resolvedRowLyrics || undefined,
           story: description.trim() || undefined,
           downloadable: true,
           isCertified: mode === 'admin',
           isMaster24Bit: Boolean(row.extractedMeta?.isMaster24Bit),
-          waveformData: row.extractedMeta?.waveformData,
+          waveformData:
+            row.extractedMeta?.waveformData && row.extractedMeta.waveformData.length > 0
+              ? row.extractedMeta.waveformData
+              : undefined,
           audioFormat: row.extractedMeta?.audioFormat,
           fileSize: row.extractedMeta?.fileSizeFormatted,
           bitrate: row.extractedMeta?.bitrateLabel,
@@ -1235,6 +1330,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                           type="number"
                           min={40}
                           max={240}
+                          placeholder="Auto"
                           value={row.bpm}
                           onChange={(e) =>
                             updateQueuedTrack(row.localId, { bpm: e.target.value })
@@ -1272,28 +1368,65 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-semibold text-[var(--text-muted)]">
-                          {isNy ? 'Mawu kapena LRC (zosankha)' : 'Lyrics / LRC synced (optional)'}
-                        </label>
-                        <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer">
-                          <AlignLeft className="w-3 h-3 text-[var(--accent-text)]" />
-                          <span>{isNy ? 'Tengani .lrc' : 'Import .lrc / .txt'}</span>
-                          <input
-                            type="file"
-                            accept=".lrc,.txt,text/plain"
-                            className="sr-only"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              try {
-                                const text = await file.text();
-                                updateQueuedTrack(row.localId, { lyrics: text });
-                              } catch {}
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {isNy
+                              ? 'Mawu / LRC (Lembani nokha Chichewa kapena ena)'
+                              : 'Lyrics (Artist-written · Chichewa & any language)'}
+                          </label>
+                          {row.isRecognizingLyrics && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)]">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>{isNy ? 'Ikuyanjanitsa...' : 'Syncing to beat...'}</span>
+                            </span>
+                          )}
+                          {!row.isRecognizingLyrics && row.detectedLanguage && (
+                            <span className="text-[11px] font-mono text-[var(--accent-text)]">
+                              {row.detectedLanguage}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {(row.audioFile || isValidHttpsUrl(row.audioUrlInput)) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(row.isRecognizingLyrics)}
+                              onClick={() =>
+                                void syncRowLyricsToBeat({
+                                  localId: row.localId,
+                                  lyricsText: row.lyrics,
+                                  audioFile: row.audioFile,
+                                  audioUrl: row.audioUrlInput.trim(),
+                                  title: row.title,
+                                  durationSeconds: row.extractedMeta?.durationSeconds || row.probedDuration || 0,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/35 text-[11px] font-bold text-[var(--accent-text)] cursor-pointer disabled:opacity-50"
+                            >
+                              <Mic2 className="w-3 h-3" />
+                              <span>{isNy ? 'Gwirizanitsani ndi beat' : 'Sync to beat'}</span>
+                            </button>
+                          )}
+                          <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer">
+                            <AlignLeft className="w-3 h-3 text-[var(--accent-text)]" />
+                            <span>{isNy ? 'Tengani .lrc' : 'Import .lrc / .txt'}</span>
+                            <input
+                              type="file"
+                              accept=".lrc,.txt,text/plain"
+                              className="sr-only"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                try {
+                                  const text = await file.text();
+                                  updateQueuedTrack(row.localId, { lyrics: text });
+                                } catch {}
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
                       </div>
                       <textarea
                         rows={3}
@@ -1301,7 +1434,11 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                         onChange={(e) =>
                           updateQueuedTrack(row.localId, { lyrics: e.target.value })
                         }
-                        placeholder="[00:12.40] Paste LRC time-coded or plain lyrics..."
+                        placeholder={
+                          isNy
+                            ? 'Lembani mawu enieni a Chichewa kapena chilankhulo china — kenako dinani Gwirizanitsani ndi beat...'
+                            : 'Write your real Chichewa or English lyrics line by line, then tap Sync to beat...'
+                        }
                         className="w-full p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
                       />
                     </div>

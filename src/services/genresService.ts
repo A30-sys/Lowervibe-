@@ -2,7 +2,9 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   onSnapshot,
+  query,
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
@@ -282,7 +284,7 @@ export function subscribeToFirestoreGenres(
   };
 
   const unsubGenres = onSnapshot(
-    collection(db, 'genres'),
+    query(collection(db, 'genres'), limit(100)),
     (snap) => {
       genreDocsMap = new Map();
       snap.docs.forEach((d) => {
@@ -313,7 +315,7 @@ export function subscribeToFirestoreGenres(
   );
 
   const unsubTracks = onSnapshot(
-    collection(db, 'tracks'),
+    query(collection(db, 'tracks'), limit(200)),
     (snap) => {
       trackStatsMap = new Map();
       snap.docs.forEach((d) => {

@@ -24,19 +24,20 @@ import {
   Share2,
   Timer,
   Trash2,
-  Type,
   User,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useState } from 'react';
-import { useAudio } from '../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
+import { fetchTrackLyrics, ResolvedTrackLyrics } from '../services/lyricsService';
 import { Track } from '../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
+import { useBatterySaver } from '../utils/batterySaver';
 import {
   formatTime,
   getTrackDurationSeconds,
@@ -45,15 +46,11 @@ import {
   parseDurationInput,
 } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
-import {
-  formatLrcTimestamp,
-  getActiveLrcIndex,
-  parseLrc,
-  stripLrcTimestamps,
-} from '../utils/lrcParser';
+import { parseLrc } from '../utils/lrcParser';
 import { getTrackSubTags } from '../utils/tags';
 import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from './common/MoodSelectOrCustom';
+import { SyncedLyricsStage } from './player/SyncedLyricsStage';
 
 interface TrackDetailDrawerProps {
   track: Track | null;
@@ -69,8 +66,6 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
     artists,
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     playTrack,
     togglePlayPause,
     updateTrack,
@@ -91,6 +86,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
     toggleSaveTrack,
   } = useAudio();
 
+  const { currentTime, duration } = usePlaybackTime();
   const { currentUser, isAdmin, toggleLikeTrack } = useAuth();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
@@ -99,8 +95,10 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
   const [commentText, setCommentText] = useState('');
   const [useCurrentTimeForComment, setUseCurrentTimeForComment] = useState(true);
   const [copiedIsrc, setCopiedIsrc] = useState(false);
-  const [copiedLyrics, setCopiedLyrics] = useState(false);
-  const [lyricsFontSize, setLyricsFontSize] = useState<'normal' | 'large'>('normal');
+  const { active: batterySaverActive } = useBatterySaver();
+  const [resolvedDrawerLyrics, setResolvedDrawerLyrics] = useState<ResolvedTrackLyrics | null>(null);
+  const [isFetchingDrawerLyrics, setIsFetchingDrawerLyrics] = useState(false);
+  const [drawerLyricsRetryTick, setDrawerLyricsRetryTick] = useState(0);
 
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
   const [editTitle, setEditTitle] = useState(track?.title || '');
@@ -122,12 +120,43 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
     setEditDuration(track ? formatTime(getTrackDurationSeconds(track)) : '');
   }, [track?.id, track?.title, track?.genre, track?.mood, track?.story, track?.durationSeconds, track?.metadata?.Duration]);
 
+  useEffect(() => {
+    setDrawerLyricsRetryTick(0);
+  }, [track?.id]);
+
+  useEffect(() => {
+    if (!track || activeTab !== 'lyrics') return;
+    const controller = new AbortController();
+    let mounted = true;
+    setIsFetchingDrawerLyrics(true);
+    fetchTrackLyrics(track, {
+      forceRefresh: drawerLyricsRetryTick > 0,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (mounted) setResolvedDrawerLyrics(res);
+      })
+      .finally(() => {
+        if (mounted) setIsFetchingDrawerLyrics(false);
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [track?.id, activeTab, drawerLyricsRetryTick]);
+
   const isCurrentTrackSelected = Boolean(track && currentTrack?.id === track.id);
-  const parsedTrackLyrics = React.useMemo(() => parseLrc(track?.lyrics), [track?.lyrics]);
-  const activeTrackLyricIdx = React.useMemo(() => {
-    if (!isCurrentTrackSelected || !parsedTrackLyrics.isSynced) return -1;
-    return getActiveLrcIndex(parsedTrackLyrics.lines, currentTime, 0.15);
-  }, [isCurrentTrackSelected, parsedTrackLyrics, currentTime]);
+  const localDrawerParsedLyrics = React.useMemo(() => parseLrc(track?.lyrics), [track?.lyrics]);
+  const parsedTrackLyrics =
+    resolvedDrawerLyrics && resolvedDrawerLyrics.trackId === track?.id
+      ? resolvedDrawerLyrics.parsed
+      : localDrawerParsedLyrics;
+  const drawerLyricsSource =
+    resolvedDrawerLyrics && resolvedDrawerLyrics.trackId === track?.id
+      ? resolvedDrawerLyrics.source
+      : localDrawerParsedLyrics.hasLyrics
+      ? 'track'
+      : 'none';
 
   if (!track) return null;
 
@@ -221,14 +250,6 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
     });
 
     setCommentText('');
-  };
-
-  const handleCopyLyrics = () => {
-    if (!track.lyrics) return;
-    const cleanText = stripLrcTimestamps(track.lyrics) || track.lyrics;
-    navigator.clipboard.writeText(cleanText);
-    setCopiedLyrics(true);
-    setTimeout(() => setCopiedLyrics(false), 2000);
   };
 
   const handleNavigateToTrack = (selectedTrack: Track) => {
@@ -748,9 +769,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                         ? isNy
                           ? 'Alipo'
                           : 'Available'
-                        : isNy
-                        ? 'Zida zokha'
-                        : 'Instrumental'}
+                        : '🎶'}
                     </span>
                   </div>
 
@@ -1064,115 +1083,30 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16, ease: 'easeOut' }}
-                className="space-y-4"
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="lv-player-surface rounded-2xl border border-white/10 p-4 h-[520px] max-h-[68vh] flex flex-col"
               >
-                <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
-                  <span className="text-xs font-semibold text-[var(--text)]">
-                    {parsedTrackLyrics.isSynced
-                      ? t('synced_lyrics', 'Synced Lyrics')
-                      : parsedTrackLyrics.hasLyrics
-                      ? t('lyrics', 'Lyrics')
-                      : isNy
-                      ? 'Zida zokha'
-                      : 'Instrumental'}
-                  </span>
-                  {parsedTrackLyrics.hasLyrics && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLyricsFontSize((prev) => (prev === 'normal' ? 'large' : 'normal'))
-                        }
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] text-xs font-mono cursor-pointer"
-                      >
-                        <Type className="w-3.5 h-3.5" />
-                        <span>{lyricsFontSize === 'large' ? '16px' : '14px'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCopyLyrics}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] text-xs cursor-pointer"
-                      >
-                        {copiedLyrics ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
-                            <span className="text-emerald-500 font-semibold">
-                              {isNy ? 'Zakopedwa' : 'Copied'}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{isNy ? 'Koperani' : 'Copy'}</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {parsedTrackLyrics.hasLyrics ? (
-                  parsedTrackLyrics.isSynced ? (
-                    <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-1.5">
-                      {parsedTrackLyrics.lines.map((line, idx) => {
-                        const isActiveLine = idx === activeTrackLyricIdx;
-                        return (
-                          <button
-                            key={`${idx}-${line.timeSeconds}`}
-                            type="button"
-                            onClick={() => {
-                              if (currentTrack?.id !== track.id) {
-                                playTrack(track, { startAtSeconds: line.timeSeconds });
-                              } else {
-                                seekTo(line.timeSeconds);
-                              }
-                            }}
-                            className={`w-full flex items-baseline justify-between gap-3 px-3 py-2 rounded-xl text-left transition cursor-pointer min-h-[44px] ${
-                              isActiveLine
-                                ? 'bg-[var(--accent)]/15 text-[var(--accent-text)] font-bold'
-                                : 'hover:bg-[var(--surface)] text-[var(--text)]'
-                            }`}
-                          >
-                            <span
-                              className={`leading-relaxed flex-1 ${
-                                lyricsFontSize === 'large' ? 'text-base' : 'text-sm'
-                              }`}
-                            >
-                              {line.text}
-                            </span>
-                            <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] shrink-0">
-                              {formatLrcTimestamp(line.timeSeconds)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="p-5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2 select-text">
-                      {parsedTrackLyrics.plainLines.map((line, idx) => (
-                        <p
-                          key={idx}
-                          className={`leading-relaxed text-[var(--text)] ${
-                            lyricsFontSize === 'large' ? 'text-base font-medium' : 'text-sm'
-                          }`}
-                        >
-                          {line}
-                        </p>
-                      ))}
-                    </div>
-                  )
-                ) : (
-                  <div className="py-12 px-6 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-center space-y-3">
-                    <Mic2 className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
-                    <h4 className="text-sm font-bold text-[var(--text)] font-heading">
-                      {isNy ? 'Nyimbo ya zida zokha' : 'Instrumental track'}
-                    </h4>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {t('no_lyrics_yet', 'No lyrics were added for this track.')}
-                    </p>
-                  </div>
-                )}
+                <SyncedLyricsStage
+                  trackId={track.id}
+                  trackTitle={track.title}
+                  trackArtist={track.artistName}
+                  parsedLyrics={parsedTrackLyrics}
+                  lyricsSource={drawerLyricsSource}
+                  isFetchingLyrics={isFetchingDrawerLyrics}
+                  isPlaying={isCurrentTrackPlaying}
+                  currentTime={isCurrentTrackSelected ? currentTime : 0}
+                  duration={Math.max(duration || 0, trackDurationSec)}
+                  batterySaverActive={batterySaverActive}
+                  variant="tab"
+                  onSeekTo={(seconds) => {
+                    if (currentTrack?.id !== track.id) {
+                      playTrack(track, { startAtSeconds: seconds });
+                    } else {
+                      seekTo(seconds);
+                    }
+                  }}
+                  onRetryLyrics={() => setDrawerLyricsRetryTick((n) => n + 1)}
+                />
               </motion.div>
             )}
 

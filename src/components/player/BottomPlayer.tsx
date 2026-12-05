@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { useAudio } from '../../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
@@ -262,8 +262,6 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     isPlaying,
     playbackState,
     isMiniPlayerVisible,
-    currentTime,
-    duration,
     volume,
     isMuted,
     repeatMode,
@@ -287,6 +285,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     openFullscreenPlayer,
   } = useAudio();
 
+  const { currentTime, duration } = usePlaybackTime();
   const pinnedSession = usePinnedPlayerSession();
   const { currentUser, toggleLikeTrack } = useAuth();
   const { language, t } = useLanguage();
@@ -352,11 +351,19 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   }, [displayTrack?.id]);
 
   const parsedDisplayLyrics = useMemo(() => parseLrc(displayTrack?.lyrics), [displayTrack?.lyrics]);
-  const activeLyricLineText = useMemo(() => {
+  const activeLyricDisplay = useMemo(() => {
     if (!parsedDisplayLyrics.isSynced || parsedDisplayLyrics.lines.length === 0) return null;
     const idx = getActiveLrcIndex(parsedDisplayLyrics.lines, effectiveTime, 0.15);
-    return idx >= 0 ? parsedDisplayLyrics.lines[idx]?.text || null : null;
-  }, [parsedDisplayLyrics, effectiveTime]);
+    if (idx < 0) {
+      return isPlaying ? { text: '🎶', isBeat: true } : null;
+    }
+    const line = parsedDisplayLyrics.lines[idx];
+    if (!line) return null;
+    if (line.isInstrumental) {
+      return { text: '🎶', isBeat: true };
+    }
+    return { text: line.text, isBeat: false };
+  }, [parsedDisplayLyrics, effectiveTime, isPlaying]);
 
   if (!isPlayerActive || !displayTrack) return null;
 
@@ -861,7 +868,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 <p className="text-xs sm:text-sm font-bold text-[var(--lv-text)] line-clamp-1">
                   {displayTrack.title}
                 </p>
-                {activeLyricLineText ? (
+                {activeLyricDisplay ? (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -873,7 +880,13 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                     title={t('synced_lyrics', 'Synced Lyrics')}
                   >
                     <AlignLeft className="w-3 h-3 shrink-0" />
-                    <span className="truncate font-medium">{activeLyricLineText}</span>
+                    <span
+                      className={`truncate font-medium ${
+                        activeLyricDisplay.isBeat ? 'lv-beat-notes text-xs' : ''
+                      }`}
+                    >
+                      {activeLyricDisplay.text}
+                    </span>
                   </button>
                 ) : (
                   <div className="flex items-center gap-1.5 text-[11px] text-[var(--lv-muted)] mt-0.5">

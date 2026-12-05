@@ -6,6 +6,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -554,7 +555,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const refreshBanners = useCallback(async () => {
     try {
-      const snap = await getDocs(collection(db, 'banners'));
+      const snap = await getDocs(query(collection(db, 'banners'), limit(40)));
       const now = Date.now();
       const loaded = snap.docs
         .map((d) => ({ ...d.data(), id: d.id } as PlatformBanner))
@@ -571,7 +572,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // Real-time platform banners subscription + standalone PWA foreground resume sync
   useEffect(() => {
     const unsub = onSnapshot(
-      collection(db, 'banners'),
+      query(collection(db, 'banners'), limit(40)),
       (snap) => {
         const now = Date.now();
         const loaded = snap.docs
@@ -617,7 +618,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     const unsub = onSnapshot(
-      collection(db, 'bannerVerifications'),
+      query(collection(db, 'bannerVerifications'), limit(60)),
       (snap) => {
         const records = snap.docs
           .map((d) => ({ ...d.data(), id: d.id } as BannerVerificationRecord))
@@ -782,7 +783,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (isVerifiedAdminGoogleSession(fbUser)) {
       unsubs.push(
         onSnapshot(
-          collection(db, 'notifications'),
+          query(collection(db, 'notifications'), limit(120)),
           (snap) => {
             buckets.adminAll = snap.docs.map(
               (d) => ({ ...d.data(), id: d.id } as NotificationItem)
@@ -795,7 +796,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } else {
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'notifications'), where('userId', '==', 'all')),
+          query(collection(db, 'notifications'), where('userId', '==', 'all'), limit(80)),
           (snap) => {
             buckets.broadcast = snap.docs.map(
               (d) => ({ ...d.data(), id: d.id } as NotificationItem)
@@ -808,7 +809,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'notifications'), where('userId', '==', currentUser.id)),
+          query(collection(db, 'notifications'), where('userId', '==', currentUser.id), limit(80)),
           (snap) => {
             buckets.personal = snap.docs.map(
               (d) => ({ ...d.data(), id: d.id } as NotificationItem)
@@ -822,7 +823,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (userEmail) {
         unsubs.push(
           onSnapshot(
-            query(collection(db, 'notifications'), where('userEmail', '==', userEmail)),
+            query(collection(db, 'notifications'), where('userEmail', '==', userEmail), limit(80)),
             (snap) => {
               buckets.byEmail = snap.docs.map(
                 (d) => ({ ...d.data(), id: d.id } as NotificationItem)

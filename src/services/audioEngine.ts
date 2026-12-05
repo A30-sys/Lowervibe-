@@ -199,15 +199,11 @@ class AudioEngine {
       url.startsWith('/') ||
       url.startsWith('blob:') ||
       url.startsWith('data:') ||
-      (typeof window !== 'undefined' && url.startsWith(window.location.origin)) ||
-      url.includes('firebasestorage.googleapis.com');
+      (typeof window !== 'undefined' && url.startsWith(window.location.origin));
 
     if (!isBlobOrSameOrigin) return;
 
     try {
-      if (url.includes('firebasestorage.googleapis.com') && !el.crossOrigin) {
-        el.crossOrigin = 'anonymous';
-      }
       if (!this.connectedSources.has(el)) {
         const source = this.ctx.createMediaElementSource(el);
         const gain = this.ctx.createGain();
@@ -588,9 +584,17 @@ class AudioEngine {
 
   public preloadNext(url?: string, dataSaver: boolean = false) {
     if (!url || typeof window === 'undefined' || dataSaver || this.dataSaverMode) return;
-    if (this.preloadedUrl === url && this.preloadedElement) return;
+    if (
+      this.preloadedUrl === url &&
+      this.preloadedElement &&
+      !this.preloadedElement.error &&
+      this.preloadedElement.networkState !== 3
+    ) {
+      return;
+    }
 
     if (this.preloadedElement && this.preloadedElement !== this.activeElement) {
+      this.preloadedElement.onerror = null;
       try {
         this.preloadedElement.removeAttribute('src');
         this.preloadedElement.load();
@@ -601,9 +605,12 @@ class AudioEngine {
     el.setAttribute('playsinline', 'true');
     el.setAttribute('webkit-playsinline', 'true');
     el.preload = 'auto';
-    if (url.includes('firebasestorage.googleapis.com')) {
-      el.crossOrigin = 'anonymous';
-    }
+    el.onerror = () => {
+      if (this.preloadedElement === el) {
+        this.preloadedElement = null;
+        this.preloadedUrl = null;
+      }
+    };
     el.src = url;
     try {
       el.load();
@@ -628,18 +635,30 @@ class AudioEngine {
     this.isPlaying = true;
 
     let el: HTMLAudioElement;
-    if (this.preloadedElement && this.preloadedUrl === url) {
+    if (
+      this.preloadedElement &&
+      this.preloadedUrl === url &&
+      !this.preloadedElement.error &&
+      this.preloadedElement.networkState !== 3
+    ) {
       el = this.preloadedElement;
+      el.onerror = null;
       this.preloadedElement = null;
       this.preloadedUrl = null;
     } else {
+      if (this.preloadedElement && this.preloadedElement !== this.activeElement) {
+        this.preloadedElement.onerror = null;
+        try {
+          this.preloadedElement.removeAttribute('src');
+          this.preloadedElement.load();
+        } catch {}
+        this.preloadedElement = null;
+        this.preloadedUrl = null;
+      }
       el = new Audio();
       el.setAttribute('playsinline', 'true');
       el.setAttribute('webkit-playsinline', 'true');
       el.preload = this.dataSaverMode ? 'metadata' : 'auto';
-      if (url.includes('firebasestorage.googleapis.com')) {
-        el.crossOrigin = 'anonymous';
-      }
       el.src = url;
     }
 
@@ -839,18 +858,24 @@ class AudioEngine {
     this.cancelSleepFade();
     this.init();
     if (this.activeElement && this.activeUrl) {
+      const el = this.activeElement;
       this.isPlaying = true;
-      this.setElementGainImmediate(this.activeElement, 1);
-      this.activeElement.volume = this.isMuted ? 0 : this.volume;
-      this.activeElement
-        .play()
+      this.setElementGainImmediate(el, 1);
+      el.volume = this.isMuted ? 0 : this.volume;
+      el.play()
         .then(() => {
-          this.isPlaying = true;
+          if (this.activeElement === el) {
+            this.isPlaying = true;
+          }
         })
-        .catch(() => {
+        .catch((err) => {
+          if (this.activeElement !== el) return;
+          if (err && err.name === 'AbortError') return;
           this.isPlaying = false;
           this.onExternalPlayState?.(false);
-          this.onError?.('Tap Play again to resume audio.');
+          if (err && err.name !== 'NotAllowedError') {
+            this.onError?.('Tap Play again to resume audio.');
+          }
         });
     }
   }

@@ -13,6 +13,8 @@ export interface LrcWordToken {
 export interface LrcLyricLine {
   timeSeconds: number;
   text: string;
+  translation?: string;
+  isInstrumental?: boolean;
   words?: LrcWordToken[];
 }
 
@@ -454,7 +456,7 @@ export interface TrackMetadata {
   checksum?: string;
   /** Optional plain-text or LRC time-coded lyrics mirror when embedded in track metadata */
   lyrics?: string;
-  verifiedSource?: 'firebase_storage' | 'https_stream';
+  verifiedSource?: 'firebase_storage' | 'cloud_media_storage' | 'https_stream';
 }
 
 export interface Track {

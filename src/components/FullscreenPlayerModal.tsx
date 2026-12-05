@@ -3,9 +3,7 @@ import {
   AlignLeft,
   ArrowDown,
   ArrowUp,
-  Check,
   ChevronDown,
-  Copy,
   Download,
   Eye,
   EyeOff,
@@ -20,7 +18,6 @@ import {
   MessageSquare,
   Minimize2,
   Moon,
-  Music2,
   Pause,
   Play,
   RefreshCw,
@@ -37,12 +34,16 @@ import {
   VolumeX,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioQualityPreference, isTrackLosslessSource, useAudio } from '../context/AudioContext';
+import {
+  AudioQualityPreference,
+  isTrackLosslessSource,
+  useAudio,
+  usePlaybackTime,
+} from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
-import { audioEngine } from '../services/audioEngine';
 import { fetchTrackLyrics, ResolvedTrackLyrics } from '../services/lyricsService';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
@@ -50,17 +51,11 @@ import { ExtractedPalette, extractDominantColor } from '../utils/colorExtract';
 import { formatTime, getTrackLikeCount, isTrackLikedByUser } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
 import { triggerHaptic } from '../utils/haptics';
-import {
-  formatLrcTimestamp,
-  getActiveLrcIndex,
-  getLineTimingState,
-  getPlainLyricsProgress,
-  parseLrc,
-  stripLrcTimestamps,
-} from '../utils/lrcParser';
+import { parseLrc } from '../utils/lrcParser';
 import { SafeImage } from './SafeImage';
 import { getShortTrackShareUrl } from '../utils/shareLinks';
 import { LowervibeCornerWatermark } from './brand/LowerVibeLogo';
+import { SyncedLyricsStage } from './player/SyncedLyricsStage';
 
 export const FullscreenPlayerModal: React.FC = () => {
   const {
@@ -69,8 +64,6 @@ export const FullscreenPlayerModal: React.FC = () => {
     currentTrack,
     isPlaying,
     isBuffering,
-    currentTime,
-    duration,
     volume,
     isMuted,
     isFullscreenPlayerOpen,
@@ -119,6 +112,7 @@ export const FullscreenPlayerModal: React.FC = () => {
     submitContentReportRecord,
   } = useAudio();
 
+  const { currentTime, duration } = usePlaybackTime();
   const { currentUser, isAdmin, toggleLikeTrack } = useAuth();
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
@@ -128,7 +122,6 @@ export const FullscreenPlayerModal: React.FC = () => {
   const activeTab = fullscreenPlayerTab;
   const setActiveTab = setFullscreenPlayerTab;
   const [commentText, setCommentText] = useState('');
-  const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [dragOffset, setDragOffset] = useState<number>(0);
@@ -160,40 +153,8 @@ export const FullscreenPlayerModal: React.FC = () => {
   const [resolvedLyrics, setResolvedLyrics] = useState<ResolvedTrackLyrics | null>(null);
   const [isFetchingLyrics, setIsFetchingLyrics] = useState(false);
   const [lyricsRetryTick, setLyricsRetryTick] = useState(0);
-  const [manualScrollPaused, setManualScrollPaused] = useState(false);
-  const activeLyricLineRef = useRef<HTMLButtonElement | null>(null);
-  const activePlainLineRef = useRef<HTMLParagraphElement | null>(null);
-  const manualScrollTimerRef = useRef<number | null>(null);
   const { active: batterySaverActive } = useBatterySaver();
-  const [smoothLyricTime, setSmoothLyricTime] = useState<number>(currentTime);
 
-  const isLyricsVisible =
-    isFullscreenPlayerOpen && (isLyricsExpanded || activeTab === 'lyrics');
-
-  useEffect(() => {
-    if (!isLyricsVisible || !isPlaying || batterySaverActive) {
-      setSmoothLyricTime(currentTime);
-      return;
-    }
-
-    let rafId = 0;
-    let mounted = true;
-    const tick = () => {
-      if (!mounted) return;
-      const engineTime = audioEngine.getCurrentTime();
-      setSmoothLyricTime(engineTime > 0 ? engineTime : currentTime);
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => {
-      mounted = false;
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [isLyricsVisible, isPlaying, batterySaverActive, currentTime, currentTrack?.id]);
-
-  const effectiveLyricTime =
-    isLyricsVisible && isPlaying && !batterySaverActive ? smoothLyricTime : currentTime;
   const effectiveDuration = Math.max(duration || 0, currentTrack?.durationSeconds || 0);
 
   const localParsedLyrics = useMemo(() => parseLrc(currentTrack?.lyrics), [currentTrack?.lyrics]);
@@ -208,32 +169,9 @@ export const FullscreenPlayerModal: React.FC = () => {
       ? 'track'
       : 'none';
 
-  const activeLyricIndex = useMemo(
-    () => (parsedLyrics.isSynced ? getActiveLrcIndex(parsedLyrics.lines, effectiveLyricTime, 0.08) : -1),
-    [parsedLyrics, effectiveLyricTime]
-  );
-
-  const activeLineTiming = useMemo(() => {
-    if (!parsedLyrics.isSynced || activeLyricIndex < 0) return null;
-    return getLineTimingState(
-      parsedLyrics.lines,
-      activeLyricIndex,
-      effectiveLyricTime,
-      effectiveDuration
-    );
-  }, [parsedLyrics, activeLyricIndex, effectiveLyricTime, effectiveDuration]);
-
-  const plainLyricsProgress = useMemo(() => {
-    if (parsedLyrics.isSynced || !parsedLyrics.hasLyrics) {
-      return { activeIndex: -1, lineProgress: 0 };
-    }
-    return getPlainLyricsProgress(parsedLyrics.plainLines, effectiveLyricTime, effectiveDuration);
-  }, [parsedLyrics, effectiveLyricTime, effectiveDuration]);
-
   useEffect(() => {
-    setManualScrollPaused(false);
-    setCopiedLyrics(false);
-  }, [currentTrack?.id, activeTab]);
+    setLyricsRetryTick(0);
+  }, [currentTrack?.id]);
 
   // Fetch synced lyrics whenever FullscreenPlayer opens or Lyrics tab is active
   useEffect(() => {
@@ -259,29 +197,6 @@ export const FullscreenPlayerModal: React.FC = () => {
       controller.abort();
     };
   }, [isFullscreenPlayerOpen, currentTrack?.id, isLyricsExpanded, activeTab, lyricsRetryTick]);
-
-  // Auto-scroll active line into center view unless user just scrolled manually
-  useEffect(() => {
-    if (!isLyricsVisible || manualScrollPaused) return;
-    if (parsedLyrics.isSynced && activeLyricIndex >= 0) {
-      activeLyricLineRef.current?.scrollIntoView({
-        behavior: batterySaverActive ? 'auto' : 'smooth',
-        block: 'center',
-      });
-    } else if (!parsedLyrics.isSynced && plainLyricsProgress.activeIndex >= 0) {
-      activePlainLineRef.current?.scrollIntoView({
-        behavior: batterySaverActive ? 'auto' : 'smooth',
-        block: 'center',
-      });
-    }
-  }, [
-    activeLyricIndex,
-    plainLyricsProgress.activeIndex,
-    parsedLyrics.isSynced,
-    isLyricsVisible,
-    manualScrollPaused,
-    batterySaverActive,
-  ]);
 
   // Extract dominant color from album cover for background tint
   useEffect(() => {
@@ -384,9 +299,6 @@ export const FullscreenPlayerModal: React.FC = () => {
     return () => {
       if (artCommitTimerRef.current !== null) {
         window.clearTimeout(artCommitTimerRef.current);
-      }
-      if (manualScrollTimerRef.current !== null) {
-        window.clearTimeout(manualScrollTimerRef.current);
       }
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
@@ -692,7 +604,6 @@ export const FullscreenPlayerModal: React.FC = () => {
 
   const handleToggleExpandLyrics = () => {
     triggerHaptic('tap');
-    setManualScrollPaused(false);
     setIsLyricsExpanded((prev) => {
       const next = !prev;
       if (next && activeTab !== 'playing') {
@@ -700,16 +611,6 @@ export const FullscreenPlayerModal: React.FC = () => {
       }
       return next;
     });
-  };
-
-  const handleLyricsWheelOrTouch = () => {
-    setManualScrollPaused(true);
-    if (manualScrollTimerRef.current !== null) {
-      window.clearTimeout(manualScrollTimerRef.current);
-    }
-    manualScrollTimerRef.current = window.setTimeout(() => {
-      setManualScrollPaused(false);
-    }, 3500);
   };
 
   const hasUploadedArtwork = Boolean(
@@ -1591,33 +1492,6 @@ export const FullscreenPlayerModal: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {parsedLyrics.hasLyrics && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const raw =
-                          (resolvedLyrics && resolvedLyrics.trackId === currentTrack.id
-                            ? resolvedLyrics.rawLyrics
-                            : currentTrack.lyrics) || '';
-                        const clean = stripLrcTimestamps(raw) || raw;
-                        if (!clean) return;
-                        navigator.clipboard?.writeText(clean).catch(() => {});
-                        setCopiedLyrics(true);
-                        showToast(isNy ? 'Mawu akopedwa' : 'Lyrics copied');
-                        window.setTimeout(() => setCopiedLyrics(false), 2000);
-                      }}
-                      className="inline-flex items-center justify-center rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white cursor-pointer min-h-[44px] min-w-[44px] px-2.5"
-                      title={isNy ? 'Koperani mawu' : 'Copy lyrics'}
-                      aria-label={isNy ? 'Koperani mawu' : 'Copy lyrics'}
-                    >
-                      {copiedLyrics ? (
-                        <Check className="w-4 h-4 text-[#C6FF3D]" />
-                      ) : (
-                        <Copy className="w-4 h-4" />
-                      )}
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={handleToggleExpandLyrics}
@@ -1629,170 +1503,21 @@ export const FullscreenPlayerModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Scrollable Time-Synced Lyrics Sheet */}
-              <div
-                onWheel={handleLyricsWheelOrTouch}
-                onTouchMove={handleLyricsWheelOrTouch}
-                className="flex-1 overflow-y-auto px-1 py-4 space-y-2.5 scrollbar-none"
-              >
-                {isFetchingLyrics && !parsedLyrics.hasLyrics ? (
-                  <div className="py-16 flex flex-col items-center justify-center gap-3 text-white/70 text-xs">
-                    <Loader2 className="w-6 h-6 animate-spin text-[#C6FF3D]" />
-                    <span>{t('loading_lyrics', 'Finding synced lyrics...')}</span>
-                  </div>
-                ) : !parsedLyrics.hasLyrics ? (
-                  <div className="py-16 text-center space-y-3">
-                    <AlignLeft className="w-8 h-8 text-white/35 mx-auto" />
-                    <p className="text-sm font-bold text-white">
-                      {t('no_lyrics_yet', 'No synced lyrics available for this song yet.')}
-                    </p>
-                    <p className="text-xs text-white/60 max-w-xs mx-auto">
-                      {isNy
-                        ? 'Mawu a nyimboyi akaikidwa ndi woimba kapena kupezeka pa intaneti adzaoneka apa.'
-                        : 'Once the artist adds lyrics or timed lyrics match this release, lines highlight in real time.'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setLyricsRetryTick((n) => n + 1)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white cursor-pointer min-h-[44px]"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{t('try_again', 'Try again')}</span>
-                    </button>
-                  </div>
-                ) : parsedLyrics.isSynced ? (
-                  <>
-                    {activeLyricIndex < 0 && parsedLyrics.lines.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('tap');
-                          setManualScrollPaused(false);
-                          seekTo(parsedLyrics.lines[0].timeSeconds);
-                        }}
-                        className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-left transition cursor-pointer min-h-[48px] mb-2"
-                      >
-                        <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/80">
-                          <Music2 className="w-4 h-4 text-[#C6FF3D] shrink-0" />
-                          <span>
-                            {isNy
-                              ? `Chiyambi cha zida · Mawu ayamba pa ${formatLrcTimestamp(parsedLyrics.lines[0].timeSeconds)}`
-                              : `Instrumental intro · First verse at ${formatLrcTimestamp(parsedLyrics.lines[0].timeSeconds)}`}
-                          </span>
-                        </span>
-                        <span className="text-[11px] font-mono text-[#C6FF3D] shrink-0">
-                          {isNy ? 'Pitani' : 'Jump'}
-                        </span>
-                      </button>
-                    )}
-
-                    {parsedLyrics.lines.map((line, idx) => {
-                      const isActiveLine = idx === activeLyricIndex;
-                      const isPast = activeLyricIndex >= 0 && idx < activeLyricIndex;
-                      return (
-                        <button
-                          key={`${idx}-${line.timeSeconds}`}
-                          ref={isActiveLine ? activeLyricLineRef : undefined}
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('tap');
-                            setManualScrollPaused(false);
-                            seekTo(line.timeSeconds);
-                          }}
-                          className={`group flex flex-col gap-1.5 w-full text-left transition-all duration-150 leading-snug cursor-pointer px-3.5 py-2.5 rounded-2xl min-h-[44px] ${
-                            isActiveLine
-                              ? 'bg-white/[0.1] border border-[#C6FF3D]/30 text-xl sm:text-2xl font-extrabold shadow-lg'
-                              : isPast
-                              ? 'text-base sm:text-lg font-bold text-white/40 hover:text-white/75 hover:bg-white/[0.04]'
-                              : 'text-base sm:text-lg font-bold text-white/80 hover:text-white hover:bg-white/[0.04]'
-                          }`}
-                        >
-                          <div className="flex items-baseline justify-between gap-3 w-full">
-                            <span className="flex-1">
-                              {isActiveLine && activeLineTiming && activeLineTiming.words.length > 0 ? (
-                                activeLineTiming.words.map((word, wIdx) => (
-                                  <React.Fragment key={wIdx}>
-                                    <span
-                                      className={`inline-block transition-transform duration-150 ${
-                                        word.state === 'sung'
-                                          ? 'text-[#C6FF3D]'
-                                          : word.state === 'active'
-                                          ? 'text-white font-black scale-[1.03] underline decoration-[#C6FF3D] decoration-2 underline-offset-4'
-                                          : 'text-white/55'
-                                      }`}
-                                    >
-                                      {word.text}
-                                    </span>
-                                    {word.trailingSpace}
-                                  </React.Fragment>
-                                ))
-                              ) : (
-                                line.text
-                              )}
-                            </span>
-                            <span
-                              className={`text-[11px] font-mono tabular-nums shrink-0 transition-opacity ${
-                                isActiveLine
-                                  ? 'text-[#C6FF3D]/95 opacity-100'
-                                  : 'text-white/40 opacity-60 group-hover:opacity-100'
-                              }`}
-                            >
-                              {formatLrcTimestamp(line.timeSeconds)}
-                            </span>
-                          </div>
-                          {isActiveLine && activeLineTiming && (
-                            <div className="w-full h-0.5 rounded-full bg-white/15 overflow-hidden">
-                              <div
-                                className="h-full bg-[#C6FF3D] rounded-full"
-                                style={{ width: `${Math.round(activeLineTiming.lineProgress * 100)}%` }}
-                              />
-                            </div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </>
-                ) : (
-                  parsedLyrics.plainLines.map((line, idx) => {
-                    const isActivePlain = idx === plainLyricsProgress.activeIndex;
-                    const isPastPlain =
-                      plainLyricsProgress.activeIndex >= 0 && idx < plainLyricsProgress.activeIndex;
-                    return (
-                      <p
-                        key={`${idx}-${line.slice(0, 12)}`}
-                        ref={isActivePlain ? activePlainLineRef : undefined}
-                        className={`text-lg sm:text-xl leading-relaxed px-3 py-1.5 rounded-xl transition ${
-                          isActivePlain
-                            ? 'bg-white/[0.08] font-extrabold text-[#C6FF3D]'
-                            : isPastPlain
-                            ? 'font-semibold text-white/45'
-                            : 'font-semibold text-white/85'
-                        }`}
-                      >
-                        {line}
-                      </p>
-                    );
-                  })
-                )}
-              </div>
-
-              {manualScrollPaused && parsedLyrics.isSynced && activeLyricIndex >= 0 && (
-                <div className="flex justify-center shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualScrollPaused(false);
-                      activeLyricLineRef.current?.scrollIntoView({
-                        behavior: 'smooth',
-                        block: 'center',
-                      });
-                    }}
-                    className="px-4 py-2 rounded-xl bg-[#C6FF3D] text-[#0A0B0A] text-xs font-bold shadow-lg cursor-pointer min-h-[44px]"
-                  >
-                    {t('sync_to_playing', 'Sync to current line')}
-                  </button>
-                </div>
-              )}
+              <SyncedLyricsStage
+                trackId={currentTrack.id}
+                trackTitle={currentTrack.title}
+                trackArtist={currentTrack.artistName}
+                parsedLyrics={parsedLyrics}
+                lyricsSource={lyricsSource}
+                isFetchingLyrics={isFetchingLyrics}
+                isPlaying={isPlaying}
+                currentTime={currentTime}
+                duration={effectiveDuration}
+                batterySaverActive={batterySaverActive}
+                variant="expanded"
+                onSeekTo={seekTo}
+                onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
+              />
 
               {/* Compact Bottom Scrubber & Play Control */}
               <div className="shrink-0 pt-3 border-t border-white/10 space-y-2.5">
@@ -1888,32 +1613,6 @@ export const FullscreenPlayerModal: React.FC = () => {
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {parsedLyrics.hasLyrics && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const raw =
-                        (resolvedLyrics && resolvedLyrics.trackId === currentTrack.id
-                          ? resolvedLyrics.rawLyrics
-                          : currentTrack.lyrics) || '';
-                      const clean = stripLrcTimestamps(raw) || raw;
-                      if (!clean) return;
-                      navigator.clipboard?.writeText(clean).catch(() => {});
-                      setCopiedLyrics(true);
-                      showToast(isNy ? 'Mawu akopedwa' : 'Lyrics copied');
-                      window.setTimeout(() => setCopiedLyrics(false), 2000);
-                    }}
-                    className="inline-flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer min-h-[40px] min-w-[40px]"
-                    title={isNy ? 'Koperani mawu' : 'Copy lyrics'}
-                    aria-label={isNy ? 'Koperani mawu' : 'Copy lyrics'}
-                  >
-                    {copiedLyrics ? (
-                      <Check className="w-3.5 h-3.5 text-[#C6FF3D]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={handleToggleExpandLyrics}
@@ -1925,182 +1624,21 @@ export const FullscreenPlayerModal: React.FC = () => {
               </div>
             </div>
 
-            {parsedLyrics.isSynced && (
-              <div className="flex items-center justify-between gap-2 text-[11px] text-white/60 shrink-0">
-                <span>
-                  {isNy ? 'Dinani mzere uliwonse kuti mulumphileko' : 'Tap any line to jump to that moment'}
-                </span>
-                {parsedLyrics.metadata.by && (
-                  <span className="truncate font-mono text-white/45">
-                    LRC · {parsedLyrics.metadata.by}
-                  </span>
-                )}
-              </div>
-            )}
-
-            <div
-              onWheel={handleLyricsWheelOrTouch}
-              onTouchMove={handleLyricsWheelOrTouch}
-              className="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-none"
-            >
-              {isFetchingLyrics && !parsedLyrics.hasLyrics ? (
-                <div className="py-14 flex flex-col items-center justify-center gap-3 text-white/70 text-xs">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#C6FF3D]" />
-                  <span>{t('loading_lyrics', 'Finding synced lyrics...')}</span>
-                </div>
-              ) : !parsedLyrics.hasLyrics ? (
-                <div className="py-12 text-center space-y-2.5">
-                  <AlignLeft className="w-7 h-7 text-white/35 mx-auto" />
-                  <p className="text-sm font-bold text-white">
-                    {t('no_lyrics_yet', 'No synced lyrics available for this song yet.')}
-                  </p>
-                  <p className="text-xs text-white/60 max-w-xs mx-auto">
-                    {isNy
-                      ? 'Mawu a nyimboyi akaikidwa ndi woimba kapena kupezeka pa intaneti adzaoneka apa.'
-                      : 'Once the artist adds plain or LRC timed lyrics, they appear here automatically.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setLyricsRetryTick((n) => n + 1)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer min-h-[44px]"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{t('try_again', 'Try again')}</span>
-                  </button>
-                </div>
-              ) : parsedLyrics.isSynced ? (
-                <>
-                  {activeLyricIndex < 0 && parsedLyrics.lines.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('tap');
-                        setManualScrollPaused(false);
-                        seekTo(parsedLyrics.lines[0].timeSeconds);
-                      }}
-                      className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/10 text-left transition cursor-pointer min-h-[44px]"
-                    >
-                      <span className="inline-flex items-center gap-2 text-xs text-white/80">
-                        <Music2 className="w-3.5 h-3.5 text-[#C6FF3D] shrink-0" />
-                        <span>
-                          {isNy
-                            ? `Chiyambi cha zida · ${formatLrcTimestamp(parsedLyrics.lines[0].timeSeconds)}`
-                            : `Instrumental intro · Starts at ${formatLrcTimestamp(parsedLyrics.lines[0].timeSeconds)}`}
-                        </span>
-                      </span>
-                      <span className="text-[11px] font-mono text-[#C6FF3D] shrink-0">
-                        {isNy ? 'Pitani' : 'Jump'}
-                      </span>
-                    </button>
-                  )}
-
-                  {parsedLyrics.lines.map((line, idx) => {
-                    const isActiveLine = idx === activeLyricIndex;
-                    const isPast = activeLyricIndex >= 0 && idx < activeLyricIndex;
-                    return (
-                      <button
-                        key={`${idx}-${line.timeSeconds}`}
-                        ref={isActiveLine ? activeLyricLineRef : undefined}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('tap');
-                          setManualScrollPaused(false);
-                          seekTo(line.timeSeconds);
-                        }}
-                        className={`group flex flex-col gap-1 w-full text-left transition leading-relaxed cursor-pointer px-3 py-2 rounded-xl min-h-[44px] ${
-                          isActiveLine
-                            ? 'bg-white/[0.1] border border-[#C6FF3D]/30 text-lg sm:text-xl font-extrabold'
-                            : isPast
-                            ? 'text-base font-bold text-white/40 hover:text-white/75 hover:bg-white/[0.04]'
-                            : 'text-base font-bold text-white/75 hover:text-white hover:bg-white/[0.04]'
-                        }`}
-                      >
-                        <div className="flex items-baseline justify-between gap-3 w-full">
-                          <span className="flex-1">
-                            {isActiveLine && activeLineTiming && activeLineTiming.words.length > 0 ? (
-                              activeLineTiming.words.map((word, wIdx) => (
-                                <React.Fragment key={wIdx}>
-                                  <span
-                                    className={`inline-block transition-transform duration-150 ${
-                                      word.state === 'sung'
-                                        ? 'text-[#C6FF3D]'
-                                        : word.state === 'active'
-                                        ? 'text-white font-black scale-[1.03] underline decoration-[#C6FF3D] decoration-2 underline-offset-4'
-                                        : 'text-white/55'
-                                    }`}
-                                  >
-                                    {word.text}
-                                  </span>
-                                  {word.trailingSpace}
-                                </React.Fragment>
-                              ))
-                            ) : (
-                              line.text
-                            )}
-                          </span>
-                          <span
-                            className={`text-[11px] font-mono tabular-nums shrink-0 ${
-                              isActiveLine
-                                ? 'text-[#C6FF3D]/95'
-                                : 'text-white/35 group-hover:text-white/70'
-                            }`}
-                          >
-                            {formatLrcTimestamp(line.timeSeconds)}
-                          </span>
-                        </div>
-                        {isActiveLine && activeLineTiming && (
-                          <div className="w-full h-0.5 rounded-full bg-white/15 overflow-hidden">
-                            <div
-                              className="h-full bg-[#C6FF3D] rounded-full"
-                              style={{ width: `${Math.round(activeLineTiming.lineProgress * 100)}%` }}
-                            />
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </>
-              ) : (
-                parsedLyrics.plainLines.map((line, idx) => {
-                  const isActivePlain = idx === plainLyricsProgress.activeIndex;
-                  const isPastPlain =
-                    plainLyricsProgress.activeIndex >= 0 && idx < plainLyricsProgress.activeIndex;
-                  return (
-                    <p
-                      key={`${idx}-${line.slice(0, 12)}`}
-                      ref={isActivePlain ? activePlainLineRef : undefined}
-                      className={`text-base sm:text-lg leading-relaxed px-2.5 py-1 rounded-xl transition ${
-                        isActivePlain
-                          ? 'bg-white/[0.08] font-extrabold text-[#C6FF3D]'
-                          : isPastPlain
-                          ? 'font-semibold text-white/45'
-                          : 'font-semibold text-white/85'
-                      }`}
-                    >
-                      {line}
-                    </p>
-                  );
-                })
-              )}
-            </div>
-
-            {manualScrollPaused && parsedLyrics.isSynced && activeLyricIndex >= 0 && (
-              <div className="flex justify-center pt-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManualScrollPaused(false);
-                    activeLyricLineRef.current?.scrollIntoView({
-                      behavior: 'smooth',
-                      block: 'center',
-                    });
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-[#C6FF3D] text-[#0A0B0A] text-xs font-bold shadow-lg cursor-pointer min-h-[40px]"
-                >
-                  {t('sync_to_playing', 'Sync to current line')}
-                </button>
-              </div>
-            )}
+            <SyncedLyricsStage
+              trackId={currentTrack.id}
+              trackTitle={currentTrack.title}
+              trackArtist={currentTrack.artistName}
+              parsedLyrics={parsedLyrics}
+              lyricsSource={lyricsSource}
+              isFetchingLyrics={isFetchingLyrics}
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={effectiveDuration}
+              batterySaverActive={batterySaverActive}
+              variant="tab"
+              onSeekTo={seekTo}
+              onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
+            />
           </div>
         )}
 

@@ -25,6 +25,15 @@ export interface LineTimingState {
 const TIMESTAMP_GLOBAL_REGEX = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
 const WORD_TAG_REGEX = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
 const METADATA_TAG_REGEX = /^\[(ti|ar|al|by|au|length|re|ve|offset):(.*)\]$/i;
+const INSTRUMENTAL_MARKER_REGEX =
+  /^(?:\[|\(|♪|🎶|🎵|\s)*(?:instrumental(?:\s+(?:intro|break|interlude|solo|outro))?|beat\s*(?:intro|plays|playing)?|intro\s*beat|music\s*only|interlude|zida\s*zokha|chiyambi\s*cha\s*zida|♪+|🎶+|🎵+|\.\.\.|—|-){1,2}(?:\]|\)|♪|🎶|🎵|\s)*$/i;
+
+export function isInstrumentalLyricText(text?: string | null): boolean {
+  if (!text) return true;
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  return INSTRUMENTAL_MARKER_REGEX.test(trimmed);
+}
 
 function parseTimestampMatch(minsStr: string, secsStr: string, fracStr?: string): number {
   const mins = parseInt(minsStr, 10);
@@ -140,26 +149,30 @@ export function parseLrc(rawLyrics?: string | null): ParsedLyrics {
         for (const ts of timestamps) {
           const { cleanText, words } = parseEnhancedWordTokens(rawBody, ts);
           if (cleanText) {
+            const isBeatMarker = isInstrumentalLyricText(cleanText);
             syncedLines.push({
               timeSeconds: ts,
-              text: cleanText,
-              ...(words ? { words } : {}),
+              text: isBeatMarker ? '🎶' : cleanText,
+              ...(isBeatMarker ? { isInstrumental: true } : words ? { words } : {}),
             });
           }
         }
       }
     } else {
       const cleanedPlain = line.replace(WORD_TAG_REGEX, ' ').replace(/\s{2,}/g, ' ').trim();
-      if (cleanedPlain) plainLines.push(cleanedPlain);
+      if (cleanedPlain) {
+        plainLines.push(isInstrumentalLyricText(cleanedPlain) ? '🎶' : cleanedPlain);
+      }
     }
   }
 
   if (syncedLines.length > 0) {
     const offsetSeconds = (metadata.offsetMs || 0) / 1000;
-    const adjusted = syncedLines
+    const sorted = syncedLines
       .map((item) => ({
         timeSeconds: Math.max(0, item.timeSeconds + offsetSeconds),
         text: item.text,
+        ...(item.isInstrumental ? { isInstrumental: true } : {}),
         ...(item.words
           ? {
               words: item.words.map((w) => ({
@@ -171,11 +184,29 @@ export function parseLrc(rawLyrics?: string | null): ParsedLyrics {
       }))
       .sort((a, b) => a.timeSeconds - b.timeSeconds);
 
+    // Group bilingual / translated LRC lines sharing the same timestamp cleanly
+    const grouped: LrcLine[] = [];
+    for (const item of sorted) {
+      const prev = grouped[grouped.length - 1];
+      if (
+        prev &&
+        Math.abs(item.timeSeconds - prev.timeSeconds) <= 0.06 &&
+        !prev.isInstrumental &&
+        !item.isInstrumental &&
+        !prev.translation &&
+        item.text.toLowerCase() !== prev.text.toLowerCase()
+      ) {
+        prev.translation = item.text;
+        continue;
+      }
+      grouped.push(item);
+    }
+
     return {
       hasLyrics: true,
       isSynced: true,
-      lines: adjusted,
-      plainLines: adjusted.map((l) => l.text),
+      lines: grouped,
+      plainLines: grouped.map((l) => (l.translation ? `${l.text}\n${l.translation}` : l.text)),
       metadata,
     };
   }
@@ -213,7 +244,7 @@ export function getLineTimingState(
   trackDurationSeconds: number
 ): LineTimingState {
   const line = lines[lineIndex];
-  if (!line) {
+  if (!line || line.isInstrumental) {
     return { lineProgress: 0, words: [] };
   }
 

@@ -14,7 +14,7 @@ import {
   Share2,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { useAudio } from '../../context/AudioContext';
+import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
@@ -48,8 +48,6 @@ export const TrackPublicPageView: React.FC = () => {
     playTrack,
     togglePlayPause,
     seekTo,
-    currentTime,
-    duration,
     downloadTrack,
     savedTrackIds,
     toggleSaveTrack,
@@ -57,6 +55,7 @@ export const TrackPublicPageView: React.FC = () => {
     setActiveDetailTrack,
     setActiveShareTrack,
   } = useAudio();
+  const { currentTime, duration } = usePlaybackTime();
 
   const { currentUser, toggleLikeTrack } = useAuth();
   const { showToast } = useToast();

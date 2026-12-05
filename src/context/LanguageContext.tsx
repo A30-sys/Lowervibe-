@@ -930,6 +930,7 @@ interface LanguageContextType {
   t: (key: string, fallback?: string, vars?: Record<string, string | number>) => string;
   currentLanguage: LanguageOption;
   availableLanguages: LanguageOption[];
+  languageSwitchTick: number;
 }
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
@@ -943,6 +944,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {}
     return 'en';
   });
+  const [languageSwitchTick, setLanguageSwitchTick] = useState(0);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -951,6 +953,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [language]);
 
   const setLanguage = (lang: Language) => {
+    if (lang !== language) {
+      setLanguageSwitchTick((n) => n + 1);
+    }
     setLanguageState(lang);
     try {
       localStorage.setItem(LANG_STORAGE_KEY, lang);
@@ -976,6 +981,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         t,
         currentLanguage,
         availableLanguages: LANGUAGES,
+        languageSwitchTick,
       }}
     >
       {children}
@@ -993,6 +999,7 @@ export const useLanguage = () => {
         interpolateTranslation(TRANSLATIONS.en[key] || fallback || key, vars),
       currentLanguage: LANGUAGES[0],
       availableLanguages: LANGUAGES,
+      languageSwitchTick: 0,
     };
   }
   return context;

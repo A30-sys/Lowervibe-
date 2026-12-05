@@ -21,7 +21,9 @@ import {
   Heart,
   Image as ImageIcon,
   Info,
+  Loader2,
   Lock,
+  Mic2,
   Music,
   Pause,
   Play,
@@ -68,12 +70,13 @@ import {
   uploadValidatedTrackAudio,
   validateTrack,
 } from '../../services/uploadService';
+import { clearCachedTrackLyrics, syncArtistLyricsToBeat } from '../../services/lyricsService';
 import { verifyServerToken } from '../../services/payoutTokenService';
 import { PayoutProviderType, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG, LOWERVIBE_ICON_ARTWORK } from '../../utils/artworkFallback';
 import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
-import { formatLrcTimestamp, parseLrc } from '../../utils/lrcParser';
+import { parseLrc } from '../../utils/lrcParser';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from '../common/MoodSelectOrCustom';
@@ -511,8 +514,10 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
   const [genre, setGenre] = useState('Afro-Fusion');
   const [region, setRegion] = useState(currentUser?.country || 'Malawi');
   const [mood, setMood] = useState('');
-  const [bpm, setBpm] = useState('110');
+  const [bpm, setBpm] = useState('');
   const [lyrics, setLyrics] = useState('');
+  const [detectedSongLanguage, setDetectedSongLanguage] = useState<string | null>(null);
+  const [isRecognizingLyrics, setIsRecognizingLyrics] = useState(false);
   const [story, setStory] = useState('');
 
   const [isUploading, setIsUploading] = useState(false);
@@ -531,6 +536,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
   const [editMood, setEditMood] = useState('');
   const [editStory, setEditStory] = useState('');
   const [editLyrics, setEditLyrics] = useState('');
+  const [isDetectingEditLyrics, setIsDetectingEditLyrics] = useState(false);
   const [savingTrackId, setSavingTrackId] = useState<string | null>(null);
   const [togglingTrackId, setTogglingTrackId] = useState<string | null>(null);
   const [deletingTrackId, setDeletingTrackId] = useState<string | null>(null);
@@ -579,17 +585,77 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     }
   };
 
+  const runBeatSyncForLyrics = async (
+    targetFile: File | null,
+    targetUrl: string,
+    metaOverride: ExtractedAudioMetadata | null
+  ): Promise<void> => {
+    const cleanText = lyrics.trim();
+    if (!cleanText) {
+      showNotice(
+        isNy
+          ? 'Lembani mawu enieni a nyimboyo kaye kuti LOWERVIBE izindikire pamene beat yayamba ndi kuwayanjanitsa.'
+          : 'Write your real lyrics first so LOWERVIBE can detect where the beat starts and sync them.',
+        'err'
+      );
+      return;
+    }
+    if (!targetFile && !targetUrl) {
+      showNotice(
+        isNy ? 'Sankhani fayilo kapena ulalo wa nyimbo kaye.' : 'Add an audio file or stream link first.',
+        'err'
+      );
+      return;
+    }
+
+    setIsRecognizingLyrics(true);
+    try {
+      const res = await syncArtistLyricsToBeat({
+        lyrics: cleanText,
+        audioFile: targetFile,
+        audioUrl: targetFile ? undefined : targetUrl,
+        title: title.trim() || targetFile?.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim(),
+        artistName: currentArtist?.name || currentUser?.name,
+        durationSeconds: metaOverride?.durationSeconds || probedUrlDuration || 0,
+      });
+      setLyrics(res.rawLyrics);
+      setDetectedSongLanguage(res.detectedLanguage);
+      const beatLabel = formatTime(Math.round(res.beatStartSeconds));
+      const vocalLabel = formatTime(Math.round(res.vocalStartSeconds));
+      showNotice(
+        isNy
+          ? `Mawu ayanjanitsidwa ndi beat (${beatLabel} · Mawu ${vocalLabel}).`
+          : `Lyrics synced to beat (${beatLabel} · Vocals ${vocalLabel}).`
+      );
+    } catch (err) {
+      showNotice(
+        err instanceof Error
+          ? err.message
+          : isNy
+          ? 'Sitinathe kuyanjanitsa mawu ndi beat.'
+          : 'Could not sync lyrics to beat right now.',
+        'err'
+      );
+    } finally {
+      setIsRecognizingLyrics(false);
+    }
+  };
+
   // Handlers
   const handleAudioFile = async (file: File) => {
     setUploadError(null);
     setDuplicateAudioMatch(null);
     setExtractedMeta(null);
+    setDetectedSongLanguage(null);
     setAudioFile(null);
     setIsAnalyzingAudio(true);
     try {
       const validated = await validateTrack(file);
       setAudioFile(validated.file);
       setExtractedMeta(validated.metadata);
+      if (validated.metadata.bpm && (!bpm.trim() || bpm === '110')) {
+        setBpm(String(validated.metadata.bpm));
+      }
       if (!title.trim()) {
         setTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim());
       }
@@ -663,7 +729,10 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     setRightsConfirmed(false);
     setTitle('');
     setMood('');
+    setBpm('');
     setLyrics('');
+    setDetectedSongLanguage(null);
+    setIsRecognizingLyrics(false);
     setStory('');
     setUploadProgress(0);
     setIsUploadPaused(false);
@@ -850,6 +919,33 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
         durationSeconds = probedRes.durationSeconds;
       }
 
+      let resolvedLyricsText = lyrics.trim();
+      let resolvedSongLanguage = detectedSongLanguage || undefined;
+      if (resolvedLyricsText && !parseLrc(resolvedLyricsText).isSynced && (audioFile || finalAudioUrl)) {
+        setUploadStatusText(
+          isNy
+            ? 'Kuzindikira pamene beat yayamba ndi kuyanjanitsa mawu...'
+            : 'Detecting beat start & syncing artist lyrics...'
+        );
+        try {
+          const synced = await Promise.race([
+            syncArtistLyricsToBeat({
+              lyrics: resolvedLyricsText,
+              audioFile: audioFile || undefined,
+              audioUrl: !audioFile ? finalAudioUrl : undefined,
+              title: title.trim(),
+              artistName,
+              durationSeconds,
+            }),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 12_000)),
+          ]);
+          if (synced?.rawLyrics) resolvedLyricsText = synced.rawLyrics;
+          if (synced?.detectedLanguage) resolvedSongLanguage = synced.detectedLanguage;
+        } catch {
+          // Keep artist's original lyrics cleanly if sync times out
+        }
+      }
+
       setUploadStatusText(isNy ? 'Kusunga zambiri za nyimbo...' : 'Saving track details...');
       setUploadProgress(96);
       const canonicalGenre = normalizeGenreCategory(genre);
@@ -858,7 +954,9 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
       });
 
       const resolvedDuration = Math.max(1, Math.round(durationSeconds));
-      const cleanBpm = Math.max(40, Math.min(240, parseInt(bpm, 10) || 110));
+      const cleanBpm = bpm.trim()
+        ? Math.max(40, Math.min(240, parseInt(bpm, 10) || 100))
+        : extractedMeta?.bpm || 100;
 
       const cleanMood = mood.trim();
       const savedTrack = await saveNewTrack({
@@ -887,15 +985,16 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
           fileSize: extractedMeta?.fileSizeFormatted,
           audioFormat: extractedMeta?.audioFormat,
           bpm: cleanBpm,
+          ...(resolvedSongLanguage ? { language: resolvedSongLanguage } : {}),
           checksum: extractedMeta?.audioChecksum,
-          verifiedSource: audioFile ? 'firebase_storage' : 'https_stream',
+          verifiedSource: storageAudioPath || audioFile ? 'cloud_media_storage' : 'https_stream',
         },
         genre: canonicalGenre,
         mood: cleanMood || undefined,
         region,
         vibeTags: [canonicalGenre, ...(cleanMood ? [cleanMood] : [])].filter(Boolean),
         bpm: cleanBpm,
-        lyrics: lyrics.trim() || undefined,
+        lyrics: resolvedLyricsText || undefined,
         story: story.trim() || undefined,
         downloadable: true,
         isCertified: false,
@@ -2711,6 +2810,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                         type="number"
                         min={40}
                         max={240}
+                        placeholder={isNy ? 'Zodzikonda' : 'Auto BPM'}
                         value={bpm}
                         onChange={(e) => setBpm(e.target.value)}
                         className="w-full px-3 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
@@ -2733,24 +2833,54 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-xs font-semibold text-[var(--text)]">
-                        {isNy ? 'Mawu a nyimbo kapena LRC (zosankha)' : 'Lyrics / LRC synced (optional)'}
+                        {isNy
+                          ? 'Mawu a nyimbo (Lembani nokha Chichewa kapena chilankhulo china)'
+                          : 'Lyrics (Artist-written · Chichewa & any language)'}
                       </label>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isRecognizingLyrics && (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent-text)]">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span>{isNy ? 'Kuyanjanitsa ndi beat...' : 'Syncing with beat...'}</span>
+                          </span>
+                        )}
+                        {!isRecognizingLyrics && detectedSongLanguage && (
+                          <span className="text-[11px] font-mono text-[var(--accent-text)]">
+                            {isNy ? `Chilankhulo: ${detectedSongLanguage}` : `Language: ${detectedSongLanguage}`}
+                          </span>
+                        )}
                         {(() => {
                           const p = parseLrc(lyrics);
                           if (!p.hasLyrics) return null;
                           return (
-                            <span className="text-[11px] font-mono text-[var(--accent-text)] tabular-nums">
+                            <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
                               {p.isSynced
                                 ? isNy
-                                  ? `LRC · Mizere ${p.lines.length} (${formatLrcTimestamp(p.lines[0].timeSeconds)}–${formatLrcTimestamp(p.lines[p.lines.length - 1].timeSeconds)})`
+                                  ? `LRC · Mizere ${p.lines.length}`
                                   : `Synced LRC · ${p.lines.length} lines`
                                 : isNy
-                                ? `Mawu wamba · Mizere ${p.plainLines.length}`
-                                : `Plain text · ${p.plainLines.length} lines`}
+                                ? `Mizere ${p.plainLines.length}`
+                                : `${p.plainLines.length} lines`}
                             </span>
                           );
                         })()}
+                        {(audioFile || isValidHttpsUrl(audioUrlInput)) && (
+                          <button
+                            type="button"
+                            disabled={isRecognizingLyrics}
+                            onClick={() =>
+                              void runBeatSyncForLyrics(
+                                audioFile,
+                                audioUrlInput.trim(),
+                                extractedMeta
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 hover:bg-[var(--accent)]/25 border border-[var(--accent)]/35 text-[11px] font-bold text-[var(--accent-text)] cursor-pointer transition disabled:opacity-50"
+                          >
+                            <Mic2 className="w-3 h-3" />
+                            <span>{isNy ? 'Gwirizanitsani ndi beat' : 'Sync to beat'}</span>
+                          </button>
+                        )}
                         <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer transition">
                           <AlignLeft className="w-3 h-3 text-[var(--accent-text)]" />
                           <span>{isNy ? 'Tengani .lrc' : 'Import .lrc / .txt'}</span>
@@ -2777,8 +2907,8 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                       onChange={(e) => setLyrics(e.target.value)}
                       placeholder={
                         isNy
-                          ? 'Ikani mawu a nyimbo kapena LRC (mwachitsanzo: [00:12.40] Mzere woyamba)...'
-                          : 'Paste plain lyrics or LRC time-coded lyrics (e.g. [00:12.40] First line)...'
+                          ? 'Lembani mawu enieni a Chichewa kapena chilankhulo china mzere ndi mzere — LOWERVIBE idzazindikira pamene beat yayamba ndi kuwayanjanitsa...'
+                          : 'Write your real Chichewa or English lyrics line by line — LOWERVIBE detects where the beat starts and syncs them automatically...'
                       }
                       className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
                     />
@@ -3555,6 +3685,68 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                                         </span>
                                       );
                                     })()}
+                                    {track.audioUrl && (
+                                      <button
+                                        type="button"
+                                        disabled={isDetectingEditLyrics}
+                                        onClick={async () => {
+                                          if (!editLyrics.trim()) {
+                                            showNotice(
+                                              isNy
+                                                ? 'Lembani mawu enieni a nyimboyo kaye kuti agwirizane ndi beat.'
+                                                : 'Write your real lyrics first so we can sync them with the beat.',
+                                              'err'
+                                            );
+                                            return;
+                                          }
+                                          setIsDetectingEditLyrics(true);
+                                          try {
+                                            const res = await syncArtistLyricsToBeat({
+                                              lyrics: editLyrics.trim(),
+                                              audioUrl: track.audioUrl,
+                                              title: editTitle.trim() || track.title,
+                                              artistName: track.artistName,
+                                              durationSeconds: track.durationSeconds,
+                                            });
+                                            setEditLyrics(res.rawLyrics);
+                                            const beatLabel = formatTime(Math.round(res.beatStartSeconds));
+                                            const vocalLabel = formatTime(Math.round(res.vocalStartSeconds));
+                                            showNotice(
+                                              isNy
+                                                ? `Mawu ayanjanitsidwa ndi beat (${beatLabel} · Mawu ${vocalLabel}).`
+                                                : `Lyrics synced to beat (${beatLabel} · Vocals ${vocalLabel}).`
+                                            );
+                                          } catch (err) {
+                                            showNotice(
+                                              err instanceof Error
+                                                ? err.message
+                                                : isNy
+                                                ? 'Kuyanjanitsa mawu kwalephera.'
+                                                : 'Could not sync lyrics to beat.',
+                                              'err'
+                                            );
+                                          } finally {
+                                            setIsDetectingEditLyrics(false);
+                                          }
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--accent)]/12 border border-[var(--accent)]/35 text-[10.5px] font-semibold text-[var(--accent-text)] cursor-pointer disabled:opacity-50"
+                                      >
+                                        {isDetectingEditLyrics ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <Mic2 className="w-3 h-3" />
+                                        )}
+                                        <span>
+                                          {isDetectingEditLyrics
+                                            ? isNy
+                                              ? 'Ikuyanjanitsa...'
+                                              : 'Syncing...'
+                                            : isNy
+                                            ? 'Gwirizanitsani ndi beat'
+                                            : 'Sync to beat'}
+                                        </span>
+                                      </button>
+                                    )}
                                     <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[10.5px] font-semibold text-[var(--text)] cursor-pointer">
                                       <AlignLeft className="w-3 h-3 text-[var(--accent-text)]" />
                                       <span>{isNy ? 'Tengani .lrc' : 'Import .lrc'}</span>
@@ -3581,8 +3773,8 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                                   onChange={(e) => setEditLyrics(e.target.value)}
                                   placeholder={
                                     isNy
-                                      ? '[00:12.40] Mzere woyamba...'
-                                      : 'Plain lyrics or [00:12.40] LRC time-coded lines...'
+                                      ? 'Lembani mawu a Chichewa kapena [00:12.40] LRC apa...'
+                                      : 'Write real Chichewa/English lyrics or paste [00:12.40] LRC lines...'
                                   }
                                   className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
                                 />
@@ -3603,14 +3795,35 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                                     try {
                                       const nextGenre = normalizeGenreCategory(editGenre || track.genre);
                                       const nextMood = editMood.trim();
+                                      let finalEditLyrics = editLyrics.trim();
+                                      if (
+                                        finalEditLyrics &&
+                                        !parseLrc(finalEditLyrics).isSynced &&
+                                        track.audioUrl
+                                      ) {
+                                        try {
+                                          const synced = await Promise.race([
+                                            syncArtistLyricsToBeat({
+                                              lyrics: finalEditLyrics,
+                                              audioUrl: track.audioUrl,
+                                              title: editTitle.trim() || track.title,
+                                              artistName: track.artistName,
+                                              durationSeconds: track.durationSeconds,
+                                            }),
+                                            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10_000)),
+                                          ]);
+                                          if (synced?.rawLyrics) finalEditLyrics = synced.rawLyrics;
+                                        } catch {}
+                                      }
                                       await updateTrack(track.id, {
                                         title: editTitle.trim() || track.title,
                                         genre: nextGenre,
                                         mood: nextMood,
                                         vibeTags: [nextGenre, ...(nextMood ? [nextMood] : [])].filter(Boolean),
                                         story: editStory.trim(),
-                                        lyrics: editLyrics.trim(),
+                                        lyrics: finalEditLyrics,
                                       });
+                                      clearCachedTrackLyrics(track.id);
                                       setEditingTrackId(null);
                                       showNotice(isNy ? 'Nyimbo yasinthidwa.' : 'Track updated.');
                                     } catch (err) {

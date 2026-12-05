@@ -12,6 +12,7 @@ import {
   collection,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -328,8 +329,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const isVerifiedAdmin = isVerifiedAdminGoogleSession(fbUser);
     try {
       const appsTarget = isVerifiedAdmin
-        ? collection(db, 'applications')
-        : query(collection(db, 'applications'), where('userId', '==', fbUser.uid));
+        ? query(collection(db, 'applications'), limit(150))
+        : query(collection(db, 'applications'), where('userId', '==', fbUser.uid), limit(50));
       const unsub = onSnapshot(
         appsTarget,
         (snapshot) => {

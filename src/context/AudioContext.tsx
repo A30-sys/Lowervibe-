@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   collection,
   deleteDoc,
@@ -15,7 +15,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, formatFirebaseError, handleFirestoreError, OperationType, testFirestoreConnection } from '../services/firebase';
+import { auth, db, formatFirebaseError, testFirestoreConnection } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
 import {
   getAudioBlobUrl,
@@ -117,8 +117,6 @@ interface AudioContextType {
   isMiniPlayerVisible: boolean;
   hasPlayedInSession: boolean;
   resumedFromStorage: boolean;
-  currentTime: number;
-  duration: number;
   volume: number;
   isMuted: boolean;
   repeatMode: RepeatMode;
@@ -498,6 +496,60 @@ function clearMediaSessionMetadata() {
   });
 }
 
+interface PlaybackTimeSnapshot {
+  currentTime: number;
+  duration: number;
+}
+
+let playbackTimeSnapshot: PlaybackTimeSnapshot = (() => {
+  const pinned = getPinnedPlayerSession();
+  return {
+    currentTime: pinned.pinned ? pinned.currentTime : 0,
+    duration: pinned.pinned ? pinned.duration || pinned.track?.durationSeconds || 0 : 0,
+  };
+})();
+
+const playbackTimeListeners = new Set<() => void>();
+
+function setPlaybackTimeSnapshot(nextTime: number, nextDuration?: number) {
+  const safeTime = Number.isFinite(nextTime) ? Math.max(0, nextTime) : playbackTimeSnapshot.currentTime;
+  const safeDur =
+    typeof nextDuration === 'number' && Number.isFinite(nextDuration)
+      ? Math.max(0, nextDuration)
+      : playbackTimeSnapshot.duration;
+  if (
+    Math.abs(safeTime - playbackTimeSnapshot.currentTime) < 0.001 &&
+    safeDur === playbackTimeSnapshot.duration
+  ) {
+    return;
+  }
+  playbackTimeSnapshot = { currentTime: safeTime, duration: safeDur };
+  playbackTimeListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {}
+  });
+}
+
+function subscribePlaybackTime(listener: () => void) {
+  playbackTimeListeners.add(listener);
+  return () => {
+    playbackTimeListeners.delete(listener);
+  };
+}
+
+function getPlaybackTimeSnapshot(): PlaybackTimeSnapshot {
+  return playbackTimeSnapshot;
+}
+
+export function usePlaybackTime(): PlaybackTimeSnapshot {
+  return useSyncExternalStore(
+    subscribePlaybackTime,
+    getPlaybackTimeSnapshot,
+    getPlaybackTimeSnapshot
+  );
+}
+
 const REMOVED_DEMO_ARTIST_KEYS = new Set(['dontoliver', 'zezekingston', 'emkay']);
 const REMOVED_DEMO_ARTIST_REGEX = /(?:^|[^a-z0-9])(don[\s_-]*toliver|zeze[\s_-]*kingston|emkay)(?:[^a-z0-9]|$)/i;
 
@@ -831,12 +883,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     initialPinned.pinned ? initialPinned.currentTime : 0
   );
 
-  const [currentTime, setCurrentTime] = useState<number>(() =>
+  const currentTimeRef = useRef<number>(
     initialPinned.pinned ? initialPinned.currentTime : 0
   );
-  const [duration, setDuration] = useState<number>(() =>
+  const durationRef = useRef<number>(
     initialPinned.pinned ? initialPinned.duration || initialPinned.track?.durationSeconds || 0 : 0
   );
+  const syncPlaybackClock = (nextTime: number, nextDuration?: number) => {
+    const safeTime = Number.isFinite(nextTime) ? Math.max(0, nextTime) : currentTimeRef.current;
+    const safeDur =
+      typeof nextDuration === 'number' && Number.isFinite(nextDuration)
+        ? Math.max(0, nextDuration)
+        : durationRef.current;
+    currentTimeRef.current = safeTime;
+    durationRef.current = safeDur;
+    setPlaybackTimeSnapshot(safeTime, safeDur);
+  };
   const [volume, setVolumeState] = useState<number>(() => initialPinned.volume);
   const [isMuted, setIsMuted] = useState<boolean>(() => initialPinned.isMuted);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => initialPinned.repeatMode);
@@ -918,7 +980,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setPlaybackRateState(clamped);
     audioEngine.setPlaybackRate(clamped);
     pinPlayerSession({ playbackRate: clamped });
-    syncMediaSessionPositionState(currentTime, duration, clamped);
+    syncMediaSessionPositionState(currentTimeRef.current, durationRef.current, clamped);
   };
 
   const setAudioQuality = (q: AudioQualityPreference) => {
@@ -1182,30 +1244,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Save exact playback track + position so reopen restores cleanly (only while active)
+  // Save exact playback track + position periodically when playbackRate changes
   useEffect(() => {
     if (!currentTrack) {
       return;
     }
-    updatePinnedPlayerPosition(currentTime, duration);
-  }, [currentTrack?.id, Math.floor(currentTime / 2), duration, playbackRate]);
-
-  // Update playHistory listened progress periodically for "Continue listening" bar
-  useEffect(() => {
-    if (!currentTrack || currentTime <= 1) return;
-    const roundedPos = Math.floor(currentTime);
-    setPlayHistory((prev) =>
-      prev.map((item) =>
-        item.trackId === currentTrack.id
-          ? {
-              ...item,
-              listenedDurationSeconds: roundedPos,
-              completed: duration > 0 && roundedPos >= Math.max(0, duration - 5),
-            }
-          : item
-      )
-    );
-  }, [currentTrack?.id, Math.floor(currentTime / 5), duration]);
+    updatePinnedPlayerPosition(currentTimeRef.current, durationRef.current);
+  }, [currentTrack?.id, playbackRate]);
 
   // Restore saved track + position once catalog loads (for cold new tabs where sessionStorage wasn't populated)
   useEffect(() => {
@@ -1236,8 +1281,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       const restoredRate = saved.playbackRate || 1;
       setCurrentTrack(found);
-      setDuration(resolvedDur);
-      setCurrentTime(maxPos);
+      syncPlaybackClock(maxPos, resolvedDur);
       setPendingResumeSeekSeconds(maxPos);
       setHasPlayedInSession(true);
       if (saved.playbackRate) {
@@ -1398,9 +1442,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (tracksCountRef.current === 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
           setCatalogError(formatFirebaseError(err, 'Could not load music catalog'));
         }
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'tracks');
-        } catch {}
+        if (tracksCountRef.current === 0) {
+          console.warn('Tracks catalog listener warning:', formatFirebaseError(err));
+        }
       }
     );
 
@@ -1666,11 +1710,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const run = (async () => {
       lastCatalogRefreshAtRef.current = Date.now();
       try {
-        const [connRes, , tracksRes, artistsRes] = await Promise.allSettled([
+        const [connRes, , tracksRes, artistsRes, albumsRes] = await Promise.allSettled([
           testFirestoreConnection(),
           flushPendingSyncOperations(),
           getDocsFromServer(query(collection(db, 'tracks'), limit(150))),
           getDocsFromServer(query(collection(db, 'artists'), limit(150))),
+          getDocsFromServer(query(collection(db, 'albums'), limit(150))),
         ]);
 
         let refreshedAny = false;
@@ -1777,6 +1822,24 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setCatalogError(null);
         }
 
+        if (albumsRes.status === 'fulfilled') {
+          refreshedAny = true;
+          const loadedAlbums = albumsRes.value.docs
+            .map((d) => ({ ...(d.data() as Omit<Album, 'id'>), id: d.id } as Album))
+            .filter(
+              (a) =>
+                !isRemovedDemoArtistValue(a.artistId) &&
+                !isRemovedDemoArtistValue(a.artistName)
+            )
+            .sort(
+              (a, b) =>
+                new Date(b.createdAt || b.releaseDate || 0).getTime() -
+                new Date(a.createdAt || a.releaseDate || 0).getTime()
+            );
+          setAlbums(loadedAlbums);
+          safeCacheSnapshotWrite('lowervibe_albums_v1', loadedAlbums, 120);
+        }
+
         const connected = connRes.status === 'fulfilled' && Boolean(connRes.value);
         return refreshedAny || connected;
       } catch {
@@ -1797,7 +1860,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCatalogReloadNonce((n) => n + 1);
   };
 
-  // Preload next track for gapless / crossfade handoff
+  // Preload next track for gapless / crossfade handoff (prefer local offline blob if cached)
   useEffect(() => {
     if (!currentTrack) return;
     const available = tracks.filter((t) => !t.isDraft && !t.isDeranked);
@@ -1812,10 +1875,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    if (nextCandidate?.audioUrl) {
-      audioEngine.preloadNext(nextCandidate.audioUrl, effectiveAudioQuality === 'saver');
+    if (!nextCandidate) return;
+    let cancelled = false;
+    const saver = effectiveAudioQuality === 'saver';
+    if (offlineTrackIds.includes(nextCandidate.id)) {
+      void getAudioBlobUrl(nextCandidate.id).then((blobUrl) => {
+        if (cancelled) return;
+        const url = blobUrl || nextCandidate?.audioUrl;
+        if (url) audioEngine.preloadNext(url, saver);
+      });
+    } else if (nextCandidate.audioUrl) {
+      audioEngine.preloadNext(nextCandidate.audioUrl, saver);
     }
-  }, [currentTrack?.id, queue, tracks, isShuffling, effectiveAudioQuality]);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.id, queue, tracks, isShuffling, effectiveAudioQuality, offlineTrackIds]);
 
   const isAuthenticatedListener = Boolean(
     currentUser && auth.currentUser && auth.currentUser.uid === currentUser.id
@@ -1994,15 +2069,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   };
 
-  // Hook AudioEngine events (with Battery Saver UI refresh throttling)
+  // Hook AudioEngine events (with Battery Saver UI refresh throttling & external playbackTimeStore)
   const lastUiTimeUpdateMsRef = useRef<number>(0);
+  const lastPinnedSaveSecRef = useRef<number>(-1);
+  const lastHistoryProgressSecRef = useRef<number>(-5);
+  useEffect(() => {
+    lastPinnedSaveSecRef.current = -1;
+    lastHistoryProgressSecRef.current = -5;
+  }, [currentTrack?.id]);
+
   useEffect(() => {
     audioEngine.onTimeUpdate = (curr, dur) => {
       const nowMs = Date.now();
       const batterySaverOn = getIsBatterySaverActive();
-      const effectiveDur = dur > 0 ? Math.round(dur) : duration;
+      const effectiveDur = dur > 0 ? Math.round(dur) : durationRef.current;
 
-      // In Battery Saver mode, throttle React UI time updates to ~1Hz while keeping play counting accurate
+      // In Battery Saver mode, throttle external store UI updates to ~1Hz while keeping play counting accurate
       if (
         !batterySaverOn ||
         curr <= 0.5 ||
@@ -2010,11 +2092,32 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         nowMs - lastUiTimeUpdateMsRef.current >= 950
       ) {
         lastUiTimeUpdateMsRef.current = nowMs;
-        setCurrentTime(curr);
-        if (dur > 0 && effectiveDur !== duration) {
-          setDuration(effectiveDur);
+        syncPlaybackClock(curr, dur > 0 ? effectiveDur : durationRef.current);
+        mediaControlRef.current.currentTime = curr;
+        mediaControlRef.current.duration = effectiveDur;
+        if (Math.abs(curr - lastPinnedSaveSecRef.current) >= 2 || curr <= 0.5) {
+          lastPinnedSaveSecRef.current = curr;
+          updatePinnedPlayerPosition(curr, effectiveDur);
         }
-        updatePinnedPlayerPosition(curr, effectiveDur);
+        if (
+          currentTrack &&
+          curr > 1 &&
+          Math.abs(curr - lastHistoryProgressSecRef.current) >= 5
+        ) {
+          lastHistoryProgressSecRef.current = curr;
+          const roundedPos = Math.floor(curr);
+          setPlayHistory((prev) =>
+            prev.map((item) =>
+              item.trackId === currentTrack.id
+                ? {
+                    ...item,
+                    listenedDurationSeconds: roundedPos,
+                    completed: effectiveDur > 0 && roundedPos >= Math.max(0, effectiveDur - 5),
+                  }
+                : item
+            )
+          );
+        }
       }
 
       if (lastTimeUpdatePosRef.current !== null) {
@@ -2222,7 +2325,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     repeatMode,
     sleepAtEndOfTrack,
     currentTrack,
-    duration,
     selectedCountry,
     playbackRate,
     queue,
@@ -2264,13 +2366,17 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
+    // Initialize / unlock audio context synchronously inside the user gesture before any await
+    audioEngine.init();
+
     const mySessionId = ++playSessionIdRef.current;
     autoCrossfadedSessionRef.current = null;
     streamRecoveryAttemptedRef.current = null;
     setIsBuffering(false);
 
-    // Check Wi-Fi-only streaming setting if offline blob isn't cached
-    const offlineBlobUrl = await getAudioBlobUrl(track.id);
+    // Only hit IndexedDB when the track is known to be cached offline
+    const isKnownOffline = offlineTrackIds.includes(track.id);
+    const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(track.id) : null;
     if (playSessionIdRef.current !== mySessionId) return;
     if (!offlineBlobUrl && userSettings.dataSaver.streamWifiOnly) {
       const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
@@ -2280,7 +2386,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    audioEngine.init();
     setPlaybackError(null);
 
     const sameAlbum = Boolean(
@@ -2314,8 +2419,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const startPos = options?.startAtSeconds ?? 0;
     const resolvedDuration = track.metadata?.Duration ?? track.metadata?.duration ?? track.durationSeconds;
     setCurrentTrack(track);
-    setDuration(resolvedDuration);
-    setCurrentTime(startPos);
+    syncPlaybackClock(startPos, resolvedDuration);
     setPendingResumeSeekSeconds(0);
     setHasPlayedInSession(true);
     setIsPlaying(true);
@@ -2352,21 +2456,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
     syncMediaSessionPositionState(startPos, resolvedDuration, playbackRate);
 
-    let resolvedAudioUrl = offlineBlobUrl || track.audioUrl;
-
-    if (!offlineBlobUrl && resolvedAudioUrl?.startsWith('/api/media/')) {
-      try {
-        const probe = await fetch(resolvedAudioUrl, { method: 'HEAD' });
-        const ct = (probe.headers.get('content-type') || '').toLowerCase();
-        if (!probe.ok || ct.includes('text/html')) {
-          const recovered = await resolveMediaAudioFallbackUrl(resolvedAudioUrl);
-          if (recovered) resolvedAudioUrl = recovered;
-        }
-      } catch {
-        const recovered = await resolveMediaAudioFallbackUrl(resolvedAudioUrl);
-        if (recovered) resolvedAudioUrl = recovered;
-      }
-    }
+    const resolvedAudioUrl = offlineBlobUrl || track.audioUrl;
 
     if (!resolvedAudioUrl) {
       setIsPlaying(false);
@@ -2397,8 +2487,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentTrack(null);
     setHasPlayedInSession(false);
     setResumedFromStorage(false);
-    setCurrentTime(0);
-    setDuration(0);
+    syncPlaybackClock(0, 0);
     setPlaybackError(null);
     setIsFullscreenPlayerOpen(false);
     clearPinnedPlayerSession();
@@ -2431,14 +2520,15 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pinPlayerSession({
         pinned: true,
         track: currentTrack,
-        currentTime,
-        duration,
+        currentTime: currentTimeRef.current,
+        duration: durationRef.current,
         isPlaying: false,
       });
     } else {
       setHasPlayedInSession(true);
       if (!audioEngine.getIsActive()) {
-        const offlineBlobUrl = await getAudioBlobUrl(currentTrack.id);
+        const isKnownOffline = offlineTrackIds.includes(currentTrack.id);
+        const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(currentTrack.id) : null;
         const resolvedAudioUrl = offlineBlobUrl || currentTrack.audioUrl;
 
         if (!resolvedAudioUrl) {
@@ -2448,7 +2538,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
 
-        const seekStart = pendingResumeSeekSeconds > 0 ? pendingResumeSeekSeconds : currentTime;
+        const seekStart =
+          pendingResumeSeekSeconds > 0 ? pendingResumeSeekSeconds : currentTimeRef.current;
         setPendingResumeSeekSeconds(0);
         audioEngine.setPlaybackRate(playbackRate);
         audioEngine.playCustomAudio(resolvedAudioUrl, 0, seekStart);
@@ -2457,7 +2548,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           pinned: true,
           track: currentTrack,
           currentTime: seekStart,
-          duration,
+          duration: durationRef.current,
           isPlaying: true,
         });
       } else {
@@ -2466,8 +2557,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pinPlayerSession({
           pinned: true,
           track: currentTrack,
-          currentTime,
-          duration,
+          currentTime: currentTimeRef.current,
+          duration: durationRef.current,
           isPlaying: true,
         });
       }
@@ -2476,22 +2567,23 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const retryPlayback = () => {
     if (currentTrack) {
-      playTrack(currentTrack, { startAtSeconds: currentTime });
+      playTrack(currentTrack, { startAtSeconds: currentTimeRef.current });
     }
   };
 
   const clearPlaybackError = () => setPlaybackError(null);
 
   const seekTo = (timeInSeconds: number) => {
-    const clamped = Math.max(0, Math.min(duration || 0, timeInSeconds));
-    if (clamped < Math.max(0, (duration || 0) - Math.max(2, crossfadeSecondsRef.current) - 1)) {
+    const activeDur = durationRef.current || currentTrack?.durationSeconds || 0;
+    const clamped = Math.max(0, Math.min(activeDur, timeInSeconds));
+    if (clamped < Math.max(0, activeDur - Math.max(2, crossfadeSecondsRef.current) - 1)) {
       autoCrossfadedSessionRef.current = null;
     }
-    setCurrentTime(clamped);
+    syncPlaybackClock(clamped, activeDur);
     setPendingResumeSeekSeconds(0);
     audioEngine.seek(clamped);
-    updatePinnedPlayerPosition(clamped, duration, true);
-    syncMediaSessionPositionState(clamped, duration, playbackRate);
+    updatePinnedPlayerPosition(clamped, activeDur, true);
+    syncMediaSessionPositionState(clamped, activeDur, playbackRate);
   };
 
   const setVolume = (val: number) => {
@@ -2564,7 +2656,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const playPrevTrack = () => {
-    if (currentTime > 3) {
+    if (currentTimeRef.current > 3) {
       seekTo(0);
       return;
     }
@@ -2630,8 +2722,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   mediaControlRef.current = {
-    currentTime,
-    duration,
+    currentTime: currentTimeRef.current,
+    duration: durationRef.current,
     playbackRate,
     isPlaying,
     togglePlayPause,
@@ -2685,7 +2777,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     syncMediaSessionPositionState(
       mediaControlRef.current.currentTime,
-      duration || currentTrack.durationSeconds || 0,
+      durationRef.current || currentTrack.durationSeconds || 0,
       mediaControlRef.current.playbackRate
     );
 
@@ -2768,7 +2860,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentTrack?.recordLabel,
     currentTrack?.genre,
     currentTrack?.durationSeconds,
-    duration,
   ]);
 
   useEffect(() => {
@@ -4931,8 +5022,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isMiniPlayerVisible,
         hasPlayedInSession,
         resumedFromStorage,
-        currentTime,
-        duration,
         volume,
         isMuted,
         repeatMode,

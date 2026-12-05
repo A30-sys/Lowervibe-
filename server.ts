@@ -1,3 +1,5 @@
+import 'dotenv/config';
+import { GoogleGenAI } from '@google/genai';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
@@ -7,6 +9,26 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+let sharedGeminiClient: GoogleGenAI | null = null;
+let sharedGeminiKey = '';
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
+  if (!apiKey) return null;
+  if (!sharedGeminiClient || sharedGeminiKey !== apiKey) {
+    sharedGeminiKey = apiKey;
+    sharedGeminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return sharedGeminiClient;
+}
 
 const isProduction = process.env.NODE_ENV === 'production';
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -3236,6 +3258,663 @@ async function startServer() {
         .sort((a, b) => b[1] - a[1])
         .slice(0, 15),
     });
+  });
+
+  // 4f-2. Automatic Chichewa / Multilingual Vocal Lyrics Recognition & Resolution
+  const lyricsResolveServerCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      rawLyrics: string;
+      detectedLanguage?: string;
+      isChichewa?: boolean;
+      source: 'lrclib' | 'transcribe' | 'none';
+    }
+  >();
+
+  async function loadServerAudioBuffer(
+    audioUrl: string
+  ): Promise<{ buffer: Buffer; mimeType: string } | null> {
+    if (!audioUrl) return null;
+    const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
+    let mimeType = inferAudioMimeType(audioUrl);
+
+    const mediaMatch = /^\/api\/media\/([a-zA-Z0-9_-]+)$/.exec(audioUrl);
+    if (mediaMatch && isSafeMediaId(mediaMatch[1])) {
+      const assetId = mediaMatch[1];
+      const filePath = path.join(MEDIA_DIR, `${assetId}.bin`);
+      const metaPath = path.join(MEDIA_DIR, `${assetId}.meta.json`);
+      if (fs.existsSync(filePath)) {
+        const stat = fs.statSync(filePath);
+        if (stat.size > 0 && stat.size <= MAX_AUDIO_BYTES) {
+          const buffer = fs.readFileSync(filePath);
+          if (fs.existsSync(metaPath)) {
+            try {
+              const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as MediaMeta;
+              if (meta.contentType?.startsWith('audio/')) mimeType = meta.contentType;
+            } catch {}
+          }
+          return { buffer, mimeType };
+        }
+      }
+      return null;
+    }
+
+    if (/^https?:\/\//i.test(audioUrl)) {
+      const safeUrl = isSafePublicHttpUrl(audioUrl);
+      if (!safeUrl) return null;
+      const audioRes = await fetch(safeUrl, { signal: AbortSignal.timeout(15_000) });
+      if (!audioRes.ok) return null;
+      const cl = Number(audioRes.headers.get('content-length') || '0');
+      if (cl && cl > MAX_AUDIO_BYTES) return null;
+      const arrBuf = await audioRes.arrayBuffer();
+      if (arrBuf.byteLength > 0 && arrBuf.byteLength <= MAX_AUDIO_BYTES) {
+        const respCt = (audioRes.headers.get('content-type') || '').split(';')[0].trim();
+        if (respCt.startsWith('audio/')) mimeType = respCt;
+        return { buffer: Buffer.from(arrBuf), mimeType };
+      }
+    }
+
+    return null;
+  }
+
+  const CHICHEWA_DETECTION_REGEX =
+    /\b(ndikukonda|chikondi|chifukwa|mtima|moyo|wanga|zoona|palibe|bwera|amayi|mulungu|dziko|mtsikana|nyimbo|ndimakukonda|koma|iye|ine|ife|anthu|madzi|usiku|mawa|lero|chikhalidwe|ndikufuna|mwandilandira|zakuda|malawi|blantyre|lilongwe|nsanje|zomba|mzuzu|kodi|chiani|bwanji|zikomo|chonde|ndithu|mphavu|muli|tili|ndiwe|ndine|ndani|pali|kuno|uko|muno|ndi|kuti|kapena|mwina|ambiri|onse|zonse|panopa|tsopano|chaka|mwezi|tsiku)\b/i;
+
+  function formatServerLrcTimestamp(seconds: number): string {
+    const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+    const mins = Math.floor(safe / 60);
+    const secsFloat = safe - mins * 60;
+    let wholeSecs = Math.floor(secsFloat);
+    let hundredths = Math.round((secsFloat - wholeSecs) * 100);
+    if (hundredths >= 100) {
+      wholeSecs += 1;
+      hundredths = 0;
+    }
+    const adjustedMins = mins + Math.floor(wholeSecs / 60);
+    const finalSecs = wholeSecs % 60;
+    return `${String(adjustedMins).padStart(2, '0')}:${String(finalSecs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
+  }
+
+  function extractVerbatimServerLines(rawLyrics: string): string[] {
+    if (!rawLyrics || !rawLyrics.trim()) return [];
+    const lines: string[] = [];
+    for (const raw of rawLyrics.split(/\r?\n/)) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      if (/^\[(ti|ar|al|by|au|length|re|ve|offset):.*\]$/i.test(trimmed)) continue;
+      const stripped = trimmed
+        .replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '')
+        .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
+        .trim();
+      if (stripped) {
+        lines.push(stripped);
+      }
+    }
+    return lines;
+  }
+
+  function detectArtistLyricsLanguage(artistLines: string[]): {
+    detectedLanguage: string;
+    isChichewa: boolean;
+  } {
+    const joined = artistLines.join(' ');
+    const isChichewa = CHICHEWA_DETECTION_REGEX.test(joined);
+    if (isChichewa) {
+      const hasEnglishWords = /\b(love|heart|baby|yeah|forever|tonight|life|time|music|feel|home|world)\b/i.test(joined);
+      return {
+        detectedLanguage: hasEnglishWords ? 'Chichewa & English' : 'Chichewa',
+        isChichewa: true,
+      };
+    }
+    return {
+      detectedLanguage: 'Original',
+      isChichewa: false,
+    };
+  }
+
+  function buildFallbackBeatAlignedLrc(
+    artistLines: string[],
+    durationSeconds: number,
+    beatStartSeconds: number,
+    vocalStartSeconds: number,
+    outroStartSeconds?: number
+  ): string {
+    if (artistLines.length === 0) return '';
+    const safeDuration = Math.max(12, durationSeconds || artistLines.length * 4 + 12);
+    const safeBeat = Math.max(0, Math.min(safeDuration * 0.2, beatStartSeconds || 0));
+    const safeVocal = Math.max(
+      safeBeat,
+      Math.min(safeDuration * 0.35, vocalStartSeconds > 0 ? vocalStartSeconds : Math.min(5, safeDuration * 0.04))
+    );
+    const safeOutro = Math.max(
+      safeVocal + Math.min(8, safeDuration * 0.25),
+      Math.min(safeDuration - 0.8, outroStartSeconds && outroStartSeconds > safeVocal ? outroStartSeconds : safeDuration - 3)
+    );
+
+    const out: string[] = [];
+    const firstIsBeat = /^(?:🎶|🎵|♪)+$/.test(artistLines[0]);
+    if (safeVocal >= 1.8 && !firstIsBeat) {
+      out.push(`[${formatServerLrcTimestamp(safeBeat >= 0.4 ? safeBeat : 0)}] 🎶`);
+    }
+
+    const weights = artistLines.map((line) =>
+      /^(?:🎶|🎵|♪)+$/.test(line) ? 18 : Math.max(12, Math.min(72, line.length + line.split(/\s+/).length * 2))
+    );
+    const totalWeight = weights.reduce((a, b) => a + b, 0) || artistLines.length;
+    const span = Math.max(artistLines.length * 1.1, safeOutro - safeVocal);
+
+    let cursor = safeVocal;
+    let lastSec = safeVocal >= 1.8 && !firstIsBeat ? safeBeat : -1;
+    for (let i = 0; i < artistLines.length; i++) {
+      const t = Math.max(lastSec + 0.65, Math.min(safeDuration - 0.6, cursor));
+      lastSec = t;
+      out.push(`[${formatServerLrcTimestamp(t)}] ${artistLines[i]}`);
+      cursor += Math.max(0.7, (weights[i] / totalWeight) * span);
+    }
+    return out.join('\n');
+  }
+
+  async function alignArtistLyricsToAudioBeat(params: {
+    audioBuffer: Buffer;
+    mimeType: string;
+    artistLines: string[];
+    title?: string;
+    artistName?: string;
+    durationSeconds?: number;
+    clientBeatStartSeconds?: number;
+    clientVocalStartSeconds?: number;
+    clientOutroStartSeconds?: number;
+  }): Promise<{
+    rawLyrics: string;
+    beatStartSeconds: number;
+    vocalStartSeconds: number;
+    detectedLanguage: string;
+    isChichewa: boolean;
+    method: 'audio_beat_ai' | 'audio_beat_envelope';
+  }> {
+    const { artistLines } = params;
+    const langMeta = detectArtistLyricsLanguage(artistLines);
+    const durationSeconds = Math.max(0, Number(params.durationSeconds || 0));
+    const clientBeat = Math.max(0, Number(params.clientBeatStartSeconds || 0));
+    const clientVocal = Math.max(clientBeat, Number(params.clientVocalStartSeconds || 0));
+    const clientOutro = Number(params.clientOutroStartSeconds || 0) || undefined;
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      const fallback = buildFallbackBeatAlignedLrc(
+        artistLines,
+        durationSeconds,
+        clientBeat,
+        clientVocal,
+        clientOutro
+      );
+      return {
+        rawLyrics: fallback,
+        beatStartSeconds: clientBeat,
+        vocalStartSeconds: clientVocal,
+        ...langMeta,
+        method: 'audio_beat_envelope',
+      };
+    }
+
+    const numberedLines = artistLines.map((line, i) => `${i + 1}. ${line}`).join('\n');
+    const title = (params.title || '').trim();
+    const artistName = (params.artistName || '').trim();
+
+    const prompt = [
+      `You are an audio beat-onset and lyric-line timestamp aligner for LOWERVIBE${title ? ` on "${title}"` : ''}${artistName ? ` by "${artistName}"` : ''}.`,
+      `The artist has ALREADY written the exact verbatim lyrics below (do NOT guess, rewrite, translate, correct spelling, or drop any line).`,
+      `Listen carefully to the audio to find:`,
+      `- BEAT_START: exact timestamp [mm:ss.xx] when the instrumental beat/music starts.`,
+      `- VOCAL_START: exact timestamp [mm:ss.xx] when the singer begins line 1.`,
+      `- The exact timestamp [mm:ss.xx] when each numbered line begins in the song.`,
+      durationSeconds > 0
+        ? `Track total length is ${Math.round(durationSeconds)} seconds.`
+        : '',
+      `Output format (STRICT — return ONLY these lines, no commentary, no lyric text repetition):`,
+      `BEAT_START: [mm:ss.xx]`,
+      `VOCAL_START: [mm:ss.xx]`,
+      `[mm:ss.xx] 1`,
+      `[mm:ss.xx] 2`,
+      `...all the way through ${artistLines.length}.`,
+      `Artist's exact verbatim lines:`,
+      numberedLines,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const alignRes = await ai.models.generateContent({
+      model: 'gemini-3.5-transcribe',
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: params.mimeType || 'audio/mpeg',
+              data: params.audioBuffer.toString('base64'),
+            },
+          },
+          { text: prompt },
+        ],
+      },
+    });
+
+    const rawOutput = (alignRes.text || '').trim();
+    const parseTs = (mmStr: string, ssStr: string, fracStr?: string): number => {
+      const m = parseInt(mmStr, 10);
+      const s = parseInt(ssStr, 10);
+      const fRaw = fracStr || '0';
+      const f =
+        fRaw.length === 3
+          ? parseInt(fRaw, 10) / 1000
+          : fRaw.length === 2
+          ? parseInt(fRaw, 10) / 100
+          : parseInt(fRaw, 10) / 10;
+      return Math.max(0, m * 60 + s + f);
+    };
+
+    let beatStartSeconds = clientBeat;
+    let vocalStartSeconds = clientVocal;
+    const lineTimes = new Map<number, number>();
+
+    for (const rawLine of rawOutput.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const beatMatch = /^BEAT_START:\s*\[?(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]?/i.exec(line);
+      if (beatMatch) {
+        beatStartSeconds = parseTs(beatMatch[1], beatMatch[2], beatMatch[3]);
+        continue;
+      }
+
+      const vocalMatch = /^VOCAL_START:\s*\[?(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]?/i.exec(line);
+      if (vocalMatch) {
+        vocalStartSeconds = parseTs(vocalMatch[1], vocalMatch[2], vocalMatch[3]);
+        continue;
+      }
+
+      const pairMatch = /^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(?:#?\s*)?(\d+)\b/.exec(line);
+      if (pairMatch) {
+        const lineNum = parseInt(pairMatch[4], 10);
+        if (lineNum >= 1 && lineNum <= artistLines.length && !lineTimes.has(lineNum)) {
+          let sec = parseTs(pairMatch[1], pairMatch[2], pairMatch[3]);
+          if (durationSeconds > 6 && sec > durationSeconds - 0.5) {
+            sec = Math.max(0, durationSeconds - 0.6);
+          }
+          lineTimes.set(lineNum, sec);
+        }
+      }
+    }
+
+    // Reconstruct output EXCLUSIVELY from artistLines[i] verbatim!
+    if (lineTimes.size < Math.max(1, Math.floor(artistLines.length * 0.45))) {
+      const fallback = buildFallbackBeatAlignedLrc(
+        artistLines,
+        durationSeconds,
+        beatStartSeconds,
+        vocalStartSeconds || lineTimes.get(1) || clientVocal,
+        clientOutro
+      );
+      return {
+        rawLyrics: fallback,
+        beatStartSeconds,
+        vocalStartSeconds: vocalStartSeconds || lineTimes.get(1) || clientVocal,
+        ...langMeta,
+        method: 'audio_beat_envelope',
+      };
+    }
+
+    // Interpolate any missing timestamps cleanly while keeping exact artist words and strict monotonic timestamps
+    const effectiveDur = Math.max(12, durationSeconds || (lineTimes.get(artistLines.length) || 120) + 6);
+    const resolvedTimes: number[] = new Array(artistLines.length).fill(0);
+
+    for (let i = 0; i < artistLines.length; i++) {
+      const hit = lineTimes.get(i + 1);
+      if (typeof hit === 'number') {
+        resolvedTimes[i] = hit;
+      } else {
+        const prevHitIdx = (() => {
+          for (let k = i - 1; k >= 0; k--) if (lineTimes.has(k + 1)) return k;
+          return -1;
+        })();
+        const nextHitIdx = (() => {
+          for (let k = i + 1; k < artistLines.length; k++) if (lineTimes.has(k + 1)) return k;
+          return -1;
+        })();
+
+        if (prevHitIdx >= 0 && nextHitIdx > prevHitIdx) {
+          const prevT = lineTimes.get(prevHitIdx + 1)!;
+          const nextT = lineTimes.get(nextHitIdx + 1)!;
+          const frac = (i - prevHitIdx) / (nextHitIdx - prevHitIdx);
+          resolvedTimes[i] = prevT + frac * (nextT - prevT);
+        } else if (prevHitIdx >= 0) {
+          resolvedTimes[i] = lineTimes.get(prevHitIdx + 1)! + (i - prevHitIdx) * 2.4;
+        } else if (nextHitIdx >= 0) {
+          const nextT = lineTimes.get(nextHitIdx + 1)!;
+          const startAnchor = Math.max(beatStartSeconds, vocalStartSeconds || 0);
+          const frac = (i + 1) / (nextHitIdx + 1);
+          resolvedTimes[i] = startAnchor + frac * Math.max(1, nextT - startAnchor);
+        } else {
+          resolvedTimes[i] = Math.max(beatStartSeconds, vocalStartSeconds) + i * 2.5;
+        }
+      }
+    }
+
+    // Enforce monotonic timestamps & inject intro 🎶 marker if vocals enter after beat intro
+    const effectiveVocalStart = Math.max(beatStartSeconds, resolvedTimes[0] ?? vocalStartSeconds);
+    const out: string[] = [];
+    const firstIsBeat = /^(?:🎶|🎵|♪)+$/.test(artistLines[0]);
+    if (effectiveVocalStart >= 1.8 && !firstIsBeat) {
+      out.push(`[${formatServerLrcTimestamp(beatStartSeconds >= 0.4 ? beatStartSeconds : 0)}] 🎶`);
+    }
+
+    let lastSec = effectiveVocalStart >= 1.8 && !firstIsBeat ? beatStartSeconds : -1;
+    for (let i = 0; i < artistLines.length; i++) {
+      let t = Math.max(lastSec + 0.55, resolvedTimes[i]);
+      if (effectiveDur > 4 && t > effectiveDur - 0.6) {
+        t = Math.max(lastSec + 0.3, effectiveDur - 0.6);
+      }
+      lastSec = t;
+      out.push(`[${formatServerLrcTimestamp(t)}] ${artistLines[i]}`);
+    }
+
+    return {
+      rawLyrics: out.join('\n'),
+      beatStartSeconds,
+      vocalStartSeconds: effectiveVocalStart,
+      ...langMeta,
+      method: 'audio_beat_ai',
+    };
+  }
+
+  // Beat-start detection & verbatim artist-written lyrics synchronization endpoint (never guesses/rewrites Chichewa words)
+  app.post(
+    '/api/lyrics/sync-beat',
+    express.raw({ type: 'application/octet-stream', limit: '16mb' }),
+    async (req, res) => {
+      try {
+        let audioBuffer: Buffer | null = null;
+        let mimeType = 'audio/mpeg';
+        let rawLyrics = '';
+        let title = '';
+        let artistName = '';
+        let durationSeconds = 0;
+        let beatStartSeconds = 0;
+        let vocalStartSeconds = 0;
+        let outroStartSeconds: number | undefined;
+
+        if (Buffer.isBuffer(req.body) && req.body.length > 4) {
+          const headerLen = req.body.readUInt32BE(0);
+          if (headerLen <= 0 || headerLen > 512 * 1024 || 4 + headerLen > req.body.length) {
+            res.status(400).json({ ok: false, error: 'Invalid binary beat-sync payload.' });
+            return;
+          }
+          const metaJson = req.body.subarray(4, 4 + headerLen).toString('utf8');
+          const meta = JSON.parse(metaJson) as {
+            mimeType?: string;
+            lyrics?: string;
+            title?: string;
+            artistName?: string;
+            durationSeconds?: number;
+            beatStartSeconds?: number;
+            vocalStartSeconds?: number;
+            outroStartSeconds?: number;
+          };
+          mimeType = meta.mimeType && meta.mimeType.startsWith('audio/') ? meta.mimeType : 'audio/mpeg';
+          rawLyrics = String(meta.lyrics || '').slice(0, 64_000);
+          title = String(meta.title || '').trim().slice(0, 160);
+          artistName = String(meta.artistName || '').trim().slice(0, 160);
+          durationSeconds = Number(meta.durationSeconds || 0);
+          beatStartSeconds = Number(meta.beatStartSeconds || 0);
+          vocalStartSeconds = Number(meta.vocalStartSeconds || 0);
+          outroStartSeconds = meta.outroStartSeconds ? Number(meta.outroStartSeconds) : undefined;
+          audioBuffer = req.body.subarray(4 + headerLen);
+        } else if (req.body && typeof req.body === 'object') {
+          const bodyObj = req.body as Record<string, unknown>;
+          const audioUrl = String(bodyObj.audioUrl || '').trim();
+          rawLyrics = String(bodyObj.lyrics || '').slice(0, 64_000);
+          title = String(bodyObj.title || '').trim().slice(0, 160);
+          artistName = String(bodyObj.artistName || '').trim().slice(0, 160);
+          durationSeconds = Number(bodyObj.durationSeconds || 0);
+          beatStartSeconds = Number(bodyObj.beatStartSeconds || 0);
+          vocalStartSeconds = Number(bodyObj.vocalStartSeconds || 0);
+          outroStartSeconds = bodyObj.outroStartSeconds ? Number(bodyObj.outroStartSeconds) : undefined;
+          if (audioUrl) {
+            const loaded = await loadServerAudioBuffer(audioUrl);
+            if (loaded) {
+              audioBuffer = loaded.buffer;
+              mimeType = loaded.mimeType;
+            }
+          }
+        }
+
+        const artistLines = extractVerbatimServerLines(rawLyrics);
+        if (artistLines.length === 0) {
+          res.status(400).json({ ok: false, error: 'Artist lyrics lines are required to sync with beat.' });
+          return;
+        }
+
+        if (!audioBuffer || audioBuffer.length === 0) {
+          const langMeta = detectArtistLyricsLanguage(artistLines);
+          const aligned = buildFallbackBeatAlignedLrc(
+            artistLines,
+            durationSeconds,
+            beatStartSeconds,
+            vocalStartSeconds,
+            outroStartSeconds
+          );
+          res.status(200).json({
+            ok: true,
+            synced: true,
+            rawLyrics: aligned,
+            beatStartSeconds,
+            vocalStartSeconds,
+            ...langMeta,
+            method: 'audio_beat_envelope',
+          });
+          return;
+        }
+
+        const audioHash = crypto.createHash('sha1').update(audioBuffer).digest('hex');
+        const lyricsHash = crypto.createHash('sha1').update(artistLines.join('\n')).digest('hex');
+        const cacheKey = `sync:${audioHash}:${lyricsHash}`;
+        const cached = lyricsResolveServerCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now() && cached.rawLyrics) {
+          res.status(200).json({
+            ok: true,
+            synced: true,
+            rawLyrics: cached.rawLyrics,
+            detectedLanguage: cached.detectedLanguage || 'Original',
+            isChichewa: Boolean(cached.isChichewa),
+            cached: true,
+          });
+          return;
+        }
+
+        const result = await alignArtistLyricsToAudioBeat({
+          audioBuffer,
+          mimeType,
+          artistLines,
+          title,
+          artistName,
+          durationSeconds,
+          clientBeatStartSeconds: beatStartSeconds,
+          clientVocalStartSeconds: vocalStartSeconds,
+          clientOutroStartSeconds: outroStartSeconds,
+        });
+
+        setBoundedMapEntry(
+          lyricsResolveServerCache,
+          cacheKey,
+          {
+            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+            rawLyrics: result.rawLyrics,
+            detectedLanguage: result.detectedLanguage,
+            isChichewa: result.isChichewa,
+            source: 'transcribe',
+          },
+          500
+        );
+
+        res.status(200).json({
+          ok: true,
+          synced: true,
+          rawLyrics: result.rawLyrics,
+          beatStartSeconds: result.beatStartSeconds,
+          vocalStartSeconds: result.vocalStartSeconds,
+          detectedLanguage: result.detectedLanguage,
+          isChichewa: result.isChichewa,
+          method: result.method,
+        });
+      } catch (err) {
+        console.warn('[LOWERVIBE] Beat sync error:', err);
+        res.status(502).json({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to align lyrics to beat right now.',
+        });
+      }
+    }
+  );
+
+  app.post('/api/lyrics/resolve', async (req, res) => {
+    try {
+      const trackId = String(req.body?.trackId || '').trim().slice(0, 120);
+      const title = String(req.body?.title || '').trim().slice(0, 160);
+      const artistName = String(req.body?.artistName || '').trim().slice(0, 160);
+      const durationSeconds = Number(req.body?.durationSeconds || 0);
+
+      if (!title) {
+        res.status(400).json({ ok: false, error: 'Missing track metadata.' });
+        return;
+      }
+
+      const cacheKey = `${trackId || `${artistName}::${title}`}|lrclib`;
+      const cached = lyricsResolveServerCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.status(200).json({
+          ok: true,
+          found: Boolean(cached.rawLyrics),
+          source: cached.source,
+          rawLyrics: cached.rawLyrics,
+          cached: true,
+        });
+        return;
+      }
+
+      const normalizeCleanTitle = (raw: string) =>
+        raw
+          .replace(/\((?:official\s*(?:audio|video|music\s*video|lyric\s*video|visualizer)|lyrics?|audio|explicit|clean|prod\.?[^)]*)\)/gi, '')
+          .replace(/\[(?:official\s*(?:audio|video|visualizer)|lyrics?|prod\.?[^\]]*)\]/gi, '')
+          .replace(/\s+(?:feat\.?|ft\.?|x)\s+.*$/i, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+
+      const normalizeCleanArtist = (raw: string) =>
+        raw.split(/\s*(?:,|&|feat\.?|ft\.?|x)\s+/i)[0].trim();
+
+      const cleanTitle = normalizeCleanTitle(title);
+      const cleanArtist = normalizeCleanArtist(artistName);
+
+      // Server-side LRCLIB exact + search lookup (no blind AI audio guessing for unwritten songs)
+      if (cleanTitle && cleanArtist) {
+        try {
+          const getParams = new URLSearchParams({
+            artist_name: cleanArtist,
+            track_name: cleanTitle,
+          });
+          if (durationSeconds > 0) {
+            getParams.set('duration', String(Math.round(durationSeconds)));
+          }
+          const directRes = await fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
+            headers: { Accept: 'application/json', 'User-Agent': 'LOWERVIBE/2.0 (https://lowervibemusic.web.app)' },
+            signal: AbortSignal.timeout(4500),
+          });
+          if (directRes.ok) {
+            const directJson = (await directRes.json()) as {
+              syncedLyrics?: string | null;
+              plainLyrics?: string | null;
+            };
+            const lrcHit = directJson.syncedLyrics?.trim() || directJson.plainLyrics?.trim() || '';
+            if (lrcHit) {
+              setBoundedMapEntry(
+                lyricsResolveServerCache,
+                cacheKey,
+                { expiresAt: Date.now() + 12 * 60 * 60 * 1000, rawLyrics: lrcHit, source: 'lrclib' },
+                500
+              );
+              res.status(200).json({ ok: true, found: true, source: 'lrclib', rawLyrics: lrcHit });
+              return;
+            }
+          }
+
+          const queries = [`${cleanArtist} ${cleanTitle}`, cleanTitle];
+          for (const qText of queries) {
+            const searchRes = await fetch(
+              `https://lrclib.net/api/search?${new URLSearchParams({ q: qText }).toString()}`,
+              {
+                headers: { Accept: 'application/json', 'User-Agent': 'LOWERVIBE/2.0 (https://lowervibemusic.web.app)' },
+                signal: AbortSignal.timeout(4500),
+              }
+            );
+            if (!searchRes.ok) continue;
+            const list = (await searchRes.json()) as Array<{
+              trackName?: string;
+              artistName?: string;
+              duration?: number;
+              syncedLyrics?: string | null;
+              plainLyrics?: string | null;
+            }>;
+            if (!Array.isArray(list) || list.length === 0) continue;
+
+            const tLower = cleanTitle.toLowerCase();
+            const aLower = cleanArtist.toLowerCase();
+            const best = list
+              .filter((item) => Boolean(item.syncedLyrics?.trim() || item.plainLyrics?.trim()))
+              .map((item) => {
+                const it = (item.trackName || '').toLowerCase();
+                const ia = (item.artistName || '').toLowerCase();
+                let score = 0;
+                if (item.syncedLyrics?.trim()) score += 40;
+                if (it === tLower) score += 35;
+                else if (it.includes(tLower) || tLower.includes(it)) score += 18;
+                if (ia.includes(aLower) || aLower.includes(ia)) score += 28;
+                if (durationSeconds > 0 && typeof item.duration === 'number' && Math.abs(item.duration - durationSeconds) <= 8) {
+                  score += 15;
+                }
+                return { item, score };
+              })
+              .sort((a, b) => b.score - a.score)[0];
+
+            if (best && best.score >= 38) {
+              const lrcMatch = best.item.syncedLyrics?.trim() || best.item.plainLyrics?.trim() || '';
+              if (lrcMatch) {
+                setBoundedMapEntry(
+                  lyricsResolveServerCache,
+                  cacheKey,
+                  { expiresAt: Date.now() + 12 * 60 * 60 * 1000, rawLyrics: lrcMatch, source: 'lrclib' },
+                  500
+                );
+                res.status(200).json({ ok: true, found: true, source: 'lrclib', rawLyrics: lrcMatch });
+                return;
+              }
+            }
+          }
+        } catch {
+          // Continue cleanly
+        }
+      }
+
+      setBoundedMapEntry(
+        lyricsResolveServerCache,
+        cacheKey,
+        { expiresAt: Date.now() + 10 * 60 * 1000, rawLyrics: '', source: 'none' },
+        500
+      );
+      res.status(200).json({ ok: true, found: false, source: 'none', rawLyrics: '' });
+    } catch (err) {
+      console.warn('[LOWERVIBE] Lyrics resolve error:', err);
+      res.status(500).json({ ok: false, error: 'Unable to resolve song lyrics right now.' });
+    }
   });
 
   // 4g. Dynamic robots.txt and sitemap.xml for Search Indexing

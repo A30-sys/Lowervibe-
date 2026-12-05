@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  AlignLeft,
   ArrowRight,
   Ban,
   BarChart3,
@@ -21,9 +22,11 @@ import {
   History,
   Image as ImageIcon,
   Link2,
+  Loader2,
   Lock,
   LogOut,
   Megaphone,
+  Mic2,
   Music,
   Play,
   Plus,
@@ -43,7 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, limit, onSnapshot, query, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, formatFirebaseError } from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
@@ -70,7 +73,14 @@ import {
 } from '../types';
 import { formatNumber, formatTime, parseDurationInput } from '../utils/formatters';
 import { isVerifiedAdminGoogleSession, PRIMARY_ADMIN_EMAIL } from '../services/authService';
-import { extractAudioMetadata, ExtractedAudioMetadata, saveAudioBlob } from '../services/audioStorage';
+import {
+  extractAudioMetadata,
+  ExtractedAudioMetadata,
+  probeAudioUrlMetadata,
+  saveAudioBlob,
+} from '../services/audioStorage';
+import { syncArtistLyricsToBeat } from '../services/lyricsService';
+import { parseLrc } from '../utils/lrcParser';
 import {
   uploadTrackAudioToFirebaseStorage,
   uploadTrackCoverToFirebaseStorage,
@@ -245,7 +255,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       : 'Malawi';
   });
   const [uploadStory, setUploadStory] = useState('');
-  const [uploadBpm, setUploadBpm] = useState(90);
+  const [uploadLyrics, setUploadLyrics] = useState('');
+  const [uploadDetectedLanguage, setUploadDetectedLanguage] = useState<string | null>(null);
+  const [isRecognizingAdminLyrics, setIsRecognizingAdminLyrics] = useState(false);
+  const [uploadBpm, setUploadBpm] = useState(0);
   const [uploadDuration, setUploadDuration] = useState('');
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState('');
@@ -321,7 +334,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [moderationFeedbackDraft, setModerationFeedbackDraft] = useState('');
 
   // Runtime client error log snapshot
-  const [runtimeErrors, setRuntimeErrors] = useState<Array<{ time: string; message: string; source?: string }>>(() => {
+  const [runtimeErrors, setRuntimeErrors] = useState<Array<{ id?: string; time?: string; at?: string; message: string; source?: string }>>(() => {
     try {
       const raw = localStorage.getItem('lowervibe_runtime_errors_v1');
       const parsed = raw ? JSON.parse(raw) : [];
@@ -330,6 +343,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       return [];
     }
   });
+
+  useEffect(() => {
+    const syncErrors = () => {
+      try {
+        const raw = localStorage.getItem('lowervibe_runtime_errors_v1');
+        const parsed = raw ? JSON.parse(raw) : [];
+        setRuntimeErrors(Array.isArray(parsed) ? parsed : []);
+      } catch {}
+    };
+    window.addEventListener('lowervibe:runtime-error', syncErrors);
+    window.addEventListener('storage', syncErrors);
+    return () => {
+      window.removeEventListener('lowervibe:runtime-error', syncErrors);
+      window.removeEventListener('storage', syncErrors);
+    };
+  }, []);
 
   const resetUploadForm = () => {
     const detected = detectDefaultCountry();
@@ -349,7 +378,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     setUploadMood('');
     setUploadRegion(defaultReg);
     setUploadStory('');
-    setUploadBpm(90);
+    setUploadLyrics('');
+    setUploadDetectedLanguage(null);
+    setIsRecognizingAdminLyrics(false);
+    setUploadBpm(0);
     setUploadDuration('');
     setCoverFile(null);
     setCoverPreview('');
@@ -359,20 +391,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     setUploadProgress(0);
   };
 
+  const runAdminBeatSyncForLyrics = async (
+    targetFile: File | null,
+    targetUrl: string,
+    durationSec: number
+  ): Promise<void> => {
+    const cleanText = uploadLyrics.trim();
+    if (!cleanText) {
+      showToast('Paste or write the artist’s real Chichewa/English lyrics first, then tap Sync to beat.');
+      return;
+    }
+    if (!targetFile && !targetUrl) {
+      showToast('Select an audio file or HTTPS audio stream URL first.');
+      return;
+    }
+    setIsRecognizingAdminLyrics(true);
+    try {
+      const res = await syncArtistLyricsToBeat({
+        lyrics: cleanText,
+        audioFile: targetFile || undefined,
+        audioUrl: targetFile ? undefined : targetUrl,
+        title: uploadTitle.trim() || targetFile?.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ').trim(),
+        artistName: uploadArtist.trim() || 'Independent Artist',
+        durationSeconds: durationSec,
+      });
+      setUploadLyrics(res.rawLyrics);
+      if (res.detectedLanguage) {
+        setUploadDetectedLanguage(res.detectedLanguage);
+      }
+      showToast(
+        `Synced to beat (${formatTime(Math.round(res.beatStartSeconds))} · Vocals ${formatTime(
+          Math.round(res.vocalStartSeconds)
+        )})`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to sync lyrics to beat right now.');
+    } finally {
+      setIsRecognizingAdminLyrics(false);
+    }
+  };
+
   const handleAudioSelect = async (file: File) => {
     setAudioFile(file);
     setIsAnalyzingAudio(true);
+    setUploadDetectedLanguage(null);
     try {
       const meta = await extractAudioMetadata(file);
       setExtractedMeta(meta);
       if (meta.durationSeconds > 0) {
         setUploadDuration(formatTime(meta.durationSeconds));
       }
+      if (meta.bpm) {
+        setUploadBpm(meta.bpm);
+      }
       if (!uploadTitle.trim()) {
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
         setUploadTitle(cleanName);
       }
-      showToast(`Audio analyzed: ${meta.durationSeconds}s (${meta.fileSizeFormatted})`);
+      showToast(
+        `Audio analyzed: ${meta.durationSeconds}s${meta.bpm ? ` · ${meta.bpm} BPM` : ''} (${meta.fileSizeFormatted})`
+      );
     } catch (err) {
       console.warn('Audio metadata analysis note:', err);
       const ext = file.name.split('.').pop()?.toUpperCase() || 'AUDIO';
@@ -381,7 +459,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         sampleRate: 44100,
         bitDepth: '16-bit',
         isMaster24Bit: false,
-        waveformData: Array.from({ length: 48 }, (_, idx) => Number((0.35 + (idx % 5) * 0.08).toFixed(2))),
+        waveformData: [],
         fileSizeFormatted: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
         fileSizeBytes: file.size,
         bitrateLabel: 'Variable',
@@ -531,12 +609,49 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       await upsertGenre(finalGenre, { region: uploadRegion || 'Global' });
 
       const parsedDuration = parseDurationInput(uploadDuration);
-      const resolvedDuration = parsedDuration > 0 ? parsedDuration : extractedMeta?.durationSeconds || 198;
-      const sampleRateLabel = extractedMeta?.sampleRate ? `${extractedMeta.sampleRate} Hz` : '44100 Hz';
+      let probedUrlDur = 0;
+      if (!audioFile && parsedDuration <= 0 && !extractedMeta?.durationSeconds && audioUrl) {
+        try {
+          const probed = await probeAudioUrlMetadata(audioUrl);
+          probedUrlDur = probed.durationSeconds;
+        } catch {}
+      }
+      const resolvedDuration =
+        parsedDuration > 0
+          ? parsedDuration
+          : extractedMeta?.durationSeconds || probedUrlDur || 180;
+      const sampleRateLabel = extractedMeta?.sampleRate ? `${extractedMeta.sampleRate} Hz` : undefined;
       const fileSizeLabel =
         extractedMeta?.fileSizeFormatted ||
         (audioFile ? `${(audioFile.size / (1024 * 1024)).toFixed(1)} MB` : 'HTTPS Stream');
       const formatLabel = extractedMeta?.audioFormat || (audioFile ? 'Audio Upload' : 'HTTPS Stream');
+      const resolvedBpm =
+        uploadBpm >= 40 && uploadBpm <= 240 ? uploadBpm : extractedMeta?.bpm || 100;
+
+      let resolvedLyricsText = uploadLyrics.trim();
+      let resolvedLanguage = uploadDetectedLanguage || undefined;
+      if (resolvedLyricsText && !parseLrc(resolvedLyricsText).isSynced && (audioFile || audioUrl)) {
+        setUploadProgress(86);
+        try {
+          const synced = await Promise.race([
+            syncArtistLyricsToBeat({
+              lyrics: resolvedLyricsText,
+              audioFile: audioFile || undefined,
+              audioUrl: !audioFile ? audioUrl : undefined,
+              title: uploadTitle.trim(),
+              artistName: cleanArtist,
+              durationSeconds: resolvedDuration,
+            }),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 12_000)),
+          ]);
+          if (synced?.rawLyrics) {
+            resolvedLyricsText = synced.rawLyrics;
+          }
+          if (synced?.detectedLanguage) {
+            resolvedLanguage = synced.detectedLanguage;
+          }
+        } catch {}
+      }
 
       const newTrackObj: Track = {
         id: trackId,
@@ -558,20 +673,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           Duration: resolvedDuration,
           duration: resolvedDuration,
           durationFormatted: formatTime(resolvedDuration),
-          sampleRate: sampleRateLabel,
+          ...(sampleRateLabel ? { sampleRate: sampleRateLabel } : {}),
           fileSize: fileSizeLabel,
           audioFormat: formatLabel,
-          bpm: uploadBpm || 105,
+          bpm: resolvedBpm,
+          ...(resolvedLanguage ? { language: resolvedLanguage } : {}),
           composer: cleanArtist,
           checksum: extractedMeta?.audioChecksum,
-          verifiedSource: audioFile ? 'firebase_storage' : 'https_stream',
+          verifiedSource: storageAudioPath || audioFile ? 'cloud_media_storage' : 'https_stream',
         },
         genre: finalGenre,
         mood: uploadMood.trim() || undefined,
         region: uploadRegion || 'Malawi',
         vibeTags: [finalGenre, ...(uploadMood.trim() ? [uploadMood.trim()] : []), uploadRegion || 'Malawi'].filter(Boolean),
-        bpm: uploadBpm || 105,
-        keySignature: 'C Min',
+        bpm: resolvedBpm,
         plays: 0,
         downloads: 0,
         likes: 0,
@@ -580,12 +695,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         releaseDate: new Date().toISOString().split('T')[0],
         isDraft: false,
         isCertified: true,
-        waveformData:
-          extractedMeta?.waveformData ||
-          Array.from({ length: 48 }, (_, idx) => Number((0.35 + (idx % 5) * 0.08).toFixed(2))),
-        sampleRate: sampleRateLabel,
+        ...(extractedMeta?.waveformData && extractedMeta.waveformData.length > 0
+          ? { waveformData: extractedMeta.waveformData }
+          : {}),
+        ...(sampleRateLabel ? { sampleRate: sampleRateLabel } : {}),
         fileSize: fileSizeLabel,
         audioQuality: formatLabel,
+        ...(resolvedLyricsText ? { lyrics: resolvedLyricsText } : {}),
         story: uploadStory.trim() || '',
         comments: [],
         reactions: {},
@@ -726,7 +842,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     try {
       if (isVerifiedAdminSession) {
         unsubUsers = onSnapshot(
-          collection(db, 'users'),
+          query(collection(db, 'users'), limit(250)),
           (snapshot) => {
             setDbUsers(snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as User)));
           },
@@ -736,7 +852,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         );
 
         unsubReports = onSnapshot(
-          collection(db, 'reports'),
+          query(collection(db, 'reports'), limit(150)),
           (snapshot) => {
             setReports(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
           },
@@ -746,7 +862,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         );
 
         unsubBookings = onSnapshot(
-          collection(db, 'bookings'),
+          query(collection(db, 'bookings'), limit(150)),
           (snapshot) => {
             const rows = snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
             rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -1608,14 +1724,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
             {runtimeErrors.length > 0 && (
               <div className="space-y-2 max-h-48 overflow-y-auto">
-                {runtimeErrors.slice(0, 6).map((errItem, idx) => (
-                  <div key={`${errItem.time}-${idx}`} className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[11px] flex items-start justify-between gap-2">
-                    <span className="text-[var(--text)] break-all">{errItem.message}</span>
-                    <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
-                      {new Date(errItem.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                ))}
+                {runtimeErrors.slice(0, 6).map((errItem, idx) => {
+                  const rawTs = errItem.time || errItem.at;
+                  const parsedDate = rawTs ? new Date(rawTs) : null;
+                  const timeLabel =
+                    parsedDate && !Number.isNaN(parsedDate.getTime())
+                      ? parsedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : '--:--';
+                  return (
+                    <div key={errItem.id || `${rawTs || 'err'}-${idx}`} className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[11px] flex items-start justify-between gap-2">
+                      <span className="text-[var(--text)] break-all">{errItem.message}</span>
+                      <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
+                        {timeLabel}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -4082,9 +4206,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   <input
                     type="number"
                     min="40"
-                    max="220"
-                    value={uploadBpm}
-                    onChange={(e) => setUploadBpm(parseInt(e.target.value, 10) || 90)}
+                    max="240"
+                    placeholder="Auto"
+                    value={uploadBpm || ''}
+                    onChange={(e) => setUploadBpm(parseInt(e.target.value, 10) || 0)}
                     className="w-full px-3 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
                   />
                 </div>
@@ -4092,7 +4217,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   <label className="text-xs font-mono font-bold text-[var(--text)]">Duration</label>
                   <input
                     type="text"
-                    placeholder="3:45"
+                    placeholder="Auto"
                     value={uploadDuration}
                     onChange={(e) => setUploadDuration(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
@@ -4129,6 +4254,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     <span>{coverWarning}</span>
                   </p>
                 )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-mono font-bold text-[var(--text)]">
+                    Lyrics (Artist-written · Chichewa &amp; any language)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isRecognizingAdminLyrics && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)]">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Syncing to beat...</span>
+                      </span>
+                    )}
+                    {!isRecognizingAdminLyrics && uploadDetectedLanguage && (
+                      <span className="text-[11px] font-mono text-[var(--accent-text)]">
+                        Language: {uploadDetectedLanguage}
+                      </span>
+                    )}
+                    {(audioFile || audioStreamUrl.trim().startsWith('https://')) && (
+                      <button
+                        type="button"
+                        disabled={isRecognizingAdminLyrics}
+                        onClick={() =>
+                          void runAdminBeatSyncForLyrics(
+                            audioFile,
+                            audioStreamUrl.trim(),
+                            extractedMeta?.durationSeconds || parseDurationInput(uploadDuration) || 0
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/35 text-[11px] font-bold text-[var(--accent-text)] cursor-pointer disabled:opacity-50"
+                      >
+                        <Mic2 className="w-3 h-3" />
+                        <span>Sync to beat</span>
+                      </button>
+                    )}
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer">
+                      <AlignLeft className="w-3 h-3 text-[var(--accent-text)]" />
+                      <span>Import .lrc / .txt</span>
+                      <input
+                        type="file"
+                        accept=".lrc,.txt,text/plain"
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            const text = await file.text();
+                            setUploadLyrics(text);
+                          } catch {}
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                <textarea
+                  rows={3}
+                  value={uploadLyrics}
+                  onChange={(e) => setUploadLyrics(e.target.value)}
+                  placeholder="Write or paste the artist's real Chichewa/English lyrics line by line, then click Sync to beat..."
+                  className="w-full px-3.5 py-2 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
+                />
               </div>
 
               <div className="space-y-1">
@@ -4168,7 +4356,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               {isUploading && (
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px] font-mono text-[var(--accent-text)]">
-                    <span>Uploading to Firebase Storage...</span>
+                    <span>Uploading track &amp; artwork...</span>
                     <span>{uploadProgress}%</span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-[var(--surface-2)] overflow-hidden">
