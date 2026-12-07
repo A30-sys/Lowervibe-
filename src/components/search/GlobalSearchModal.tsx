@@ -8,6 +8,7 @@ import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFall
 import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { extractCatalogTags } from '../../utils/tags';
+import { PlaylistArtworkCollage } from '../common/PlaylistArtworkCollage';
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
@@ -563,12 +564,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                               className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between gap-2.5 text-left cursor-pointer hover:border-[var(--border-strong)]"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <img
-                                  src={pl.coverArt || resolved[0]?.coverArt || DEFAULT_ARTWORK_SVG}
-                                  alt={pl.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-lg object-cover shrink-0"
-                                />
+                                <div className="w-10 h-10 shrink-0">
+                                  <PlaylistArtworkCollage
+                                    tracks={resolved}
+                                    fallbackCover={pl.coverArt}
+                                    alt={pl.name}
+                                    className="w-10 h-10 rounded-lg"
+                                    showStackedDepth={false}
+                                  />
+                                </div>
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold text-[var(--text)] truncate">{pl.name}</div>
                                   <div className="text-[10px] text-[var(--text-muted)] truncate flex items-center gap-1">

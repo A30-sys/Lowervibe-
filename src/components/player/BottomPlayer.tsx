@@ -986,16 +986,17 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('tap');
                   toggleShuffle();
                 }}
-                className={`hidden sm:flex items-center justify-center rounded-xl min-h-[42px] min-w-[40px] transition active:scale-95 cursor-pointer ${
+                aria-pressed={effectiveShuffling}
+                className={`hidden sm:flex items-center justify-center rounded-xl border min-h-[42px] min-w-[40px] transition duration-150 active:scale-95 cursor-pointer ${
                   effectiveShuffling
-                    ? 'text-[var(--lv-accent-text)] bg-[var(--lv-accent)]/12'
-                    : 'text-[var(--lv-muted)] hover:text-[var(--lv-text)]'
+                    ? 'text-[var(--lv-accent-text)] bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/45'
+                    : 'border-transparent text-[var(--lv-muted)] hover:text-[var(--lv-text)] hover:bg-[var(--lv-elevated)]/65'
                 }`}
                 title={
                   effectiveShuffling
                     ? isNy
-                      ? 'Kusakaniza kwayatsidwa'
-                      : 'Shuffle on'
+                      ? 'Kusakaniza kwayatsidwa (repeat yazimitsidwa)'
+                      : 'Shuffle on (Repeat off)'
                     : isNy
                     ? 'Kusakaniza kwazimitsidwa'
                     : 'Shuffle off'
@@ -1073,7 +1074,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('tap');
                   cycleRepeatMode();
                 }}
-                className={`relative flex items-center justify-center rounded-xl border transition active:scale-95 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] cursor-pointer ${
+                className={`relative flex items-center justify-center rounded-xl border transition duration-150 active:scale-95 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] cursor-pointer ${
                   effectiveRepeatMode !== 'off'
                     ? 'bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/45 text-[var(--lv-accent-text)]'
                     : 'bg-[var(--lv-elevated)]/65 border-[var(--lv-border)] text-[var(--lv-muted)] hover:text-[var(--lv-text)]'
@@ -1086,12 +1087,6 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   <Repeat1 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 ) : (
                   <Repeat className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                )}
-                {effectiveRepeatMode === 'all' && (
-                  <span
-                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--lv-accent)]"
-                    aria-hidden="true"
-                  />
                 )}
               </button>
 
@@ -1210,8 +1205,11 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 triggerHaptic('tap');
                 toggleShuffle();
               }}
-              className={`min-h-[40px] min-w-[44px] rounded-lg flex items-center justify-center transition cursor-pointer ${
-                effectiveShuffling ? 'text-[var(--lv-accent-text)]' : 'text-[var(--lv-muted)]'
+              aria-pressed={effectiveShuffling}
+              className={`min-h-[40px] min-w-[44px] rounded-lg border flex items-center justify-center transition duration-150 active:scale-95 cursor-pointer ${
+                effectiveShuffling
+                  ? 'text-[var(--lv-accent-text)] bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/40'
+                  : 'border-transparent text-[var(--lv-muted)] hover:text-[var(--lv-text)]'
               }`}
               title={t('shuffle')}
               aria-label={t('shuffle')}

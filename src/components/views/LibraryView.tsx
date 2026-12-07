@@ -40,6 +40,10 @@ import { Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { formatTime } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
+import {
+  ContributingArtworkStrip,
+  PlaylistArtworkCollage,
+} from '../common/PlaylistArtworkCollage';
 import { SafeImage } from '../SafeImage';
 
 type LibraryTab = 'saved' | 'liked' | 'playlists' | 'downloads' | 'following' | 'history';
@@ -521,42 +525,55 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
               {activePlaylist ? (
                 <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)] p-5 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
-                    <div className="space-y-1">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPlaylistId(null)}
-                        className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
-                      >
-                        ← {isNy ? 'Mindandanda yonse' : 'All playlists'}
-                      </button>
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className="w-16 h-16 shrink-0">
+                        <PlaylistArtworkCollage
+                          tracks={(activePlaylist.trackIds || [])
+                            .map((id) => tracks.find((tr) => tr.id === id))
+                            .filter((tr): tr is Track => Boolean(tr))}
+                          fallbackCover={activePlaylist.coverArt}
+                          alt={activePlaylist.name}
+                          className="w-16 h-16 rounded-2xl"
+                          showStackedDepth
+                        />
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPlaylistId(null)}
+                          className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+                        >
+                          ← {isNy ? 'Mindandanda yonse' : 'All playlists'}
+                        </button>
 
-                      {renamingPlaylistId === activePlaylist.id ? (
-                        <div className="flex items-center gap-2 pt-1">
-                          <input
-                            type="text"
-                            value={renameText}
-                            onChange={(e) => setRenameText(e.target.value)}
-                            className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)]"
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (renameText.trim()) {
-                                await updatePublicPlaylist(activePlaylist.id, { name: renameText.trim() });
-                              }
-                              setRenamingPlaylistId(null);
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
-                          >
-                            {t('save')}
-                          </button>
+                        {renamingPlaylistId === activePlaylist.id ? (
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={renameText}
+                              onChange={(e) => setRenameText(e.target.value)}
+                              className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)]"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (renameText.trim()) {
+                                  await updatePublicPlaylist(activePlaylist.id, { name: renameText.trim() });
+                                }
+                                setRenamingPlaylistId(null);
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
+                            >
+                              {t('save')}
+                            </button>
+                          </div>
+                        ) : (
+                          <h2 className="text-lg font-extrabold text-[var(--text)] truncate">{activePlaylist.name}</h2>
+                        )}
+                        <div className="text-xs text-[var(--text-muted)]">
+                          {t('songs_count_label', undefined, { count: activePlaylist.trackIds.length })} ·{' '}
+                          {activePlaylist.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}
                         </div>
-                      ) : (
-                        <h2 className="text-lg font-extrabold text-[var(--text)]">{activePlaylist.name}</h2>
-                      )}
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {t('songs_count_label', undefined, { count: activePlaylist.trackIds.length })} ·{' '}
-                        {activePlaylist.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}
                       </div>
                     </div>
 
@@ -722,33 +739,43 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {myPlaylists.map((pl) => (
+                  {myPlaylists.map((pl) => {
+                    const plResolvedTracks = (pl.trackIds || [])
+                      .map((id) => tracks.find((tr) => tr.id === id))
+                      .filter((tr): tr is Track => Boolean(tr));
+                    return (
                     <div
                       key={pl.id}
                       onClick={() => setSelectedPlaylistId(pl.id)}
-                      className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 cursor-pointer transition"
+                      className="lv-card-interactive p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 cursor-pointer transition"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <SafeImage
-                          src={pl.coverArt || DEFAULT_ARTWORK_SVG}
-                          alt={pl.name}
-                          fallbackSrc={DEFAULT_ARTWORK_SVG}
-                          referrerPolicy="no-referrer"
-                          containerClassName="w-12 h-12 rounded-xl shrink-0 border border-[var(--border)]"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="min-w-0">
+                        <div className="w-14 h-14 shrink-0">
+                          <PlaylistArtworkCollage
+                            tracks={plResolvedTracks}
+                            fallbackCover={pl.coverArt}
+                            alt={pl.name}
+                            className="w-14 h-14 rounded-xl"
+                            showStackedDepth
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
                           <div className="text-sm font-bold text-[var(--text)] truncate">{pl.name}</div>
-                          <div className="text-xs text-[var(--text-muted)] tabular-nums truncate">
-                            {t('songs_count_label', undefined, { count: pl.trackIds.length })} ·{' '}
-                            {pl.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}
-                            {(() => {
-                              const cached = (pl.trackIds || []).filter((id) => downloadedIdSet.has(id)).length;
-                              if (cached === 0) return '';
-                              return cached >= pl.trackIds.length && pl.trackIds.length > 0
-                                ? ` · ${t('library_offline', 'Offline')}`
-                                : ` · ${cached}/${pl.trackIds.length} ${t('library_offline', 'Offline').toLowerCase()}`;
-                            })()}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {plResolvedTracks.length > 0 && (
+                              <ContributingArtworkStrip tracks={plResolvedTracks} max={3} />
+                            )}
+                            <div className="text-xs text-[var(--text-muted)] tabular-nums truncate">
+                              {t('songs_count_label', undefined, { count: pl.trackIds.length })} ·{' '}
+                              {pl.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}
+                              {(() => {
+                                const cached = (pl.trackIds || []).filter((id) => downloadedIdSet.has(id)).length;
+                                if (cached === 0) return '';
+                                return cached >= pl.trackIds.length && pl.trackIds.length > 0
+                                  ? ` · ${t('library_offline', 'Offline')}`
+                                  : ` · ${cached}/${pl.trackIds.length} ${t('library_offline', 'Offline').toLowerCase()}`;
+                              })()}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -785,7 +812,8 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         )}
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </>

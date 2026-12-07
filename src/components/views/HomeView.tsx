@@ -1,17 +1,21 @@
 import {
   AlertCircle,
   ArrowRight,
+  BellRing,
   Check,
   CheckCircle2,
   Disc3,
   HardDrive,
   Heart,
   ListMusic,
+  Moon,
   Music2,
   Pause,
   Play,
   RefreshCw,
   Shuffle,
+  Sun,
+  Sunrise,
   Trophy,
   Upload,
   UserPlus,
@@ -25,6 +29,7 @@ import { useOfflineQueue } from '../../context/OfflineQueueContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { matchesLocationFilter } from '../../data/regions';
+import { useDayNightCadence } from '../../hooks/useDayNightCadence';
 import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
@@ -39,7 +44,12 @@ import {
 } from '../../utils/mixEngine';
 import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
+import {
+  ContributingArtworkStrip,
+  PlaylistArtworkCollage,
+} from '../common/PlaylistArtworkCollage';
 import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
+import { AllCollectionsExplorer } from '../home/AllCollectionsExplorer';
 import { SafeImage } from '../SafeImage';
 import { HeroFeaturedCard } from '../hero/HeroFeaturedCard';
 import { NewReleasesShelf } from '../shelves/NewReleasesShelf';
@@ -56,7 +66,7 @@ const ResumeSongCard: React.FC<{
   onPlay: () => void;
   onOpenTrackDetails: (track: Track) => void;
   onSelectArtist: (artistId: string) => void;
-}> = ({
+}> = React.memo(({
   track,
   listenedSec,
   durationSec,
@@ -138,7 +148,7 @@ const ResumeSongCard: React.FC<{
       </div>
     </div>
   );
-};
+});
 
 interface HomeViewProps {
   onSelectArtist: (artistId: string) => void;
@@ -162,7 +172,7 @@ interface ShelfSectionProps {
   minItems?: number;
 }
 
-const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
+const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
   title,
   subtitle,
   items,
@@ -178,7 +188,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
   if (items.length < minItems) return null;
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-4 lv-shelf-contain">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--text)] truncate">
@@ -198,7 +208,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
         )}
       </div>
 
-      <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+      <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
         {items.map((track) => {
           const isCurrent = currentTrackId === track.id;
           const isCurrentPlaying = isCurrent && isPlaying;
@@ -206,13 +216,13 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
             <div
               key={track.id}
               onClick={() => onPlayTrack(track)}
-              className={`lv-card-interactive group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-2.5 ${
+              className={`lv-card-interactive group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-3 ${
                 isCurrent
                   ? 'border-[var(--accent)]/60 ring-1 ring-[var(--accent)]/25'
                   : 'border-[var(--border)] hover:border-[var(--border-strong)]'
               }`}
             >
-              <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
+              <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shadow-sm">
                 <LazySlideImage
                   src={track.coverArt || DEFAULT_ARTWORK_SVG}
                   alt={track.title}
@@ -222,20 +232,20 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
                   watermarkPosition="bottom-left"
                 />
                 <div
-                  className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 ${
+                  className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 ${
                     isCurrentPlaying
                       ? 'opacity-100 scale-100'
-                      : 'opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
+                      : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                   }`}
                 >
                   {isCurrentPlaying ? (
-                    <Pause className="w-4 h-4 fill-current" />
+                    <Pause className="w-5 h-5 fill-current" />
                   ) : (
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
                   )}
                 </div>
               </div>
-              <div className="space-y-0.5 px-0.5">
+              <div className="space-y-1 px-0.5">
                 {onOpenTrackDetails ? (
                   <button
                     type="button"
@@ -243,12 +253,12 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
                       e.stopPropagation();
                       onOpenTrackDetails(track);
                     }}
-                    className="text-xs sm:text-sm font-bold text-[var(--text)] hover:text-[var(--accent-text)] hover:underline line-clamp-2 leading-snug text-left block w-full cursor-pointer"
+                    className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] hover:text-[var(--accent-text)] hover:underline line-clamp-2 leading-snug text-left block w-full cursor-pointer"
                   >
                     {track.title}
                   </button>
                 ) : (
-                  <h3 className="text-xs sm:text-sm font-bold text-[var(--text)] line-clamp-2 leading-snug">
+                  <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-2 leading-snug">
                     {track.title}
                   </h3>
                 )}
@@ -269,7 +279,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = ({
       </div>
     </section>
   );
-};
+});
 
 export const HomeView: React.FC<HomeViewProps> = ({
   onSelectArtist,
@@ -302,6 +312,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const { navigate } = useRouter();
   const { showToast } = useToast();
   const { syncWholePlatform, isSyncing, syncStage } = usePlatformSync();
+  const {
+    phase,
+    isEarlyMorningWake,
+    isLaunchHours,
+    isNightSession,
+    activeSessionTracks,
+    morningFreshupTracks,
+    nightSessionTracks,
+    notificationPermission,
+    isCadenceSyncing,
+    runMorningFreshupSync,
+    runNightSessionSync,
+    enableLockscreenAlerts,
+  } = useDayNightCadence();
+  const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
   const [visitSeed, setVisitSeed] = useState<number>(() => getVisitMixSeed());
 
@@ -1008,6 +1033,164 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </div>
 
+      {/* Day / Night Cadence Strip: Morning Wake + Launch Hours / Night Session Only */}
+      {activeSessionTracks.length > 0 && (
+        <section className="p-4 sm:p-5 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] transition">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0">
+                <PlaylistArtworkCollage
+                  tracks={activeSessionTracks.slice(0, 4)}
+                  alt={isNightSession ? 'Night Session' : 'Morning Freshup'}
+                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl"
+                  showStackedDepth={false}
+                />
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-text)]">
+                  {isNightSession ? (
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
+                  ) : isEarlyMorningWake ? (
+                    <Sunrise className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Sun className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isNightSession
+                      ? isNy
+                        ? 'Night Session · 20:00 – 05:00'
+                        : 'Night Session Sync · 20:00 – 05:00'
+                      : isLaunchHours
+                      ? isNy
+                        ? 'Morning Freshup · Launch Hours'
+                        : 'Morning Freshup · Launch Hours'
+                      : phase === 'morning_launch'
+                      ? isNy
+                        ? 'Morning Wake · 05:00 – 12:00'
+                        : 'Morning Wake · Launch Hours'
+                      : isNy
+                      ? 'M\'mawa Mpaka Usiku · Tsiku Lonse'
+                      : 'Morning to Night Flow'}
+                  </span>
+                </div>
+
+                <h2 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] truncate">
+                  {isNightSession
+                    ? isNy
+                      ? 'Nyimbo za Usiku Wabata'
+                      : 'Night Session Curated Mix'
+                    : isNy
+                    ? 'Kuyambitsa Tsiku ndi Mphamvu'
+                    : 'Morning Freshup & Launch Hours'}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
+                  {isNightSession
+                    ? isNy
+                      ? 'Nyimbo zofewa usiku mpaka m\'mawa kukapanga freshup.'
+                      : 'Tuned for tonight until Morning Freshup launches at 05:00.'
+                    : isNy
+                    ? 'Nyimbo zatsopano zokukumbutsani kumvera LOWERVIBE ngakhale foni ili yoloka.'
+                    : 'Automatic morning-to-night reminders keep delivering even while your phone is locked.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('confirm');
+                  playTrackList(activeSessionTracks, 0);
+                  showToast(
+                    isNightSession
+                      ? isNy
+                        ? 'Night Session ikuyimba'
+                        : 'Playing Night Session'
+                      : isNy
+                      ? 'Morning Freshup ikuyimba'
+                      : 'Playing Morning Freshup'
+                  );
+                }}
+                className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>
+                  {isNightSession
+                    ? isNy
+                      ? 'Yambani Night Session'
+                      : 'Play Night Session'
+                    : isNy
+                    ? 'Yambani Freshup'
+                    : 'Play Freshup'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isCadenceSyncing}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  if (isNightSession) {
+                    void runNightSessionSync({ manual: true, notify: true });
+                  } else {
+                    void runMorningFreshupSync({ manual: true, notifyWake: true });
+                  }
+                }}
+                className="px-3.5 py-2.5 rounded-2xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-text)] ${isCadenceSyncing ? 'animate-spin' : ''}`} />
+                <span>
+                  {isNightSession
+                    ? isNy
+                      ? 'Sync Usiku'
+                      : 'Sync Night'
+                    : isNy
+                    ? 'Freshup Tsopano'
+                    : 'Freshup Now'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  void enableLockscreenAlerts().then(({ granted }) => {
+                    showToast(
+                      granted
+                        ? isNy
+                          ? 'Zokumbutsa za m\'mawa mpaka usiku zayambitsidwa (ngakhale foni itatsekedwa).'
+                          : 'Morning-to-night lock-screen alerts enabled.'
+                        : isNy
+                        ? 'Lolani mauthenga pa chipangizo chanu kuti muzilandira foni itatsekedwa.'
+                        : 'Allow notifications in browser settings for lock-screen delivery.',
+                      granted ? 'success' : 'info'
+                    );
+                  });
+                }}
+                title={isNy ? 'Zokumbutsa za M\'mawa mpaka Usiku' : 'Morning-to-Night Lock-Screen Alerts'}
+                className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap ${
+                  notificationPermission === 'granted'
+                    ? 'bg-[var(--surface-2)] border-[var(--accent)]/40 text-[var(--accent-text)]'
+                    : 'bg-[var(--surface-2)] hover:bg-[var(--bg)] border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)]'
+                }`}
+              >
+                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {notificationPermission === 'granted'
+                    ? isNy
+                      ? 'Zokumbutsa Zikugwira'
+                      : 'Lock-Screen Active'
+                    : isNy
+                    ? 'Yambitsani Lock Alerts'
+                    : 'Enable Lock Alerts'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Offline Downloaded Songs Shelf (surfaces immediately when offline) */}
       {!isOnline && offlineDownloadedTracks.length > 0 && (
         <HorizontalTrackShelf
@@ -1113,7 +1296,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+          <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
             {recommendedTracks.map((track) => {
               const isCurrent = currentTrack?.id === track.id;
               const isCurrentPlaying = isCurrent && isPlaying;
@@ -1121,13 +1304,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div
                   key={track.id}
                   onClick={() => handleTrackPlay(track)}
-                  className={`lv-card-interactive group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-2.5 ${
+                  className={`lv-card-interactive group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-3 ${
                     isCurrent
                       ? 'border-[var(--accent)]/60 ring-1 ring-[var(--accent)]/25'
                       : 'border-[var(--border)] hover:border-[var(--border-strong)]'
                   }`}
                 >
-                  <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
+                  <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shadow-sm">
                     <LazySlideImage
                       src={track.coverArt || DEFAULT_ARTWORK_SVG}
                       alt={track.title}
@@ -1135,27 +1318,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="group-hover:scale-105 transition-transform duration-300"
                     />
                     <div
-                      className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 ${
+                      className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 ${
                         isCurrentPlaying
                           ? 'opacity-100 scale-100'
-                          : 'opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
+                          : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                       }`}
                     >
                       {isCurrentPlaying ? (
-                        <Pause className="w-4 h-4 fill-current" />
+                        <Pause className="w-5 h-5 fill-current" />
                       ) : (
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                        <Play className="w-5 h-5 fill-current ml-0.5" />
                       )}
                     </div>
                   </div>
-                  <div className="space-y-0.5 px-0.5">
+                  <div className="space-y-1 px-0.5">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpenTrackDetails(track);
                       }}
-                      className="text-xs sm:text-sm font-bold text-[var(--text)] hover:text-[var(--accent-text)] hover:underline line-clamp-2 leading-snug text-left block w-full cursor-pointer"
+                      className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] hover:text-[var(--accent-text)] hover:underline line-clamp-2 leading-snug text-left block w-full cursor-pointer"
                     >
                       {track.title}
                     </button>
@@ -1338,7 +1521,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Uploaded Albums & EPs (hidden automatically when none exist) */}
       {publicAlbums.length > 0 && (
-        <section className="space-y-4">
+        <section className="space-y-4 lv-shelf-contain">
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
               <Disc3 className="w-5 h-5 text-[var(--accent-text)]" />
@@ -1349,7 +1532,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+          <div className="flex items-stretch gap-4 overflow-x-auto pb-3 scrollbar-none snap-x snap-mandatory">
             {publicAlbums.map(({ album, resolvedTracks }) => {
               const cover =
                 album.coverArt || resolvedTracks[0]?.coverArt || DEFAULT_ARTWORK_SVG;
@@ -1366,23 +1549,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     playTrackList(resolvedTracks, 0);
                     showToast(album.title);
                   }}
-                  className="lv-card-interactive group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3"
+                  className="lv-card-interactive group shrink-0 snap-start w-[240px] sm:w-[276px] p-4 rounded-[26px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3.5"
                 >
-                  <div className="space-y-2.5">
-                    <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
-                      <LazySlideImage
-                        src={cover}
-                        alt={album.title}
-                        containerClassName="w-full h-full"
-                        className="group-hover:scale-105 transition-transform duration-300"
+                  <div className="space-y-3">
+                    <div className="relative pt-2">
+                      <div
+                        className="absolute inset-x-3 top-0 h-5 rounded-t-2xl bg-[var(--surface-2)] border border-b-0 border-[var(--border)] opacity-70 pointer-events-none"
+                        aria-hidden="true"
                       />
-                      <div className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg">
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shadow-md">
+                        <LazySlideImage
+                          src={cover}
+                          alt={album.title}
+                          containerClassName="w-full h-full"
+                          className="group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute bottom-3 right-3 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-transform duration-150 group-hover:scale-105">
+                          <Play className="w-5 h-5 fill-current ml-0.5" />
+                        </div>
                       </div>
                     </div>
 
-                    <div className="space-y-0.5">
-                      <h3 className="text-xs sm:text-sm font-bold text-[var(--text)] line-clamp-1">
+                    <div className="space-y-1">
+                      <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
                         {album.title}
                       </h3>
                       <button
@@ -1391,16 +1580,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           e.stopPropagation();
                           onSelectArtist(album.artistId);
                         }}
-                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
+                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer font-medium"
                       >
                         {album.artistName}
                       </button>
-                      <p className="text-[11px] text-[var(--text-muted)] truncate">
-                        {typeLabel} · {resolvedTracks.length}{' '}
-                        {resolvedTracks.length === 1
-                          ? t('song_singular', 'song')
-                          : t('song_plural', 'songs')}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 pt-0.5 text-xs font-mono text-[var(--text-muted)]">
+                        <span>{typeLabel}</span>
+                        <span className="tabular-nums">
+                          {resolvedTracks.length}{' '}
+                          {resolvedTracks.length === 1
+                            ? t('song_singular', 'song')
+                            : t('song_plural', 'songs')}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1410,9 +1602,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* Featured Playlists */}
+      {/* Featured Playlists with Multi-Song Stacked Artwork Collages */}
       {publicPlaylists.length > 0 && (
-        <section className="space-y-4">
+        <section className="space-y-4 lv-shelf-contain">
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--text)]">
               {t('featured_playlists_title', 'Featured playlists')}
@@ -1422,10 +1614,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+          <div className="flex items-stretch gap-4 overflow-x-auto pb-3 scrollbar-none snap-x snap-mandatory">
             {publicPlaylists.map(({ playlist, resolvedTracks }) => {
-              const cover =
-                playlist.coverArt || resolvedTracks[0]?.coverArt || DEFAULT_ARTWORK_SVG;
               const isLiked = Boolean(
                 currentUser && playlist.likedByUserIds?.includes(currentUser.id)
               );
@@ -1441,40 +1631,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     recordPlaylistPlay(playlist.id);
                     showToast(playlist.name);
                   }}
-                  className="lv-card-interactive group shrink-0 snap-start w-[184px] sm:w-[208px] p-3 rounded-[20px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3"
+                  className="lv-card-interactive group shrink-0 snap-start w-[240px] sm:w-[276px] p-4 rounded-[26px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3.5"
                 >
-                  <div className="space-y-2.5">
-                    <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
-                      <LazySlideImage
-                        src={cover}
-                        alt={playlist.name}
-                        containerClassName="w-full h-full"
-                        className="group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg">
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                  <div className="space-y-3">
+                    <PlaylistArtworkCollage
+                      tracks={resolvedTracks}
+                      fallbackCover={playlist.coverArt}
+                      alt={playlist.name}
+                      className="aspect-square w-full rounded-2xl shadow-md"
+                      showStackedDepth
+                    >
+                      <div className="absolute bottom-3 right-3 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-transform duration-150 group-hover:scale-105">
+                        <Play className="w-5 h-5 fill-current ml-0.5" />
                       </div>
-                    </div>
+                    </PlaylistArtworkCollage>
 
-                    <div className="space-y-0.5">
-                      <h3 className="text-xs sm:text-sm font-bold text-[var(--text)] line-clamp-1">
+                    <div className="space-y-1.5">
+                      <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
                         {playlist.name}
                       </h3>
-                      <p className="text-[11px] text-[var(--text-muted)] truncate flex items-center gap-1">
-                        <ListMusic className="w-3 h-3 shrink-0" />
-                        <span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <ContributingArtworkStrip tracks={resolvedTracks} max={4} />
+                        <p className="text-xs text-[var(--text-muted)] truncate">
                           {resolvedTracks.length}{' '}
                           {resolvedTracks.length === 1
                             ? t('song_singular', 'song')
                             : t('song_plural', 'songs')}{' '}
                           · {playlist.creatorName || t('listener', 'Listener')}
-                        </span>
-                      </p>
+                        </p>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 border-t border-[var(--border)]">
-                    <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
+                    <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
                       {formatNumber(likeCount)}{' '}
                       {likeCount === 1
                         ? t('like_singular', 'like')
@@ -1502,6 +1692,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* Unified All Collections Explorer (Playlists + Albums + Curated Mixes) */}
+      <AllCollectionsExplorer
+        morningTracks={morningFreshupTracks}
+        nightTracks={nightSessionTracks}
+        isNightSession={isNightSession}
+        onSelectArtist={onSelectArtist}
+        onOpenTrackDetails={onOpenTrackDetails}
+      />
 
       {/* Popular Music / Charts */}
       <TopTenShelf onSelectArtist={onSelectArtist} onSelectCategory={onSelectCategory} />

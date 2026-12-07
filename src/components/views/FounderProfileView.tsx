@@ -23,12 +23,11 @@ import {
   Send,
   Share2,
   ShieldCheck,
-  Sparkles,
   UserCheck,
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { LEGAL_CONFIG } from '../../config/legalConfig';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
@@ -36,7 +35,13 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { isVerifiedAdminGoogleSession, PRIMARY_ADMIN_EMAIL } from '../../services/authService';
-import { db, formatFirebaseError } from '../../services/firebase';
+import {
+  db,
+  formatFirebaseError,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
+} from '../../services/firebase';
 import { uploadCompressedAvatar, uploadCompressedCoverBanner } from '../../services/uploadService';
 import {
   BookingServiceType,
@@ -311,9 +316,11 @@ export const FounderProfileView: React.FC = () => {
   const bookingSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const unsub = onSnapshot(
-      doc(db, 'config', 'founderProfile'),
-      (snap) => {
+    if (isFirestoreQuotaCooldownActive()) return;
+    let cancelled = false;
+    getDoc(doc(db, 'config', 'founderProfile'))
+      .then((snap) => {
+        if (cancelled) return;
         if (snap.exists()) {
           const remote = snap.data() as Partial<FounderProfile>;
           const mergedSocials = sanitizeFounderSocialLinks(remote.socials);
@@ -351,12 +358,17 @@ export const FounderProfileView: React.FC = () => {
             setMissionDraft(remote.personalMission);
           }
         }
-      },
-      (err) => {
-        console.warn('[FounderProfileView] config/founderProfile read notice:', formatFirebaseError(err));
-      }
-    );
-    return () => unsub();
+      })
+      .catch((err) => {
+        if (isQuotaExceededError(err)) {
+          markFirestoreQuotaExceeded('founderProfile');
+        } else {
+          console.warn('[FounderProfileView] config/founderProfile read notice:', formatFirebaseError(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -1595,7 +1607,7 @@ export const FounderProfileView: React.FC = () => {
                   ) : idx === 2 ? (
                     <Briefcase className="w-4 h-4" />
                   ) : (
-                    <Sparkles className="w-4 h-4" />
+                    <Compass className="w-4 h-4" />
                   )}
                   <span>{isNy ? service.labelNy : service.labelEn}</span>
                 </div>

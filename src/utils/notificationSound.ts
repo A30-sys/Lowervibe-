@@ -334,6 +334,37 @@ export interface DeviceNotificationOptions {
   url?: string;
   image?: string;
   tag?: string;
+  actionLabel?: string;
+  renotify?: boolean;
+}
+
+export interface LockscreenCadenceSlot {
+  id: string;
+  title: string;
+  message: string;
+  artworkUrl?: string;
+  actionRoute?: string;
+  hour: number;
+  minute: number;
+}
+
+async function resolveServiceWorkerReg(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    let reg = await navigator.serviceWorker.getRegistration('/');
+    if (!reg) {
+      reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+    const readyReg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<ServiceWorkerRegistration | null>((resolve) =>
+        setTimeout(() => resolve(reg || null), 2200)
+      ),
+    ]);
+    return readyReg || reg || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -384,22 +415,28 @@ export async function showDeviceNotification(options: DeviceNotificationOptions)
   const badge = '/icons/pwa-192x192.png';
 
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) {
-        const swOptions: NotificationOptions & { image?: string } = {
-          body: options.body,
-          icon,
-          badge,
-          tag: options.tag || `lv-${Date.now()}`,
-          data: { url: safeUrl },
-        };
-        if (safeImage) {
-          swOptions.image = safeImage;
-        }
-        await reg.showNotification(options.title, swOptions);
-        return;
+    const reg = await resolveServiceWorkerReg();
+    if (reg) {
+      const swOptions: NotificationOptions & {
+        image?: string;
+        vibrate?: number[];
+        renotify?: boolean;
+        actions?: Array<{ action: string; title: string }>;
+      } = {
+        body: options.body,
+        icon,
+        badge,
+        tag: options.tag || `lv-${Date.now()}`,
+        renotify: options.renotify !== false,
+        vibrate: [140, 50, 140],
+        actions: [{ action: 'open', title: options.actionLabel || 'Listen' }],
+        data: { url: safeUrl },
+      };
+      if (safeImage) {
+        swOptions.image = safeImage;
       }
+      await reg.showNotification(options.title, swOptions);
+      return;
     }
   } catch {}
 
@@ -420,4 +457,106 @@ export async function showDeviceNotification(options: DeviceNotificationOptions)
       n.close();
     };
   } catch {}
+}
+
+/**
+ * Synchronizes the Morning-to-Night notification schedule with the Service Worker,
+ * registers Periodic Background Sync where supported, and schedules future
+ * lock-screen Notification Triggers if supported by the browser/OS.
+ */
+export async function syncLockscreenCadenceSchedule(params: {
+  slots: LockscreenCadenceSlot[];
+  artworkUrl?: string;
+  language?: string;
+  markSlotDelivered?: string;
+}): Promise<{ periodicRegistered: boolean; triggersScheduled: number }> {
+  if (typeof window === 'undefined') {
+    return { periodicRegistered: false, triggersScheduled: 0 };
+  }
+
+  let periodicRegistered = false;
+  let triggersScheduled = 0;
+
+  try {
+    const reg = await resolveServiceWorkerReg();
+    if (!reg) return { periodicRegistered: false, triggersScheduled: 0 };
+
+    const worker = reg.active || reg.waiting || reg.installing;
+    if (worker) {
+      worker.postMessage({
+        type: 'LOWERVIBE_SYNC_CADENCE',
+        payload: {
+          slots: params.slots.map((s) => ({
+            ...s,
+            artworkUrl: sanitizeNotificationArtwork(s.artworkUrl),
+            actionRoute: sanitizeNotificationRoute(s.actionRoute) || '/',
+          })),
+          artworkUrl: sanitizeNotificationArtwork(params.artworkUrl),
+          language: params.language || 'en',
+          markSlotDelivered: params.markSlotDelivered,
+        },
+      });
+    }
+
+    // Register Periodic Background Sync for locked-screen / closed-tab wakeups (Chromium/Android PWA)
+    const regWithPeriodic = reg as ServiceWorkerRegistration & {
+      periodicSync?: {
+        register: (tag: string, opts?: { minInterval: number }) => Promise<void>;
+      };
+      sync?: {
+        register: (tag: string) => Promise<void>;
+      };
+    };
+
+    if (regWithPeriodic.periodicSync) {
+      try {
+        await regWithPeriodic.periodicSync.register('lowervibe-daily-cadence', {
+          minInterval: 3 * 60 * 60 * 1000,
+        });
+        periodicRegistered = true;
+      } catch {}
+    }
+
+    if (regWithPeriodic.sync) {
+      try {
+        await regWithPeriodic.sync.register('lowervibe-cadence-sync');
+      } catch {}
+    }
+
+    // Schedule exact future lock-screen triggers when Notification Triggers API is available
+    const win = window as unknown as {
+      TimestampTrigger?: new (timestamp: number) => unknown;
+    };
+    if (
+      'Notification' in window &&
+      Notification.permission === 'granted' &&
+      'showTrigger' in Notification.prototype &&
+      typeof win.TimestampTrigger === 'function'
+    ) {
+      const nowMs = Date.now();
+      for (const slot of params.slots) {
+        const triggerDate = new Date();
+        triggerDate.setHours(slot.hour, slot.minute, 0, 0);
+        if (triggerDate.getTime() <= nowMs + 60_000) {
+          triggerDate.setDate(triggerDate.getDate() + 1);
+        }
+        try {
+          const safeImage = sanitizeNotificationArtwork(slot.artworkUrl || params.artworkUrl);
+          await reg.showNotification(slot.title, {
+            body: slot.message,
+            icon: '/icons/pwa-192x192.png',
+            badge: '/icons/pwa-192x192.png',
+            ...(safeImage ? { image: safeImage } : {}),
+            tag: `lv-cadence-${slot.id}`,
+            renotify: true,
+            data: { url: sanitizeNotificationRoute(slot.actionRoute) || '/' },
+            showTrigger: new win.TimestampTrigger(triggerDate.getTime()),
+          } as NotificationOptions);
+          triggersScheduled += 1;
+        } catch {}
+      }
+    }
+  } catch {}
+
+  return { periodicRegistered, triggersScheduled };
 }

@@ -148,6 +148,67 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isQuotaExceededError(error: unknown): boolean {
+  const code = String((error as { code?: string })?.code || '').toLowerCase();
+  const message = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    code === 'resource-exhausted' ||
+    code.includes('resource-exhausted') ||
+    message.includes('resource-exhausted') ||
+    message.includes('quota exceeded') ||
+    message.includes('quota limit exceeded')
+  );
+}
+
+const QUOTA_COOLDOWN_KEY = 'lv_fs_quota_cooldown_until_v1';
+const QUOTA_COOLDOWN_MS = 10 * 60 * 1000;
+let memoryQuotaCooldownUntil = 0;
+let quotaNoticeLogged = false;
+
+export function isFirestoreQuotaCooldownActive(): boolean {
+  const now = Date.now();
+  if (memoryQuotaCooldownUntil > now) return true;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage.getItem(QUOTA_COOLDOWN_KEY);
+      if (raw) {
+        const until = Number(raw);
+        if (Number.isFinite(until) && until > now) {
+          memoryQuotaCooldownUntil = until;
+          return true;
+        }
+      }
+    } catch {}
+  }
+  return false;
+}
+
+export function markFirestoreQuotaExceeded(source?: string): void {
+  const until = Date.now() + QUOTA_COOLDOWN_MS;
+  memoryQuotaCooldownUntil = until;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(QUOTA_COOLDOWN_KEY, String(until));
+    } catch {}
+  }
+  if (!quotaNoticeLogged) {
+    quotaNoticeLogged = true;
+    console.warn(
+      `Firestore daily free-tier read quota reached${source ? ` (${source})` : ''}. Falling back to cached local data cleanly.`
+    );
+  }
+}
+
+export function resetFirestoreQuotaCooldown(): void {
+  memoryQuotaCooldownUntil = 0;
+  quotaNoticeLogged = false;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(QUOTA_COOLDOWN_KEY);
+    } catch {}
+  }
+}
+
 /**
  * Re-enables Firestore network transport only when recovering from an offline state
  */
@@ -172,6 +233,9 @@ let connectionCheckInFlight: Promise<boolean> | null = null;
 export async function testFirestoreConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return true;
   }
   if (connectionCheckInFlight) {
     return connectionCheckInFlight;

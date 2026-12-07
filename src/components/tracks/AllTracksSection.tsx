@@ -268,7 +268,7 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+                <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
                   {shelfTracks.map((track, idx) => {
                     const isCurrent = currentTrack?.id === track.id;
                     const isCurrentPlaying = isCurrent && isPlaying;
@@ -278,14 +278,14 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                       <div
                         key={track.id}
                         onClick={() => handlePlay(track, shelfTracks, idx)}
-                        className={`group shrink-0 snap-start w-[156px] sm:w-[178px] p-2.5 rounded-[20px] border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-2.5 ${
+                        className={`group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3 ${
                           isCurrent
                             ? 'bg-[var(--surface-2)] border-[var(--violet)]'
                             : 'bg-[var(--surface)] hover:bg-[var(--surface-2)] border-[var(--border)] hover:border-[var(--border-strong)]'
                         }`}
                       >
-                        <div className="space-y-2.5">
-                          <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)]">
+                        <div className="space-y-3">
+                          <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shadow-sm">
                             <LazySlideImage
                               src={track.coverArt || DEFAULT_ARTWORK_SVG}
                               alt={track.title}
@@ -301,28 +301,28 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                                 handlePlay(track, shelfTracks, idx);
                               }}
                               aria-label={isCurrentPlaying ? t('pause', 'Pause') : t('play', 'Play')}
-                              className={`absolute bottom-2 right-2 w-11 h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 cursor-pointer ${
+                              className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 cursor-pointer ${
                                 isCurrentPlaying
                                   ? 'opacity-100 scale-100'
                                   : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                               }`}
                             >
                               {isCurrentPlaying ? (
-                                <Pause className="w-4 h-4 fill-current" />
+                                <Pause className="w-5 h-5 fill-current" />
                               ) : (
-                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                                <Play className="w-5 h-5 fill-current ml-0.5" />
                               )}
                             </button>
                           </div>
 
-                          <div className="space-y-0.5 px-0.5">
+                          <div className="space-y-1 px-0.5">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onOpenTrackDetails(track);
                               }}
-                              className="text-xs sm:text-sm font-bold text-[var(--text)] hover:underline line-clamp-1 text-left cursor-pointer block w-full"
+                              className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] hover:underline line-clamp-1 text-left cursor-pointer block w-full"
                             >
                               {track.title}
                             </button>
@@ -399,8 +399,8 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                       : 'bg-[var(--surface)] hover:bg-[var(--surface-2)] border-[var(--border)] hover:border-[var(--border-strong)]'
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)]">
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <div className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)] shadow-sm">
                       <LazySlideImage
                         src={track.coverArt || DEFAULT_ARTWORK_SVG}
                         alt={track.title}

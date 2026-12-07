@@ -13,7 +13,6 @@ import {
   Pause,
   Play,
   Share2,
-  Sparkles,
   Tag,
   TrendingUp,
   Trophy,
@@ -620,7 +619,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
             {
               id: 'genres' as const,
               label: isNy ? 'Mitundu & Ma Tag Otchuka' : 'Trending Genres & Tags',
-              icon: Sparkles,
+              icon: Tag,
             },
           ].map((tab) => {
             const Icon = tab.icon;

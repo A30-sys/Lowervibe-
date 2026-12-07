@@ -17,7 +17,7 @@ interface TrackCardProps {
   onSelectArtist?: (artistId: string) => void;
 }
 
-export const TrackCard: React.FC<TrackCardProps> = ({ track, onSelectArtist }) => {
+export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelectArtist }) => {
   const {
     currentTrack,
     isPlaying,
@@ -63,10 +63,10 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onSelectArtist }) =
   return (
     <div
       onClick={handlePlayClick}
-      className="group relative rounded-[20px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] p-3 transition-all duration-150 flex flex-col justify-between cursor-pointer"
+      className="group relative rounded-[24px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] p-4 transition-all duration-150 flex flex-col justify-between cursor-pointer"
     >
       {/* Square Cover Artwork */}
-      <div className="relative aspect-square w-full rounded-2xl overflow-hidden mb-3 bg-[var(--lv-elevated)] border border-[var(--lv-border)]">
+      <div className="relative aspect-square w-full rounded-2xl overflow-hidden mb-3.5 bg-[var(--lv-elevated)] border border-[var(--lv-border)] shadow-sm">
         <img
           src={track.coverArt || DEFAULT_ARTWORK_SVG}
           alt={track.title}
@@ -80,17 +80,17 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onSelectArtist }) =
         <button
           type="button"
           onClick={handlePlayClick}
-          className={`absolute bottom-2.5 right-2.5 w-11 h-11 rounded-full flex items-center justify-center transition-all duration-150 shadow-lg cursor-pointer ${
+          className={`absolute bottom-3 right-3 w-12 h-12 rounded-full flex items-center justify-center transition-all duration-150 shadow-lg cursor-pointer ${
             isPlayingThis
               ? 'bg-[var(--lv-accent)] text-[#0A0B0A] opacity-100 scale-100'
-              : 'bg-[var(--lv-accent)] text-[#0A0B0A] opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
+              : 'bg-[var(--lv-accent)] text-[#0A0B0A] opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
           }`}
           aria-label={isPlayingThis ? 'Pause' : 'Play'}
         >
           {isPlayingThis ? (
-            <Pause className="w-4 h-4 fill-[#0A0B0A]" />
+            <Pause className="w-5 h-5 fill-[#0A0B0A]" />
           ) : (
-            <Play className="w-4 h-4 fill-[#0A0B0A] ml-0.5" />
+            <Play className="w-5 h-5 fill-[#0A0B0A] ml-0.5" />
           )}
         </button>
       </div>
@@ -102,7 +102,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onSelectArtist }) =
             e.stopPropagation();
             setActiveDetailTrack(track);
           }}
-          className="text-sm font-bold text-[var(--lv-text)] line-clamp-2 leading-snug hover:underline font-heading"
+          className="text-sm sm:text-base font-extrabold text-[var(--lv-text)] line-clamp-2 leading-snug hover:underline font-heading"
           title={track.title}
         >
           {track.title}
@@ -167,4 +167,4 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onSelectArtist }) =
       </div>
     </div>
   );
-};
+});

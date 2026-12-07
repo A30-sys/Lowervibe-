@@ -33,7 +33,6 @@ import {
   Search,
   Share2,
   ShieldCheck,
-  Sparkles,
   Trash2,
   UploadCloud,
   Wallet,
@@ -1560,7 +1559,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
             <div className="space-y-2">
               <div className="mx-auto w-10 h-10 rounded-2xl bg-[var(--accent)]/15 border border-[var(--accent)]/40 text-[var(--accent-text)] flex items-center justify-center">
-                <Sparkles className="w-5 h-5" />
+                <CheckCircle2 className="w-5 h-5" />
               </div>
               <h2 className="text-xl sm:text-2xl font-extrabold font-heading text-[var(--text)]">
                 {isNy ? 'Zabwino! Nyimbo yanu yafika pa intaneti' : 'Congratulations! Your song is live'}

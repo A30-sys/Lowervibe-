@@ -1,6 +1,7 @@
 import {
   collection,
-  onSnapshot,
+  getDocs,
+  limit,
   query,
   where,
 } from 'firebase/firestore';
@@ -30,7 +31,12 @@ import {
   YAxis,
 } from 'recharts';
 import { useLanguage } from '../../context/LanguageContext';
-import { db } from '../../services/firebase';
+import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
+} from '../../services/firebase';
 import { Track } from '../../types';
 import { CountUpValue } from './CountUpValue';
 import { formatTime } from '../../utils/formatters';
@@ -79,35 +85,34 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
   const resolvedArtistName = artistName || userName;
 
   useEffect(() => {
-    if (!resolvedArtistId && !isAdmin) {
+    if ((!resolvedArtistId && !isAdmin) || isFirestoreQuotaCooldownActive()) {
       setLiveArtistTracks(null);
       return;
     }
 
-    try {
-      const tracksRef = collection(db, 'tracks');
-      const tracksQuery = resolvedArtistId
-        ? query(tracksRef, where('artistId', '==', resolvedArtistId))
-        : tracksRef;
+    let cancelled = false;
+    const tracksRef = collection(db, 'tracks');
+    const tracksQuery = resolvedArtistId
+      ? query(tracksRef, where('artistId', '==', resolvedArtistId), limit(100))
+      : query(tracksRef, limit(100));
 
-      const unsubscribe = onSnapshot(
-        tracksQuery,
-        (snapshot) => {
-          const docs = snapshot.docs.map((docSnap) => ({
-            ...docSnap.data(),
-            id: docSnap.id,
-          })) as Track[];
-          setLiveArtistTracks(docs);
-        },
-        () => {
-          setLiveArtistTracks(null);
-        }
-      );
+    getDocs(tracksQuery)
+      .then((snapshot) => {
+        if (cancelled) return;
+        const docs = snapshot.docs.map((docSnap) => ({
+          ...docSnap.data(),
+          id: docSnap.id,
+        })) as Track[];
+        setLiveArtistTracks(docs);
+      })
+      .catch((err) => {
+        if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('studioStats');
+        if (!cancelled) setLiveArtistTracks(null);
+      });
 
-      return () => unsubscribe();
-    } catch {
-      setLiveArtistTracks(null);
-    }
+    return () => {
+      cancelled = true;
+    };
   }, [resolvedArtistId, isAdmin]);
 
   const artistTracks = useMemo(() => {

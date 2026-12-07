@@ -9,7 +9,6 @@ import {
   Megaphone,
   RotateCcw,
   ShieldAlert,
-  Sparkles,
   UploadCloud,
   UserPlus,
   Wrench,
@@ -189,14 +188,14 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       };
     case 'new_feature':
       return {
-        icon: Sparkles,
+        icon: Megaphone,
         eyebrowEn: 'Feature Update',
         eyebrowNy: 'Zatsopano pa LOWERVIBE',
         iconBoxClass: 'bg-[#8b6eff]/18 text-[#c4b5fd] border-[#8b6eff]/35',
         eyebrowColorClass: 'text-[#c6ff3d]',
         borderClass: 'border-[#2f2d3c]',
-        topLineClass: 'bg-gradient-to-r from-[#c6ff3d] via-[#8b6eff] to-[#c6ff3d]',
-        tintOverlay: 'radial-gradient(circle at 0% 0%, rgba(139,110,255,0.16), transparent 58%)',
+        topLineClass: 'bg-[#8b6eff]',
+        tintOverlay: 'radial-gradient(circle at 0% 0%, rgba(139,110,255,0.12), transparent 58%)',
         ctaStyle: 'lime',
         isEssential: false,
       };

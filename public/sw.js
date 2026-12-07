@@ -1,10 +1,11 @@
 /**
  * LOWERVIBE PWA Service Worker
  * Supports dual installable WebApps (Main & Creator), offline shell caching,
- * and native notification click navigation.
+ * lock-screen push/periodic cadence notifications, and notification click navigation.
  */
 
-const CACHE_NAME = 'lowervibe-cache-v12';
+const CACHE_NAME = 'lowervibe-cache-v13';
+const CADENCE_STATE_CACHE_KEY = '/_lv_cadence_state.json';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -42,6 +43,196 @@ self.addEventListener('activate', (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+function getLocalDayKey(date) {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function getCurrentCadenceSlotId(date) {
+  const hour = date.getHours();
+  const min = date.getMinutes();
+  const hm = hour * 60 + min;
+  if (hm >= 300 && hm < 570) return 'morning_wake'; // 05:00 - 09:29
+  if (hm >= 570 && hm < 780) return 'launch_hours'; // 09:30 - 12:59
+  if (hm >= 780 && hm < 1050) return 'afternoon_groove'; // 13:00 - 17:29
+  if (hm >= 1050 && hm < 1200) return 'evening_unwind'; // 17:30 - 19:59
+  return 'night_session'; // 20:00 - 04:59
+}
+
+function buildDefaultSlotMessage(slotId, isNy) {
+  switch (slotId) {
+    case 'morning_wake':
+      return {
+        title: isNy
+          ? 'M’mawa Wabwino pa LOWERVIBE'
+          : 'Good Morning · Fresh Sounds on LOWERVIBE',
+        body: isNy
+          ? 'Yambani tsiku ndi nyimbo zatsopano zomwe takukonzerani lero.'
+          : 'Start your morning with fresh tracks and new releases waiting in your mix.',
+      };
+    case 'launch_hours':
+      return {
+        title: isNy
+          ? 'Launch Hours · Nyimbo Zikukwera Tsopano'
+          : 'Launch Hours Live on LOWERVIBE',
+        body: isNy
+          ? 'Lowani mu pulatifomu mumvere nyimbo zatsopano ndi ma albamu amene akutchuka.'
+          : 'Midday picks and trending African releases are ready — jump back in and press play.',
+      };
+    case 'afternoon_groove':
+      return {
+        title: isNy
+          ? 'Nkhani ya Masana · Pitilizani Kumvera'
+          : 'Afternoon Reset · Your Mix Is Ready',
+        body: isNy
+          ? 'Pitilizani kumvera nyimbo zomwe mumakonda ndi mindandanda yatsopano pa LOWERVIBE.'
+          : 'Take a break with curated playlists, albums, and rising artists on LOWERVIBE.',
+      };
+    case 'evening_unwind':
+      return {
+        title: isNy
+          ? 'Madzulo Abwino · Nyimbo za Pumulo'
+          : 'Evening Drops on LOWERVIBE',
+        body: isNy
+          ? 'Madzulo afika — bwererani pa LOWERVIBE mumvere nyimbo za chill ndi soul.'
+          : 'Wind down your evening with new community playlists and fresh releases.',
+      };
+    default:
+      return {
+        title: isNy
+          ? 'Night Session · Nyimbo za Usiku'
+          : 'Night Session Synced · LOWERVIBE',
+        body: isNy
+          ? 'Mndandanda wa usiku wa Afro-Soul ndi chill wakonzedwa mpaka m’mawa.'
+          : 'Late-night Afro-Soul and calm grooves are synced for tonight.',
+      };
+  }
+}
+
+async function readCadenceState() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const match = await cache.match(CADENCE_STATE_CACHE_KEY);
+    if (!match) return { slots: [], delivered: {} };
+    const parsed = await match.json();
+    return parsed && typeof parsed === 'object' ? parsed : { slots: [], delivered: {} };
+  } catch {
+    return { slots: [], delivered: {} };
+  }
+}
+
+async function writeCadenceState(state) {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const resp = new Response(JSON.stringify(state), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    await cache.put(CADENCE_STATE_CACHE_KEY, resp);
+  } catch {}
+}
+
+async function deliverScheduledCadenceNotification() {
+  try {
+    const state = await readCadenceState();
+    const now = new Date();
+    const dayKey = getLocalDayKey(now);
+    const slotId = getCurrentCadenceSlotId(now);
+    const deliveryKey = `${dayKey}:${slotId}`;
+
+    const delivered = state.delivered && typeof state.delivered === 'object' ? state.delivered : {};
+    if (delivered[deliveryKey]) return;
+
+    const matchedSlot = Array.isArray(state.slots)
+      ? state.slots.find((s) => s && s.id === slotId)
+      : null;
+
+    const isNy = state.language === 'ny';
+    const fallbackCopy = buildDefaultSlotMessage(slotId, isNy);
+    const title = (matchedSlot && matchedSlot.title) || fallbackCopy.title;
+    const body = (matchedSlot && matchedSlot.message) || fallbackCopy.body;
+    const image = (matchedSlot && matchedSlot.artworkUrl) || state.artworkUrl || undefined;
+    const url = (matchedSlot && matchedSlot.actionRoute) || '/';
+
+    await self.registration.showNotification(title, {
+      body,
+      icon: '/icons/pwa-192x192.png',
+      badge: '/icons/pwa-192x192.png',
+      ...(image ? { image } : {}),
+      tag: `lv-cadence-${slotId}`,
+      renotify: true,
+      vibrate: [140, 50, 140],
+      actions: [{ action: 'open', title: isNy ? 'Mverani' : 'Listen' }],
+      data: { url },
+    });
+
+    // Keep last 14 delivery keys so state stays tiny
+    const pruned = {};
+    const entries = Object.entries(delivered).slice(-14);
+    for (const [k, v] of entries) {
+      pruned[k] = v;
+    }
+    pruned[deliveryKey] = Date.now();
+    await writeCadenceState({ ...state, delivered: pruned });
+  } catch {}
+}
+
+self.addEventListener('message', (event) => {
+  const payload = event.data;
+  if (!payload || typeof payload !== 'object') return;
+
+  if (payload.type === 'LOWERVIBE_SYNC_CADENCE' && payload.payload) {
+    event.waitUntil(
+      (async () => {
+        const prev = await readCadenceState();
+        const delivered =
+          prev.delivered && typeof prev.delivered === 'object' ? { ...prev.delivered } : {};
+        if (payload.payload.markSlotDelivered) {
+          delivered[payload.payload.markSlotDelivered] = Date.now();
+        }
+        await writeCadenceState({
+          slots: Array.isArray(payload.payload.slots) ? payload.payload.slots : prev.slots || [],
+          artworkUrl: payload.payload.artworkUrl || prev.artworkUrl || '',
+          language: payload.payload.language || prev.language || 'en',
+          delivered,
+          syncedAt: Date.now(),
+        });
+      })()
+    );
+    return;
+  }
+
+  if (payload.type === 'LOWERVIBE_SHOW_NOTIFICATION' && payload.payload) {
+    const n = payload.payload;
+    event.waitUntil(
+      self.registration.showNotification(n.title || 'LOWERVIBE', {
+        body: n.body || 'New sounds waiting on LOWERVIBE',
+        icon: '/icons/pwa-192x192.png',
+        badge: '/icons/pwa-192x192.png',
+        ...(n.image ? { image: n.image } : {}),
+        tag: n.tag || `lv-${Date.now()}`,
+        renotify: true,
+        vibrate: [140, 50, 140],
+        actions: [{ action: 'open', title: n.actionLabel || 'Listen' }],
+        data: { url: n.url || '/' },
+      })
+    );
+  }
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'lowervibe-daily-cadence') {
+    event.waitUntil(deliverScheduledCadenceNotification());
+  }
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'lowervibe-cadence-sync') {
+    event.waitUntil(deliverScheduledCadenceNotification());
+  }
 });
 
 self.addEventListener('push', (event) => {
@@ -85,6 +276,7 @@ self.addEventListener('push', (event) => {
     tag,
     renotify: true,
     vibrate: [120, 40, 120],
+    actions: [{ action: 'open', title: 'Listen' }],
     data: { url: safeUrl },
   };
 
@@ -141,13 +333,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin traffic, /api/ routes, live manifests, or Vite dev source/module imports
+  // Never intercept cross-origin traffic, /api/ routes, live manifests, internal cadence cache, or Vite dev source imports
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/') ||
+    url.pathname === CADENCE_STATE_CACHE_KEY ||
     url.pathname === '/manifest.json' ||
     url.pathname === '/manifest-creator.json' ||
     (url.protocol !== 'http:' && url.protocol !== 'https:')

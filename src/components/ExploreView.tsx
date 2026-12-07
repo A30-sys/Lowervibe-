@@ -11,7 +11,6 @@ import {
   Play,
   Radio,
   Share2,
-  Sparkles,
   TrendingUp,
   Upload,
   UserCheck,

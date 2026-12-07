@@ -1,4 +1,4 @@
-import { Plus, Sparkles } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { CANONICAL_GENRES, subscribeToFirestoreGenres } from '../../services/genresService';
@@ -158,13 +158,10 @@ export const GenreSelectOrCustom: React.FC<GenreSelectOrCustomProps> = ({
       </div>
 
       {customMode && (
-        <p className="text-[10px] font-mono text-[var(--text-muted)] flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-[var(--accent-text)]" />
-          <span>
-            {isNy
-              ? 'Mitundu yanu imasungidwa ndi kuikidwa m\'gulu omvera akamamvera nyimbo yanu.'
-              : 'Custom genres are saved and grouped as listeners play your song.'}
-          </span>
+        <p className="text-[10px] font-mono text-[var(--text-muted)]">
+          {isNy
+            ? 'Mitundu yanu imasungidwa ndi kuikidwa m\'gulu omvera akamamvera nyimbo yanu.'
+            : 'Custom genres are saved and grouped as listeners play your song.'}
         </p>
       )}
     </div>

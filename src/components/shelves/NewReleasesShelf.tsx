@@ -1,5 +1,5 @@
 import { Pause, Play } from 'lucide-react';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
@@ -24,14 +24,18 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
 
-  const newReleases = [...tracks]
-    .filter((t) => !t.isDraft && !t.isDeranked)
-    .sort(
-      (a, b) =>
-        new Date(b.releaseDate || b.createdAt || 0).getTime() -
-        new Date(a.releaseDate || a.createdAt || 0).getTime()
-    )
-    .slice(0, 10);
+  const newReleases = useMemo(
+    () =>
+      [...tracks]
+        .filter((t) => !t.isDraft && !t.isDeranked)
+        .sort(
+          (a, b) =>
+            new Date(b.releaseDate || b.createdAt || 0).getTime() -
+            new Date(a.releaseDate || a.createdAt || 0).getTime()
+        )
+        .slice(0, 10),
+    [tracks]
+  );
 
   if (!isCatalogLoaded && tracks.length === 0) {
     return <ShelfSkeleton count={4} />;
@@ -49,7 +53,7 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
   };
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-4 lv-shelf-contain">
       <div>
         <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--lv-text)]">
           {t('new_releases_title', 'New Releases')}
@@ -59,7 +63,7 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
         </p>
       </div>
 
-      <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
+      <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
         {newReleases.map((track) => {
           const isCurrent = currentTrack?.id === track.id;
           const isCurrentPlaying = isCurrent && isPlaying;
@@ -68,13 +72,13 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
             <div
               key={track.id}
               onClick={() => handleTrackClick(track)}
-              className={`lv-card-interactive group shrink-0 snap-start w-[152px] sm:w-[172px] p-2.5 rounded-[20px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border cursor-pointer space-y-2.5 ${
+              className={`lv-card-interactive group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border cursor-pointer space-y-3 ${
                 isCurrent
                   ? 'border-[var(--lv-accent)]/60 ring-1 ring-[var(--lv-accent)]/25'
                   : 'border-[var(--lv-border)] hover:border-[var(--lv-border-strong)]'
               }`}
             >
-              <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--lv-elevated)] border border-[var(--lv-border)]">
+              <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[var(--lv-elevated)] border border-[var(--lv-border)] shadow-sm">
                 <LazySlideImage
                   src={track.coverArt || DEFAULT_ARTWORK_SVG}
                   alt={track.title}
@@ -85,28 +89,28 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
                 />
 
                 <div
-                  className={`absolute bottom-2 right-2 w-10 h-10 rounded-full bg-[var(--lv-accent)] text-[#0A0B0A] flex items-center justify-center shadow-lg transition-all duration-150 ${
+                  className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--lv-accent)] text-[#0A0B0A] flex items-center justify-center shadow-lg transition-all duration-150 ${
                     isCurrentPlaying
                       ? 'opacity-100 scale-100'
-                      : 'opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0'
+                      : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                   }`}
                 >
                   {isCurrentPlaying ? (
-                    <Pause className="w-4 h-4 fill-[#0A0B0A]" />
+                    <Pause className="w-5 h-5 fill-[#0A0B0A]" />
                   ) : (
-                    <Play className="w-4 h-4 fill-[#0A0B0A] ml-0.5" />
+                    <Play className="w-5 h-5 fill-[#0A0B0A] ml-0.5" />
                   )}
                 </div>
               </div>
 
-              <div className="space-y-0.5 px-0.5">
+              <div className="space-y-1 px-0.5">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     navigate(`/tracks/${track.id}`);
                   }}
-                  className="text-xs sm:text-sm font-bold text-[var(--lv-text)] hover:text-[var(--lv-accent-text)] hover:underline line-clamp-2 leading-snug text-left block w-full cursor-pointer"
+                  className="text-sm sm:text-base font-extrabold font-heading text-[var(--lv-text)] hover:text-[var(--lv-accent-text)] hover:underline line-clamp-2 leading-snug text-left block w-full cursor-pointer"
                 >
                   {track.title}
                 </button>

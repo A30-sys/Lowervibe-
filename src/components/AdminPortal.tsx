@@ -46,8 +46,8 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, limit, onSnapshot, query, setDoc, updateDoc } from 'firebase/firestore';
-import { auth, db, formatFirebaseError } from '../services/firebase';
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, setDoc, updateDoc } from 'firebase/firestore';
+import { auth, db, formatFirebaseError, isFirestoreQuotaCooldownActive, isQuotaExceededError, markFirestoreQuotaExceeded } from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
@@ -835,76 +835,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       return;
     }
 
-    let unsubUsers = () => {};
-    let unsubReports = () => {};
-    let unsubBookings = () => {};
-    let unsubConfig = () => {};
+    if (isFirestoreQuotaCooldownActive()) {
+      const unsubGenres = subscribeToFirestoreGenres((loaded) => setFirestoreGenres(loaded));
+      return () => unsubGenres();
+    }
+
+    let cancelled = false;
     let unsubGenres = () => {};
 
     try {
       if (isVerifiedAdminSession) {
-        unsubUsers = onSnapshot(
-          query(collection(db, 'users'), limit(250)),
-          (snapshot) => {
-            setDbUsers(snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as User)));
-          },
-          (err) => {
-            console.warn('Admin users listener error:', formatFirebaseError(err));
+        Promise.allSettled([
+          getDocs(query(collection(db, 'users'), limit(200))),
+          getDocs(query(collection(db, 'reports'), limit(120))),
+          getDocs(query(collection(db, 'bookings'), limit(120))),
+        ]).then(([usersRes, reportsRes, bookingsRes]) => {
+          if (cancelled) return;
+          if (
+            [usersRes, reportsRes, bookingsRes].some(
+              (r) => r.status === 'rejected' && isQuotaExceededError(r.reason)
+            )
+          ) {
+            markFirestoreQuotaExceeded('admin');
           }
-        );
-
-        unsubReports = onSnapshot(
-          query(collection(db, 'reports'), limit(150)),
-          (snapshot) => {
-            setReports(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
-          },
-          (err) => {
-            console.warn('Admin reports listener error:', formatFirebaseError(err));
+          if (usersRes.status === 'fulfilled') {
+            setDbUsers(usersRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as User)));
           }
-        );
-
-        unsubBookings = onSnapshot(
-          query(collection(db, 'bookings'), limit(150)),
-          (snapshot) => {
-            const rows = snapshot.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
+          if (reportsRes.status === 'fulfilled') {
+            setReports(reportsRes.value.docs.map((d) => ({ ...d.data(), id: d.id })));
+          }
+          if (bookingsRes.status === 'fulfilled') {
+            const rows = bookingsRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
             rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
             setBookings(rows);
-          },
-          (err) => {
-            console.warn('Admin bookings listener error:', formatFirebaseError(err));
           }
-        );
+        });
       } else {
         setDbUsers([]);
         setReports([]);
         setBookings([]);
       }
 
-      unsubConfig = onSnapshot(
-        doc(db, 'admin_config', 'setup'),
-        (snap) => {
-          if (snap.exists()) {
+      getDoc(doc(db, 'admin_config', 'setup'))
+        .then((snap) => {
+          if (!cancelled && snap.exists()) {
             setPlatformConfig(snap.data() as AdminConfig);
           }
-        },
-        (err) => {
-          console.warn('Admin config listener error:', formatFirebaseError(err));
-        }
-      );
+        })
+        .catch((err) => {
+          if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_config');
+        });
 
       unsubGenres = subscribeToFirestoreGenres((loaded) => {
         setFirestoreGenres(loaded);
       });
 
       return () => {
-        unsubUsers();
-        unsubReports();
-        unsubBookings();
-        unsubConfig();
+        cancelled = true;
         unsubGenres();
       };
     } catch (e) {
-      console.warn('Admin portal subscription notice:', e);
+      if (!isQuotaExceededError(e)) {
+        console.warn('Admin portal load notice:', e);
+      }
     }
   }, [currentUser?.id, currentUser?.email, emailVerified, isVerifiedAdminSession]);
 

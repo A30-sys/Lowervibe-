@@ -16,7 +16,6 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   UploadCloud,
   User as UserIcon,
   UserPlus,
@@ -320,7 +319,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
       case 'new_feature':
         return (
           <div className="w-10 h-10 rounded-xl bg-[var(--violet)]/15 text-[var(--violet)] border border-[var(--violet)]/35 flex items-center justify-center shrink-0">
-            <Sparkles className="w-4 h-4" />
+            <Music2 className="w-4 h-4" />
           </div>
         );
       case 'withdrawal_status':
@@ -466,11 +465,6 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                   aria-label={t('notifications', 'Notifications')}
                   className="fixed inset-x-0 bottom-0 sm:inset-x-auto sm:bottom-auto sm:absolute sm:right-0 sm:top-14 sm:w-[432px] rounded-t-[28px] sm:rounded-[24px] bg-[var(--surface)] border-t sm:border border-[var(--border-strong)] shadow-[0_24px_60px_rgba(0,0,0,0.42)] overflow-hidden z-50 animate-player-pop-up sm:animate-slide-up flex flex-col max-h-[84dvh] sm:max-h-[580px] pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
                 >
-                  {/* Top hairline accent + mobile drag handle */}
-                  <div
-                    aria-hidden="true"
-                    className="h-[2px] w-full bg-gradient-to-r from-[var(--violet)] via-[var(--accent)] to-[var(--violet)] shrink-0"
-                  />
                   <div className="sm:hidden pt-2 pb-0.5 flex justify-center shrink-0">
                     <span className="w-10 h-1 rounded-full bg-[var(--border-strong)]" />
                   </div>
@@ -674,10 +668,12 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                               }
                               void playNotificationSound('artist', { bypassCooldown: true });
                               void showDeviceNotification({
-                                title: 'LOWERVIBE alerts enabled',
-                                body: 'You will get sound & device alerts for new music releases and updates.',
+                                title: 'LOWERVIBE lock-screen alerts enabled',
+                                body: 'You will receive morning-to-night music reminders and new release alerts even while your phone is locked.',
                                 url: '/discover',
                                 tag: 'lv-alerts-enabled',
+                                actionLabel: 'Listen',
+                                renotify: true,
                               });
                             }
                           } catch {}

@@ -1,6 +1,7 @@
 import {
   collection,
-  onSnapshot,
+  getDocs,
+  limit,
   query,
   where,
 } from 'firebase/firestore';
@@ -9,8 +10,9 @@ import {
   auth,
   db,
   formatFirebaseError,
-  handleFirestoreError,
-  OperationType,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
 } from '../../services/firebase';
 import { PlayRecord, Track } from '../../types';
 
@@ -60,58 +62,58 @@ export function useStudioLiveTrackMetrics(params: {
       return;
     }
 
+    if (isFirestoreQuotaCooldownActive()) {
+      setIsSynced(true);
+      setListenerError(null);
+      return;
+    }
+
+    let cancelled = false;
     setListenerError(null);
     const tracksRef = collection(db, 'tracks');
     const tracksQuery = artistId
-      ? query(tracksRef, where('artistId', '==', artistId))
-      : query(tracksRef, where('uploadedByUserId', '==', userId));
+      ? query(tracksRef, where('artistId', '==', artistId), limit(100))
+      : query(tracksRef, where('uploadedByUserId', '==', userId), limit(100));
 
-    const unsubTracks = onSnapshot(
-      tracksQuery,
-      (snapshot) => {
-        const docs = snapshot.docs.map((docSnap) => ({
+    const playsPromise = artistId
+      ? getDocs(query(collection(db, 'plays'), where('artistId', '==', artistId), limit(200)))
+      : Promise.resolve(null);
+
+    Promise.allSettled([getDocs(tracksQuery), playsPromise]).then(([tracksRes, playsRes]) => {
+      if (cancelled) return;
+
+      if (
+        (tracksRes.status === 'rejected' && isQuotaExceededError(tracksRes.reason)) ||
+        (playsRes.status === 'rejected' && isQuotaExceededError(playsRes.reason))
+      ) {
+        markFirestoreQuotaExceeded('studioMetrics');
+        setIsSynced(true);
+        return;
+      }
+
+      if (tracksRes.status === 'fulfilled') {
+        const docs = tracksRes.value.docs.map((docSnap) => ({
           ...(docSnap.data() as Track),
           id: docSnap.id,
         }));
         setLiveTracks(docs);
         setIsSynced(true);
-      },
-      (err) => {
+      } else {
         setIsSynced(false);
-        setListenerError(formatFirebaseError(err, 'Could not stream track metrics'));
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'tracks');
-        } catch {
-          // Structured diagnostic logged; UI shows inline error cleanly
-        }
+        setListenerError(formatFirebaseError(tracksRes.reason, 'Could not load track metrics'));
       }
-    );
 
-    let unsubPlays: (() => void) | undefined;
-    if (artistId) {
-      const playsQuery = query(collection(db, 'plays'), where('artistId', '==', artistId));
-      unsubPlays = onSnapshot(
-        playsQuery,
-        (snapshot) => {
-          const rows = snapshot.docs.map((docSnap) => ({
-            ...(docSnap.data() as PlayRecord),
-            id: docSnap.id,
-          }));
-          setLivePlays(rows);
-        },
-        (err) => {
-          try {
-            handleFirestoreError(err, OperationType.LIST, 'plays');
-          } catch {
-            // Non-blocking fallback to track.plays counter
-          }
-        }
-      );
-    }
+      if (playsRes.status === 'fulfilled' && playsRes.value) {
+        const rows = playsRes.value.docs.map((docSnap) => ({
+          ...(docSnap.data() as PlayRecord),
+          id: docSnap.id,
+        }));
+        setLivePlays(rows);
+      }
+    });
 
     return () => {
-      unsubTracks();
-      if (unsubPlays) unsubPlays();
+      cancelled = true;
     };
   }, [artistId, userId]);
 

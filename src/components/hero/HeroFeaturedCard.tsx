@@ -124,18 +124,12 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
   };
 
   return (
-    <section
-      className="relative rounded-[28px] overflow-hidden border border-[var(--lv-border)] bg-[var(--lv-surface)] shadow-xl transition-colors duration-200"
-      style={{
-        backgroundImage:
-          'radial-gradient(ellipse at 12% 15%, rgba(198,255,61,0.08), transparent 46%), radial-gradient(ellipse at 88% 85%, rgba(139,110,255,0.10), transparent 50%)',
-      }}
-    >
+    <section className="relative rounded-[28px] overflow-hidden border border-[var(--lv-border)] bg-[var(--lv-surface)] shadow-xl transition-colors duration-200">
       <div className="p-5 sm:p-8 flex flex-col md:flex-row items-center gap-6 md:gap-8">
         {/* Hero Cover Art (clean artwork only — no overlaid badges or logos) */}
         <div
           onClick={handlePlayHero}
-          className="lv-card-interactive w-full sm:w-60 md:w-68 aspect-square rounded-[20px] overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-lg cursor-pointer group"
+          className="lv-card-interactive w-full sm:w-64 md:w-72 aspect-square rounded-[22px] overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-lg cursor-pointer group"
         >
           <LazySlideImage
             src={featuredTrack.coverArt || DEFAULT_ARTWORK_SVG}
@@ -203,7 +197,7 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
               )}
             </p>
             {getTrackSubTags(featuredTrack).length > 0 && (
-              <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 pt-1">
+              <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-3 gap-y-1 pt-1">
                 {getTrackSubTags(featuredTrack)
                   .slice(0, 3)
                   .map((tagLabel) => (
@@ -213,7 +207,7 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
                       onClick={() =>
                         navigate(`/search?tag=${encodeURIComponent(tagLabel)}`)
                       }
-                      className="px-2.5 py-1 rounded-full bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-accent)] text-[11px] font-semibold text-[var(--lv-muted)] hover:text-[var(--lv-text)] transition cursor-pointer"
+                      className="text-xs font-semibold text-[var(--lv-accent-text)] hover:underline transition cursor-pointer"
                     >
                       #{tagLabel}
                     </button>

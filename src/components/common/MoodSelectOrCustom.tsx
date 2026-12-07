@@ -1,4 +1,4 @@
-import { Plus, Sparkles, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -152,13 +152,10 @@ export const MoodSelectOrCustom: React.FC<MoodSelectOrCustomProps> = ({
       </div>
 
       {customMode && (
-        <p className="text-[10px] font-mono text-[var(--text-muted)] flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-[var(--accent-text)] shrink-0" />
-          <span>
-            {isNy
-              ? 'Osakakamizidwa — siyani chopanda kanthu kapena dinani X ngati simukufuna kuika.'
-              : 'Optional — leave blank or tap X if you prefer not to set a mood.'}
-          </span>
+        <p className="text-[10px] font-mono text-[var(--text-muted)]">
+          {isNy
+            ? 'Osakakamizidwa — siyani chopanda kanthu kapena dinani X ngati simukufuna kuika.'
+            : 'Optional — leave blank or tap X if you prefer not to set a mood.'}
         </p>
       )}
     </div>

@@ -1160,3 +1160,9 @@ html.battery-saver .backdrop-blur-xl {
     filter: none !important;
   }
 }
+
+.lv-shelf-contain {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 420px;
+}
+

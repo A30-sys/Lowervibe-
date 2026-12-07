@@ -1070,12 +1070,18 @@ export const FullscreenPlayerModal: React.FC = () => {
             <div className="flex items-center justify-between px-2">
               <button
                 type="button"
-                onClick={toggleShuffle}
-                className={`rounded-2xl transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center ${
-                  isShuffling ? 'text-[#C6FF3D]' : 'text-white/70 hover:text-white'
+                onClick={() => {
+                  triggerHaptic('tap');
+                  toggleShuffle();
+                }}
+                aria-pressed={isShuffling}
+                className={`rounded-2xl border transition duration-150 active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center ${
+                  isShuffling
+                    ? 'bg-[#C6FF3D]/15 border-[#C6FF3D]/50 text-[#C6FF3D]'
+                    : 'bg-transparent border-transparent text-white/70 hover:text-white hover:bg-white/10'
                 }`}
-                title="Shuffle"
-                aria-label="Toggle shuffle"
+                title={isShuffling ? 'Shuffle on (turns Repeat off)' : 'Shuffle'}
+                aria-label={isShuffling ? 'Shuffle on' : 'Toggle shuffle'}
               >
                 <Shuffle className="w-5 h-5" />
               </button>
@@ -1098,7 +1104,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                 onClick={togglePlayPause}
                 className="w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 active:scale-95 transition cursor-pointer shadow-xl"
                 title={isBuffering ? 'Reconnecting stream...' : isPlaying ? t('pause') : t('play')}
-                aria-label={isBuffering ? 'Reconnecting stream' : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? 'Reconnecting stream...' : isPlaying ? t('pause') : t('play')}
               >
                 {isPlaying && isBuffering ? (
                   <Loader2 className="w-7 h-7 animate-spin text-[#0A0B0A]" />
@@ -1124,9 +1130,15 @@ export const FullscreenPlayerModal: React.FC = () => {
 
               <button
                 type="button"
-                onClick={cycleRepeatMode}
-                className={`rounded-2xl transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center relative ${
-                  repeatMode !== 'off' ? 'text-[#C6FF3D]' : 'text-white/70 hover:text-white'
+                onClick={() => {
+                  triggerHaptic('tap');
+                  cycleRepeatMode();
+                }}
+                aria-pressed={repeatMode !== 'off'}
+                className={`rounded-2xl border transition duration-150 active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center relative ${
+                  repeatMode !== 'off'
+                    ? 'bg-[#C6FF3D]/15 border-[#C6FF3D]/50 text-[#C6FF3D]'
+                    : 'bg-transparent border-transparent text-white/70 hover:text-white hover:bg-white/10'
                 }`}
                 title={`${t('repeat')}: ${repeatMode}`}
                 aria-label={`${t('repeat')}: ${repeatMode}`}

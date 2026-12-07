@@ -245,9 +245,9 @@ export const AlbumPublicPageView: React.FC = () => {
       </div>
 
       {/* Hero Header */}
-      <section className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-8">
-        <div className="flex flex-col md:flex-row gap-6 md:items-end">
-          <div className="w-48 h-48 sm:w-56 sm:h-56 rounded-2xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0 shadow-lg mx-auto md:mx-0">
+      <section className="rounded-[28px] bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-8">
+        <div className="flex flex-col md:flex-row gap-6 md:gap-8 md:items-end">
+          <div className="w-60 h-60 sm:w-72 sm:h-72 rounded-[26px] overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0 shadow-2xl mx-auto md:mx-0">
             <SafeImage
               src={album.coverArt || albumTracks[0]?.coverArt || artistForAlbum?.avatar}
               alt={`${album.title} by ${album.artistName}`}

@@ -9,14 +9,22 @@ import {
   getDocsFromServer,
   increment,
   limit,
-  onSnapshot,
   query,
   runTransaction,
   setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, formatFirebaseError, testFirestoreConnection } from '../services/firebase';
+import {
+  auth,
+  db,
+  formatFirebaseError,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
+  resetFirestoreQuotaCooldown,
+  testFirestoreConnection,
+} from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
 import {
   getAudioBlobUrl,
@@ -1370,351 +1378,103 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Public Firestore Real-time Catalog Synchronizers (never torn down on auth state transitions)
-  useEffect(() => {
-    setCatalogError(null);
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setIsCatalogLoaded(true);
-    }
-    if (!didRunConnectionCheckRef.current) {
-      didRunConnectionCheckRef.current = true;
-      testFirestoreConnection().catch(() => {});
-    }
-
-    const offlineSafetyTimer = window.setTimeout(() => {
-      if (typeof navigator !== 'undefined' && (!navigator.onLine || tracksCountRef.current > 0)) {
-        setIsCatalogLoaded(true);
-      }
-    }, 3000);
-
-    const mapTrackDoc = (id: string, raw: Track): Track => {
-      const resolvedDuration = Math.max(
-        0,
-        Math.round(raw.metadata?.Duration ?? raw.metadata?.duration ?? raw.durationSeconds ?? 0)
-      );
-      const likedBy = Array.isArray(raw.likedByUserIds)
-        ? Array.from(new Set(raw.likedByUserIds.filter(Boolean)))
-        : undefined;
-      const remappedArtist = artistRemapRef.current.get(raw.artistId);
-      return {
-        ...raw,
-        id,
-        artistId: remappedArtist ? remappedArtist.id : raw.artistId,
-        artistName: remappedArtist ? remappedArtist.name : cleanArtistDisplayName(raw.artistName),
-        coverArt: raw.coverArt || DEFAULT_ARTWORK_SVG,
-        artistAvatar: raw.artistAvatar || DEFAULT_AVATAR_SVG,
-        durationSeconds: resolvedDuration,
-        metadata: {
-          ...(raw.metadata || {}),
-          Duration: resolvedDuration,
-          duration: resolvedDuration,
-          durationFormatted: raw.metadata?.durationFormatted || formatTime(resolvedDuration),
-          bitrate: raw.metadata?.bitrate || raw.bitrate,
-          sampleRate: raw.metadata?.sampleRate || raw.sampleRate,
-          bitDepth: raw.metadata?.bitDepth || raw.bitDepth,
-          fileSize: raw.metadata?.fileSize || raw.fileSize,
-          audioFormat: raw.metadata?.audioFormat || raw.audioFormat || raw.audioQuality,
-          isrcCode: raw.metadata?.isrcCode || raw.isrcCode,
-          bpm: raw.metadata?.bpm ?? raw.bpm,
-          keySignature: raw.metadata?.keySignature || raw.keySignature,
-          composer: raw.metadata?.composer || raw.composer,
-          recordLabel: raw.metadata?.recordLabel || raw.recordLabel,
-        },
-        likedByUserIds: likedBy,
-        likes: likedBy ? likedBy.length : Math.max(0, raw.likes || 0),
-        lyrics: typeof raw.lyrics === 'string' ? raw.lyrics : typeof raw.metadata?.lyrics === 'string' ? raw.metadata.lyrics : undefined,
-      } as Track;
-    };
-
-    const unsubTracks = onSnapshot(
-      query(collection(db, 'tracks'), limit(250)),
-      (snap) => {
-        window.clearTimeout(offlineSafetyTimer);
-        const mapped = snap.docs
-          .map((d) => mapTrackDoc(d.id, d.data() as Track))
-          .filter((t) => !isRemovedDemoTrackRecord(t));
-
-        const loadedTracks = dedupeTracksById(mapped);
-        setTracks(loadedTracks);
-        setIsCatalogLoaded(true);
-        setCatalogError(null);
-        setCurrentTrack((prev) => {
-          if (!prev) return null;
-          return loadedTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
-        });
-        setActiveDetailTrack((prev) => {
-          if (!prev) return null;
-          return loadedTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
-        });
+  const mapTrackDoc = (id: string, raw: Track): Track => {
+    const resolvedDuration = Math.max(
+      0,
+      Math.round(raw.metadata?.Duration ?? raw.metadata?.duration ?? raw.durationSeconds ?? 0)
+    );
+    const likedBy = Array.isArray(raw.likedByUserIds)
+      ? Array.from(new Set(raw.likedByUserIds.filter(Boolean)))
+      : undefined;
+    const remappedArtist = artistRemapRef.current.get(raw.artistId);
+    return {
+      ...raw,
+      id,
+      artistId: remappedArtist ? remappedArtist.id : raw.artistId,
+      artistName: remappedArtist ? remappedArtist.name : cleanArtistDisplayName(raw.artistName),
+      coverArt: raw.coverArt || DEFAULT_ARTWORK_SVG,
+      artistAvatar: raw.artistAvatar || DEFAULT_AVATAR_SVG,
+      durationSeconds: resolvedDuration,
+      metadata: {
+        ...(raw.metadata || {}),
+        Duration: resolvedDuration,
+        duration: resolvedDuration,
+        durationFormatted: raw.metadata?.durationFormatted || formatTime(resolvedDuration),
+        bitrate: raw.metadata?.bitrate || raw.bitrate,
+        sampleRate: raw.metadata?.sampleRate || raw.sampleRate,
+        bitDepth: raw.metadata?.bitDepth || raw.bitDepth,
+        fileSize: raw.metadata?.fileSize || raw.fileSize,
+        audioFormat: raw.metadata?.audioFormat || raw.audioFormat || raw.audioQuality,
+        isrcCode: raw.metadata?.isrcCode || raw.isrcCode,
+        bpm: raw.metadata?.bpm ?? raw.bpm,
+        keySignature: raw.metadata?.keySignature || raw.keySignature,
+        composer: raw.metadata?.composer || raw.composer,
+        recordLabel: raw.metadata?.recordLabel || raw.recordLabel,
       },
-      (err) => {
-        window.clearTimeout(offlineSafetyTimer);
-        setIsCatalogLoaded(true);
-        if (tracksCountRef.current === 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
-          setCatalogError(formatFirebaseError(err, 'Could not load music catalog'));
-        }
-        if (tracksCountRef.current === 0) {
-          console.warn('Tracks catalog listener warning:', formatFirebaseError(err));
-        }
-      }
-    );
+      likedByUserIds: likedBy,
+      likes: likedBy ? likedBy.length : Math.max(0, raw.likes || 0),
+      lyrics: typeof raw.lyrics === 'string' ? raw.lyrics : typeof raw.metadata?.lyrics === 'string' ? raw.metadata.lyrics : undefined,
+    } as Track;
+  };
 
-    const unsubArtists = onSnapshot(
-      query(collection(db, 'artists'), limit(200)),
-      (snap) => {
-        const removedIds = new Set<string>();
-        const rawArtists = snap.docs
-          .map((d) => {
-            const raw = d.data() as Partial<Artist> & { headerImage?: string; genre?: string; region?: string };
-            const safeName = raw.name || 'Artist';
-            const cleanName = cleanArtistDisplayName(safeName);
-            const safeHandle = raw.handle || `@${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist'}`;
-            const likedBy = Array.isArray(raw.likedByUserIds)
-              ? Array.from(new Set(raw.likedByUserIds.filter(Boolean)))
-              : undefined;
-            return {
-              ...raw,
-              id: d.id,
-              name: safeName,
-              handle: safeHandle,
-              avatar: raw.avatar || DEFAULT_AVATAR_SVG,
-              banner: raw.banner || raw.headerImage || DEFAULT_BANNER_SVG,
-              bio: raw.bio || '',
-              location: raw.location || raw.region || raw.country || 'Malawi',
-              country: raw.country || raw.location || raw.region || '',
-              followersCount: typeof raw.followersCount === 'number' ? raw.followersCount : 0,
-              likedByUserIds: likedBy,
-              likesCount: likedBy ? likedBy.length : Math.max(0, raw.likesCount || 0),
-              monthlyListeners: typeof raw.monthlyListeners === 'number' ? raw.monthlyListeners : 0,
-              verified: Boolean(raw.verified),
-              joinedDate: raw.joinedDate || new Date().toISOString(),
-              genres: Array.isArray(raw.genres) ? raw.genres : raw.genre ? [raw.genre] : ['Afro-Fusion'],
-              socials: raw.socials && typeof raw.socials === 'object' ? raw.socials : {},
-              gearAndSetup: Array.isArray(raw.gearAndSetup) ? raw.gearAndSetup : [],
-              endorsedBy: Array.isArray(raw.endorsedBy) ? raw.endorsedBy : [],
-            } as Artist;
-          })
-          .filter((artist) => {
-            if (isRemovedDemoArtistRecord(artist)) {
-              removedIds.add(artist.id);
-              return false;
-            }
-            return true;
-          });
+  const mapArtistDoc = (
+    id: string,
+    raw: Partial<Artist> & { headerImage?: string; genre?: string; region?: string }
+  ): Artist => {
+    const safeName = raw.name || 'Artist';
+    const cleanName = cleanArtistDisplayName(safeName);
+    const safeHandle = raw.handle || `@${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist'}`;
+    const likedBy = Array.isArray(raw.likedByUserIds)
+      ? Array.from(new Set(raw.likedByUserIds.filter(Boolean)))
+      : undefined;
+    return {
+      ...raw,
+      id,
+      name: safeName,
+      handle: safeHandle,
+      avatar: raw.avatar || DEFAULT_AVATAR_SVG,
+      banner: raw.banner || raw.headerImage || DEFAULT_BANNER_SVG,
+      bio: raw.bio || '',
+      location: raw.location || raw.region || raw.country || 'Malawi',
+      country: raw.country || raw.location || raw.region || '',
+      followersCount: typeof raw.followersCount === 'number' ? raw.followersCount : 0,
+      likedByUserIds: likedBy,
+      likesCount: likedBy ? likedBy.length : Math.max(0, raw.likesCount || 0),
+      monthlyListeners: typeof raw.monthlyListeners === 'number' ? raw.monthlyListeners : 0,
+      verified: Boolean(raw.verified),
+      joinedDate: raw.joinedDate || new Date().toISOString(),
+      genres: Array.isArray(raw.genres) ? raw.genres : raw.genre ? [raw.genre] : ['Afro-Fusion'],
+      socials: raw.socials && typeof raw.socials === 'object' ? raw.socials : {},
+      gearAndSetup: Array.isArray(raw.gearAndSetup) ? raw.gearAndSetup : [],
+      endorsedBy: Array.isArray(raw.endorsedBy) ? raw.endorsedBy : [],
+    } as Artist;
+  };
 
-        const { artists: dedupedArtists, idRemap } = dedupeArtistsCatalog(rawArtists);
-        artistRemapRef.current = idRemap;
-        setArtists(dedupedArtists);
-
-        // Apply artist name/ID deduplication and demo-artist exclusion to loaded tracks immediately
-        setTracks((prevTracks) =>
-          prevTracks
-            .filter((t) => !isRemovedDemoTrackRecord(t, removedIds))
-            .map((t) => {
-              const canonical = idRemap.get(t.artistId);
-              if (!canonical) return t;
-              if (canonical.id !== t.artistId || canonical.name !== t.artistName) {
-                return { ...t, artistId: canonical.id, artistName: canonical.name };
-              }
-              return t;
-            })
-        );
-      },
-      (err) => {
-        console.error('Artists listener error:', formatFirebaseError(err));
-      }
-    );
-
-    const unsubPublicPlaylists = onSnapshot(
-      query(collection(db, 'playlists'), where('isPublic', '==', true), limit(120)),
-      (snap) => {
-        publicPlaylistsRef.current = snap.docs.map((d) => ({ ...d.data(), id: d.id } as Playlist));
-        syncMergedPlaylists();
-      },
-      () => {}
-    );
-
-    const unsubEvents = onSnapshot(
-      query(collection(db, 'events'), limit(100)),
-      (snap) => {
-        const loadedEvents = snap.docs
-          .map((d) => ({ ...d.data(), id: d.id } as ArtistEvent))
-          .filter(
-            (e) =>
-              !isRemovedDemoArtistValue(e.artistId) &&
-              !isRemovedDemoArtistValue(e.artistName)
-          );
-        setEvents(loadedEvents);
-      },
-      () => {}
-    );
-
-    const unsubAlbums = onSnapshot(
-      query(collection(db, 'albums'), limit(200)),
-      (snap) => {
-        const loadedAlbums = snap.docs
-          .map((d) => ({ ...(d.data() as Omit<Album, 'id'>), id: d.id } as Album))
-          .filter(
-            (a) =>
-              !isRemovedDemoArtistValue(a.artistId) &&
-              !isRemovedDemoArtistValue(a.artistName)
-          )
-          .sort(
-            (a, b) =>
-              new Date(b.createdAt || b.releaseDate || 0).getTime() -
-              new Date(a.createdAt || a.releaseDate || 0).getTime()
-          );
-        setAlbums(loadedAlbums);
-        safeCacheSnapshotWrite('lowervibe_albums_v1', loadedAlbums, 120);
-      },
-      () => {}
-    );
-
-    const unsubPlatformConfig = onSnapshot(
-      doc(db, 'config', 'platform'),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as Partial<MonetizationConfig>;
-          setMonetizationConfig({
-            ...DEFAULT_MONETIZATION_CONFIG,
-            ...data,
-            socialLinks: sanitizePlatformSocialLinks(data.socialLinks),
-          });
-        }
-      },
-      () => {}
-    );
-
-    return () => {
-      unsubTracks();
-      unsubArtists();
-      unsubAlbums();
-      unsubPublicPlaylists();
-      unsubEvents();
-      unsubPlatformConfig();
-    };
-  }, [catalogReloadNonce]);
-
-  // Authenticated & Admin-scoped Firestore Synchronizers (start only after authReady settles)
-  useEffect(() => {
-    const fbUser = auth.currentUser;
-    const isAuthenticatedSession = Boolean(
-      authReady && currentUser && fbUser && fbUser.uid === currentUser.id
-    );
-    const activeUid = isAuthenticatedSession && fbUser ? fbUser.uid : null;
-    const isVerifiedAdminUser = Boolean(
-      isAuthenticatedSession && fbUser && isVerifiedAdminGoogleSession(fbUser)
-    );
-
-    if (!activeUid) {
-      adminPlaylistsRef.current = null;
-      ownPlaylistsRef.current = [];
-      syncMergedPlaylists();
-      setPayoutMethods([]);
-      setPayoutRequests([]);
-      setSupportTickets([]);
-      setAuditLogs([]);
-      return;
-    }
-
-    let unsubAdminPlaylists = () => {};
-    let unsubOwnPlaylists = () => {};
-
-    if (isVerifiedAdminUser) {
-      unsubAdminPlaylists = onSnapshot(
-        query(collection(db, 'playlists'), limit(200)),
-        (snap) => {
-          adminPlaylistsRef.current = snap.docs.map((d) => ({ ...d.data(), id: d.id } as Playlist));
-          syncMergedPlaylists();
-        },
-        () => {}
-      );
-    } else {
-      adminPlaylistsRef.current = null;
-      unsubOwnPlaylists = onSnapshot(
-        query(collection(db, 'playlists'), where('createdBy', '==', activeUid), limit(80)),
-        (snap) => {
-          ownPlaylistsRef.current = snap.docs.map((d) => ({ ...d.data(), id: d.id } as Playlist));
-          syncMergedPlaylists();
-        },
-        () => {}
-      );
-    }
-
-    const unsubPayoutMethods = onSnapshot(
-      query(collection(db, 'payoutMethods'), where('userId', '==', activeUid), limit(30)),
-      (snap) => {
-        setPayoutMethods(snap.docs.map((d) => ({ ...d.data(), id: d.id } as PayoutMethod)));
-      },
-      (err) => {
-        console.error('Payout methods listener error:', formatFirebaseError(err));
-      }
-    );
-
-    const unsubPayoutRequests = onSnapshot(
-      isVerifiedAdminUser
-        ? query(collection(db, 'payoutRequests'), limit(200))
-        : query(collection(db, 'payoutRequests'), where('userId', '==', activeUid), limit(100)),
-      (snap) => {
-        setPayoutRequests(
-          snap.docs
-            .map((d) => ({ ...d.data(), id: d.id } as PayoutRequest))
-            .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime())
-        );
-      },
-      (err) => {
-        console.error('Payout requests listener error:', formatFirebaseError(err));
-      }
-    );
-
-    const unsubTickets = onSnapshot(
-      isVerifiedAdminUser
-        ? query(collection(db, 'tickets'), limit(200))
-        : query(collection(db, 'tickets'), where('userId', '==', activeUid), limit(80)),
-      (snap) => {
-        setSupportTickets(
-          snap.docs
-            .map((d) => ({ ...d.data(), id: d.id } as SupportTicket))
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        );
-      },
-      () => {}
-    );
-
-    let unsubAudit = () => {};
-    if (isVerifiedAdminUser) {
-      unsubAudit = onSnapshot(
-        query(collection(db, 'audit_logs'), limit(200)),
-        (snap) => {
-          setAuditLogs(snap.docs.map((d) => ({ ...d.data(), id: d.id } as AuditLogEntry)));
-        },
-        () => {}
-      );
-    } else {
-      setAuditLogs([]);
-    }
-
-    return () => {
-      unsubAdminPlaylists();
-      unsubOwnPlaylists();
-      unsubPayoutMethods();
-      unsubPayoutRequests();
-      unsubTickets();
-      unsubAudit();
-    };
-  }, [authReady, currentUser?.id, currentUser?.email, emailVerified, catalogReloadNonce]);
-
+  const CATALOG_SYNC_TTL_MS = 10 * 60 * 1000;
+  const CATALOG_SYNC_TS_KEY = 'lowervibe_catalog_synced_at_v1';
   const catalogRefreshInFlightRef = useRef<Promise<boolean> | null>(null);
   const lastCatalogRefreshAtRef = useRef<number>(0);
 
-  const refreshCatalog = async (): Promise<boolean> => {
+  const syncPublicCatalog = async (options?: { forceServer?: boolean }): Promise<boolean> => {
+    const forceServer = Boolean(options?.forceServer);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsCatalogLoaded(true);
+      return false;
+    }
+
+    if (forceServer) {
+      resetFirestoreQuotaCooldown();
+    } else if (isFirestoreQuotaCooldownActive()) {
+      setIsCatalogLoaded(true);
+      return tracksCountRef.current > 0;
+    }
+
     if (catalogRefreshInFlightRef.current) {
       return catalogRefreshInFlightRef.current;
     }
 
     const now = Date.now();
-    if (now - lastCatalogRefreshAtRef.current < 3000) {
-      void flushPendingSyncOperations().catch(() => {});
+    if (!forceServer && now - lastCatalogRefreshAtRef.current < 15000 && tracksCountRef.current > 0) {
       return true;
     }
 
@@ -1722,53 +1482,41 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       lastCatalogRefreshAtRef.current = Date.now();
       try {
         enableNetwork(db).catch(() => {});
-        const [connRes, , tracksRes, artistsRes, albumsRes, playlistsRes, eventsRes, configRes] =
+        const fetchCollection = forceServer ? getDocsFromServer : getDocs;
+
+        const [tracksRes, artistsRes, albumsRes, playlistsRes, eventsRes, configRes] =
           await Promise.allSettled([
-            testFirestoreConnection(),
-            flushPendingSyncOperations(),
-            getDocsFromServer(query(collection(db, 'tracks'), limit(150))),
-            getDocsFromServer(query(collection(db, 'artists'), limit(150))),
-            getDocsFromServer(query(collection(db, 'albums'), limit(150))),
-            getDocsFromServer(query(collection(db, 'playlists'), where('isPublic', '==', true), limit(100))),
-            getDocsFromServer(query(collection(db, 'events'), limit(80))),
+            fetchCollection(query(collection(db, 'tracks'), limit(150))),
+            fetchCollection(query(collection(db, 'artists'), limit(120))),
+            fetchCollection(query(collection(db, 'albums'), limit(100))),
+            fetchCollection(query(collection(db, 'playlists'), where('isPublic', '==', true), limit(80))),
+            fetchCollection(query(collection(db, 'events'), limit(60))),
             getDoc(doc(db, 'config', 'platform')),
           ]);
 
+        // Detect quota exhaustion cleanly without spamming errors
+        const settledList = [tracksRes, artistsRes, albumsRes, playlistsRes, eventsRes, configRes];
+        const quotaHit = settledList.some(
+          (res) => res.status === 'rejected' && isQuotaExceededError(res.reason)
+        );
+        if (quotaHit) {
+          markFirestoreQuotaExceeded('catalog');
+          setIsCatalogLoaded(true);
+          return tracksCountRef.current > 0;
+        }
+
         let refreshedAny = false;
         const removedArtistIds = new Set<string>();
+
         if (artistsRes.status === 'fulfilled') {
           refreshedAny = true;
           const rawArtists = artistsRes.value.docs
-            .map((d) => {
-              const raw = d.data() as Partial<Artist> & { headerImage?: string; genre?: string; region?: string };
-              const safeName = raw.name || 'Artist';
-              const cleanName = cleanArtistDisplayName(safeName);
-              const safeHandle = raw.handle || `@${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist'}`;
-              const likedBy = Array.isArray(raw.likedByUserIds)
-                ? Array.from(new Set(raw.likedByUserIds.filter(Boolean)))
-                : undefined;
-              return {
-                ...raw,
-                id: d.id,
-                name: safeName,
-                handle: safeHandle,
-                avatar: raw.avatar || DEFAULT_AVATAR_SVG,
-                banner: raw.banner || raw.headerImage || DEFAULT_BANNER_SVG,
-                bio: raw.bio || '',
-                location: raw.location || raw.region || raw.country || 'Malawi',
-                country: raw.country || raw.location || raw.region || '',
-                followersCount: typeof raw.followersCount === 'number' ? raw.followersCount : 0,
-                likedByUserIds: likedBy,
-                likesCount: likedBy ? likedBy.length : Math.max(0, raw.likesCount || 0),
-                monthlyListeners: typeof raw.monthlyListeners === 'number' ? raw.monthlyListeners : 0,
-                verified: Boolean(raw.verified),
-                joinedDate: raw.joinedDate || new Date().toISOString(),
-                genres: Array.isArray(raw.genres) ? raw.genres : raw.genre ? [raw.genre] : ['Afro-Fusion'],
-                socials: raw.socials && typeof raw.socials === 'object' ? raw.socials : {},
-                gearAndSetup: Array.isArray(raw.gearAndSetup) ? raw.gearAndSetup : [],
-                endorsedBy: Array.isArray(raw.endorsedBy) ? raw.endorsedBy : [],
-              } as Artist;
-            })
+            .map((d) =>
+              mapArtistDoc(
+                d.id,
+                d.data() as Partial<Artist> & { headerImage?: string; genre?: string; region?: string }
+              )
+            )
             .filter((artist) => {
               if (isRemovedDemoArtistRecord(artist)) {
                 removedArtistIds.add(artist.id);
@@ -1776,6 +1524,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               }
               return true;
             });
+
           const { artists: dedupedArtists, idRemap } = dedupeArtistsCatalog(rawArtists);
           artistRemapRef.current = idRemap;
           setArtists(dedupedArtists);
@@ -1785,57 +1534,25 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           refreshedAny = true;
           const freshTracks = dedupeTracksById(
             tracksRes.value.docs
-              .map((d) => {
-                const raw = d.data() as Track;
-                const resolvedDuration = Math.max(
-                  0,
-                  Math.round(raw.metadata?.Duration ?? raw.metadata?.duration ?? raw.durationSeconds ?? 0)
-                );
-                const likedBy = Array.isArray(raw.likedByUserIds)
-                  ? Array.from(new Set(raw.likedByUserIds.filter(Boolean)))
-                  : undefined;
-                const remappedArtist = artistRemapRef.current.get(raw.artistId);
-                return {
-                  ...raw,
-                  id: d.id,
-                  artistId: remappedArtist ? remappedArtist.id : raw.artistId,
-                  artistName: remappedArtist ? remappedArtist.name : cleanArtistDisplayName(raw.artistName),
-                  coverArt: raw.coverArt || DEFAULT_ARTWORK_SVG,
-                  artistAvatar: raw.artistAvatar || DEFAULT_AVATAR_SVG,
-                  durationSeconds: resolvedDuration,
-                  metadata: {
-                    ...(raw.metadata || {}),
-                    Duration: resolvedDuration,
-                    duration: resolvedDuration,
-                    durationFormatted: raw.metadata?.durationFormatted || formatTime(resolvedDuration),
-                    bitrate: raw.metadata?.bitrate || raw.bitrate,
-                    sampleRate: raw.metadata?.sampleRate || raw.sampleRate,
-                    bitDepth: raw.metadata?.bitDepth || raw.bitDepth,
-                    fileSize: raw.metadata?.fileSize || raw.fileSize,
-                    audioFormat: raw.metadata?.audioFormat || raw.audioFormat || raw.audioQuality,
-                    isrcCode: raw.metadata?.isrcCode || raw.isrcCode,
-                    bpm: raw.metadata?.bpm ?? raw.bpm,
-                    keySignature: raw.metadata?.keySignature || raw.keySignature,
-                    composer: raw.metadata?.composer || raw.composer,
-                    recordLabel: raw.metadata?.recordLabel || raw.recordLabel,
-                  },
-                  likedByUserIds: likedBy,
-                  likes: likedBy ? likedBy.length : Math.max(0, raw.likes || 0),
-                } as Track;
-              })
+              .map((d) => mapTrackDoc(d.id, d.data() as Track))
               .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds))
           );
-          setTracks((prev) => {
-            const byId = new Map(
-              prev.filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds)).map((t) => [t.id, t])
-            );
-            for (const ft of freshTracks) {
-              byId.set(ft.id, ft);
-            }
-            return dedupeTracksById(Array.from(byId.values())).slice(0, 250);
-          });
+          setTracks(freshTracks);
           setIsCatalogLoaded(true);
           setCatalogError(null);
+          setCurrentTrack((prev) => {
+            if (!prev) return null;
+            return freshTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
+          });
+          setActiveDetailTrack((prev) => {
+            if (!prev) return null;
+            return freshTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
+          });
+        } else if (tracksRes.status === 'rejected') {
+          setIsCatalogLoaded(true);
+          if (tracksCountRef.current === 0 && !isQuotaExceededError(tracksRes.reason)) {
+            setCatalogError(formatFirebaseError(tracksRes.reason, 'Could not load music catalog'));
+          }
         }
 
         if (albumsRes.status === 'fulfilled') {
@@ -1884,10 +1601,19 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           });
         }
 
-        const connected = connRes.status === 'fulfilled' && Boolean(connRes.value);
-        return refreshedAny || connected;
-      } catch {
-        return false;
+        if (refreshedAny) {
+          try {
+            localStorage.setItem(CATALOG_SYNC_TS_KEY, String(Date.now()));
+          } catch {}
+        }
+
+        return refreshedAny;
+      } catch (err) {
+        if (isQuotaExceededError(err)) {
+          markFirestoreQuotaExceeded('catalog');
+        }
+        setIsCatalogLoaded(true);
+        return tracksCountRef.current > 0;
       } finally {
         catalogRefreshInFlightRef.current = null;
       }
@@ -1897,7 +1623,175 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return run;
   };
 
+  // Quota-safe Public Catalog Boot Loader (serves warm local cache immediately; syncs only when stale or forced)
+  useEffect(() => {
+    setCatalogError(null);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsCatalogLoaded(true);
+      return;
+    }
+
+    if (!didRunConnectionCheckRef.current) {
+      didRunConnectionCheckRef.current = true;
+      testFirestoreConnection().catch(() => {});
+    }
+
+    const offlineSafetyTimer = window.setTimeout(() => {
+      if (typeof navigator !== 'undefined' && (!navigator.onLine || tracksCountRef.current > 0)) {
+        setIsCatalogLoaded(true);
+      }
+    }, 2500);
+
+    let isFreshLocalCache = false;
+    if (catalogReloadNonce === 0 && tracksCountRef.current > 0) {
+      try {
+        const lastSyncedMs = Number(localStorage.getItem(CATALOG_SYNC_TS_KEY) || '0');
+        if (lastSyncedMs > 0 && Date.now() - lastSyncedMs < CATALOG_SYNC_TTL_MS) {
+          isFreshLocalCache = true;
+        }
+      } catch {}
+    }
+
+    if (isFreshLocalCache) {
+      setIsCatalogLoaded(true);
+    } else {
+      void syncPublicCatalog({ forceServer: catalogReloadNonce > 0 });
+    }
+
+    return () => {
+      window.clearTimeout(offlineSafetyTimer);
+    };
+  }, [catalogReloadNonce]);
+
+  // Authenticated & Admin-scoped Firestore Loader (one-time bounded getDocs instead of continuous listeners)
+  useEffect(() => {
+    const fbUser = auth.currentUser;
+    const isAuthenticatedSession = Boolean(
+      authReady && currentUser && fbUser && fbUser.uid === currentUser.id
+    );
+    const activeUid = isAuthenticatedSession && fbUser ? fbUser.uid : null;
+    const isVerifiedAdminUser = Boolean(
+      isAuthenticatedSession && fbUser && isVerifiedAdminGoogleSession(fbUser)
+    );
+
+    if (!activeUid) {
+      adminPlaylistsRef.current = null;
+      ownPlaylistsRef.current = [];
+      syncMergedPlaylists();
+      setPayoutMethods([]);
+      setPayoutRequests([]);
+      setSupportTickets([]);
+      setAuditLogs([]);
+      return;
+    }
+
+    if (isFirestoreQuotaCooldownActive() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadAuthenticatedData = async () => {
+      try {
+        const playlistPromise = isVerifiedAdminUser
+          ? getDocs(query(collection(db, 'playlists'), limit(120)))
+          : getDocs(query(collection(db, 'playlists'), where('createdBy', '==', activeUid), limit(60)));
+
+        const payoutMethodsPromise = getDocs(
+          query(collection(db, 'payoutMethods'), where('userId', '==', activeUid), limit(25))
+        );
+
+        const payoutRequestsPromise = isVerifiedAdminUser
+          ? getDocs(query(collection(db, 'payoutRequests'), limit(120)))
+          : getDocs(query(collection(db, 'payoutRequests'), where('userId', '==', activeUid), limit(60)));
+
+        const ticketsPromise = isVerifiedAdminUser
+          ? getDocs(query(collection(db, 'tickets'), limit(120)))
+          : getDocs(query(collection(db, 'tickets'), where('userId', '==', activeUid), limit(50)));
+
+        const auditPromise = isVerifiedAdminUser
+          ? getDocs(query(collection(db, 'audit_logs'), limit(120)))
+          : Promise.resolve(null);
+
+        const [plRes, pmRes, prRes, tktRes, auditRes] = await Promise.allSettled([
+          playlistPromise,
+          payoutMethodsPromise,
+          payoutRequestsPromise,
+          ticketsPromise,
+          auditPromise,
+        ]);
+
+        if (cancelled) return;
+
+        const hitQuota = [plRes, pmRes, prRes, tktRes, auditRes].some(
+          (r) => r.status === 'rejected' && isQuotaExceededError(r.reason)
+        );
+        if (hitQuota) {
+          markFirestoreQuotaExceeded('account');
+        }
+
+        if (plRes.status === 'fulfilled') {
+          const loaded = plRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as Playlist));
+          if (isVerifiedAdminUser) {
+            adminPlaylistsRef.current = loaded;
+          } else {
+            adminPlaylistsRef.current = null;
+            ownPlaylistsRef.current = loaded;
+          }
+          syncMergedPlaylists();
+        }
+
+        if (pmRes.status === 'fulfilled') {
+          setPayoutMethods(pmRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as PayoutMethod)));
+        } else if (pmRes.status === 'rejected' && !isQuotaExceededError(pmRes.reason)) {
+          console.warn('Payout methods fetch note:', formatFirebaseError(pmRes.reason));
+        }
+
+        if (prRes.status === 'fulfilled') {
+          setPayoutRequests(
+            prRes.value.docs
+              .map((d) => ({ ...d.data(), id: d.id } as PayoutRequest))
+              .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime())
+          );
+        } else if (prRes.status === 'rejected' && !isQuotaExceededError(prRes.reason)) {
+          console.warn('Payout requests fetch note:', formatFirebaseError(prRes.reason));
+        }
+
+        if (tktRes.status === 'fulfilled') {
+          setSupportTickets(
+            tktRes.value.docs
+              .map((d) => ({ ...d.data(), id: d.id } as SupportTicket))
+              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          );
+        }
+
+        if (isVerifiedAdminUser) {
+          if (auditRes.status === 'fulfilled' && auditRes.value) {
+            setAuditLogs(auditRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as AuditLogEntry)));
+          }
+        } else {
+          setAuditLogs([]);
+        }
+      } catch (err) {
+        if (isQuotaExceededError(err)) {
+          markFirestoreQuotaExceeded('account');
+        }
+      }
+    };
+
+    void loadAuthenticatedData();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, currentUser?.id, currentUser?.email, emailVerified, catalogReloadNonce]);
+
+  const refreshCatalog = async (): Promise<boolean> => {
+    void flushPendingSyncOperations().catch(() => {});
+    return syncPublicCatalog({ forceServer: true });
+  };
+
   const retryCatalogLoad = () => {
+    resetFirestoreQuotaCooldown();
     setIsCatalogLoaded(false);
     setCatalogError(null);
     enableNetwork(db).catch(() => {});
@@ -2651,20 +2545,27 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const cycleRepeatMode = () => {
-    setRepeatMode((prev) => {
-      const next = prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off';
+    const next: RepeatMode =
+      repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+    setRepeatMode(next);
+    if (next !== 'off') {
+      setIsShuffling(false);
+      pinPlayerSession({ repeatMode: next, isShuffling: false });
+    } else {
       pinPlayerSession({ repeatMode: next });
-      return next;
-    });
+    }
   };
 
   const toggleLoop = cycleRepeatMode;
   const toggleShuffle = () => {
-    setIsShuffling((prev) => {
-      const next = !prev;
-      pinPlayerSession({ isShuffling: next });
-      return next;
-    });
+    const next = !isShuffling;
+    setIsShuffling(next);
+    if (next) {
+      setRepeatMode('off');
+      pinPlayerSession({ isShuffling: true, repeatMode: 'off' });
+    } else {
+      pinPlayerSession({ isShuffling: false });
+    }
   };
 
   const advanceToNextTrack = (fadeOverrideSeconds?: number) => {
@@ -4794,6 +4695,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     try {
       await setDoc(doc(db, 'payoutMethods', method.id), method);
+      setPayoutMethods((prev) => [method, ...prev.filter((m) => m.id !== method.id)]);
       const notifId = `notif-pm-${now}`;
       void durableSetDoc('notifications', notifId, {
         id: notifId,
@@ -4842,6 +4744,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       await Promise.all(
         owned.map((m) => updateDoc(doc(db, 'payoutMethods', m.id), { isDefault: m.id === methodId }))
+      );
+      setPayoutMethods((prev) =>
+        prev.map((m) => (m.userId === currentUser.id ? { ...m, isDefault: m.id === methodId } : m))
       );
       return { success: true };
     } catch (err) {
@@ -4928,6 +4833,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       await durableSetDoc('payoutRequests', reqObj.id, reqObj as unknown as Record<string, unknown>, {
         mirrorBackup: true,
       });
+      setPayoutRequests((prev) => [reqObj, ...prev.filter((r) => r.id !== reqObj.id)]);
       const notifId = `notif-po-req-${Date.now()}`;
       void durableSetDoc('notifications', notifId, {
         id: notifId,
@@ -4961,6 +4867,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...(failureReason ? { failureReason } : {}),
       ...(status === 'paid' ? { txRef: existingReq?.txRef || `TXN-LV-${Date.now().toString().slice(-8)}` } : {}),
     };
+    setPayoutRequests((prev) =>
+      prev.map((r) => (r.id === requestId ? { ...r, ...updates } : r))
+    );
     await durableUpdateDoc('payoutRequests', requestId, updates as Record<string, unknown>, {
       mirrorBackup: true,
     });
@@ -5076,6 +4985,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     try {
       await setDoc(doc(db, 'tickets', ticket.id), ticket);
+      setSupportTickets((prev) => [ticket, ...prev]);
       return { success: true };
     } catch (err) {
       return { success: false, error: formatFirebaseError(err, 'Could not send support ticket') };

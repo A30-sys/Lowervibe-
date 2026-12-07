@@ -3,6 +3,7 @@ import {
   BarChart3,
   ChevronDown,
   Compass,
+  Disc3,
   Download,
   Eye,
   Flame,
@@ -16,11 +17,11 @@ import {
   Scale,
   Search,
   ShieldCheck,
-  Sparkles,
   Sun,
   Upload,
   UserCheck,
   UserCircle2,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import React, { useState } from 'react';
@@ -148,7 +149,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <Disc3 className="w-3.5 h-3.5 text-amber-400" />
             <span>{t('new_albums', 'New Albums')}</span>
           </button>
 
@@ -457,7 +458,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                     className="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-750 text-white font-semibold text-xs border border-zinc-700 transition flex items-center justify-center gap-2 active:scale-95"
                   >
-                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <UserPlus className="w-4 h-4 text-amber-400" />
                     <span>Create Free Account</span>
                   </button>
 

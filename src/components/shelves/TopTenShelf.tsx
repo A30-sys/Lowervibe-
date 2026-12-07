@@ -63,7 +63,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
   };
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-4 lv-shelf-contain">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--lv-text)]">
@@ -128,7 +128,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
             <div
               key={track.id}
               onClick={() => handleTrackClick(track)}
-              className={`lv-card-interactive group flex items-center gap-3 shrink-0 snap-start bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border rounded-[20px] p-3 cursor-pointer w-[264px] sm:w-[280px] ${
+              className={`lv-card-interactive group flex items-center gap-3.5 shrink-0 snap-start bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border rounded-[24px] p-3.5 cursor-pointer w-[280px] sm:w-[308px] ${
                 isCurrent
                   ? 'border-[var(--lv-accent)]/60 ring-1 ring-[var(--lv-accent)]/25'
                   : 'border-[var(--lv-border)] hover:border-[var(--lv-border-strong)]'
@@ -156,7 +156,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
                 )}
               </div>
 
-              <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)]">
+              <div className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-sm">
                 <LazySlideImage
                   src={track.coverArt || DEFAULT_ARTWORK_SVG}
                   alt={track.title}

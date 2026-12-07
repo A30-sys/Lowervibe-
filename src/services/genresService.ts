@@ -3,12 +3,16 @@ import {
   doc,
   getDocs,
   limit,
-  onSnapshot,
   query,
   setDoc,
   Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  db,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
+} from './firebase';
 import { FirestoreGenre, Track } from '../types';
 
 export type { FirestoreGenre };
@@ -211,17 +215,21 @@ export function getTrendingGenres(
     .sort((a, b) => (b.trendingScore || 0) - (a.trendingScore || 0));
 }
 
-/**
- * Subscribes to musical genres in real time from the Firestore database.
- * Aggregates genre items from `/genres` and live `/tracks` telemetry (plays, likes, region distribution)
- * so most famous & trending genres update dynamically from real user data.
- */
-export function subscribeToFirestoreGenres(
-  onGenresUpdated: (genres: FirestoreGenre[], isFromCache: boolean) => void,
-  onError?: (error: unknown) => void
-): Unsubscribe {
-  let genreDocsMap = new Map<string, FirestoreGenre>();
-  let trackStatsMap = new Map<
+const GENRES_CACHE_KEY = 'lowervibe_genres_cache_v2';
+const GENRES_TTL_MS = 15 * 60 * 1000;
+let memoryGenresCache: { genres: FirestoreGenre[]; fetchedAt: number } | null = null;
+
+function readCachedTracksStats(): Map<
+  string,
+  {
+    displayName: string;
+    count: number;
+    plays: number;
+    likes: number;
+    regionCounts: Record<string, number>;
+  }
+> {
+  const trackStatsMap = new Map<
     string,
     {
       displayName: string;
@@ -232,94 +240,11 @@ export function subscribeToFirestoreGenres(
     }
   >();
 
-  const emitCombined = (fromCache = false) => {
-    const combined: FirestoreGenre[] = [];
-    const seenNames = new Set<string>();
-
-    genreDocsMap.forEach((genre) => {
-      const key = genre.name.toLowerCase();
-      const stats = trackStatsMap.get(key);
-      const count = stats?.count ?? genre.trackCount ?? 0;
-      const playsCount = stats?.plays ?? genre.playsCount ?? 0;
-      const likesCount = stats?.likes ?? genre.likesCount ?? 0;
-      const regionCounts = stats?.regionCounts || genre.regionCounts || {};
-      const topRegionEntry = Object.entries(regionCounts).sort((a, b) => b[1] - a[1])[0];
-
-      combined.push({
-        ...genre,
-        trackCount: count,
-        playsCount,
-        likesCount,
-        regionCounts,
-        topRegion: topRegionEntry?.[0] || genre.topRegion,
-        trendingScore: playsCount + likesCount * 6 + count * 30,
-      });
-      seenNames.add(key);
-    });
-
-    trackStatsMap.forEach((stats, genreLower) => {
-      if (!seenNames.has(genreLower)) {
-        const topRegionEntry = Object.entries(stats.regionCounts).sort((a, b) => b[1] - a[1])[0];
-        combined.push({
-          id: slugifyGenreName(stats.displayName),
-          name: stats.displayName,
-          description: `Creator-defined channel in ${stats.displayName}.`,
-          trackCount: stats.count,
-          playsCount: stats.plays,
-          likesCount: stats.likes,
-          regionCounts: stats.regionCounts,
-          topRegion: topRegionEntry?.[0],
-          trendingScore: stats.plays + stats.likes * 6 + stats.count * 30,
-          isFeatured: false,
-          isCustom: true,
-          color: '#C6FF4A',
-          icon: 'music',
-        });
-        seenNames.add(genreLower);
-      }
-    });
-
-    combined.sort((a, b) => (b.trendingScore || 0) - (a.trendingScore || 0));
-    onGenresUpdated(combined, fromCache);
-  };
-
-  const unsubGenres = onSnapshot(
-    query(collection(db, 'genres'), limit(100)),
-    (snap) => {
-      genreDocsMap = new Map();
-      snap.docs.forEach((d) => {
-        const data = d.data() as Partial<FirestoreGenre>;
-        genreDocsMap.set(d.id, {
-          id: d.id,
-          name: data.name || d.id,
-          description: data.description || 'Underground soundscapes from LOWERVIBE catalog.',
-          trackCount: data.trackCount || 0,
-          playsCount: data.playsCount || 0,
-          likesCount: data.likesCount || 0,
-          topRegion: data.topRegion,
-          regionCounts: data.regionCounts || {},
-          isFeatured: !!data.isFeatured,
-          isCustom: !!data.isCustom,
-          createdBy: data.createdBy,
-          color: data.color || '#C6FF4A',
-          icon: data.icon || 'music',
-        });
-      });
-      emitCombined(snap.metadata.fromCache);
-    },
-    (err) => {
-      console.warn('Firestore genres subscription notice:', err);
-      onError?.(err);
-      emitCombined(true);
-    }
-  );
-
-  const unsubTracks = onSnapshot(
-    query(collection(db, 'tracks'), limit(200)),
-    (snap) => {
-      trackStatsMap = new Map();
-      snap.docs.forEach((d) => {
-        const track = d.data() as Track;
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem('lowervibe_tracks_v3') : null;
+    const parsed = raw ? (JSON.parse(raw) as Track[]) : [];
+    if (Array.isArray(parsed)) {
+      parsed.forEach((track) => {
         if (track && track.genre && !track.isDraft && !track.isDeranked) {
           const cleanName = track.genre.trim();
           const key = cleanName.toLowerCase();
@@ -348,18 +273,169 @@ export function subscribeToFirestoreGenres(
           trackStatsMap.set(key, existing);
         }
       });
-      emitCombined(snap.metadata.fromCache);
-    },
-    (err) => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, 'tracks');
-      } catch {}
     }
-  );
+  } catch {}
+
+  return trackStatsMap;
+}
+
+function combineGenresWithTrackStats(genreDocsMap: Map<string, FirestoreGenre>): FirestoreGenre[] {
+  const trackStatsMap = readCachedTracksStats();
+  const combined: FirestoreGenre[] = [];
+  const seenNames = new Set<string>();
+
+  genreDocsMap.forEach((genre) => {
+    const key = genre.name.toLowerCase();
+    const stats = trackStatsMap.get(key);
+    const count = stats?.count ?? genre.trackCount ?? 0;
+    const playsCount = stats?.plays ?? genre.playsCount ?? 0;
+    const likesCount = stats?.likes ?? genre.likesCount ?? 0;
+    const regionCounts = stats?.regionCounts || genre.regionCounts || {};
+    const topRegionEntry = Object.entries(regionCounts).sort((a, b) => b[1] - a[1])[0];
+
+    combined.push({
+      ...genre,
+      trackCount: count,
+      playsCount,
+      likesCount,
+      regionCounts,
+      topRegion: topRegionEntry?.[0] || genre.topRegion,
+      trendingScore: playsCount + likesCount * 6 + count * 30,
+    });
+    seenNames.add(key);
+  });
+
+  trackStatsMap.forEach((stats, genreLower) => {
+    if (!seenNames.has(genreLower)) {
+      const topRegionEntry = Object.entries(stats.regionCounts).sort((a, b) => b[1] - a[1])[0];
+      combined.push({
+        id: slugifyGenreName(stats.displayName),
+        name: stats.displayName,
+        description: `Creator-defined channel in ${stats.displayName}.`,
+        trackCount: stats.count,
+        playsCount: stats.plays,
+        likesCount: stats.likes,
+        regionCounts: stats.regionCounts,
+        topRegion: topRegionEntry?.[0],
+        trendingScore: stats.plays + stats.likes * 6 + stats.count * 30,
+        isFeatured: false,
+        isCustom: true,
+        color: '#C6FF4A',
+        icon: 'music',
+      });
+      seenNames.add(genreLower);
+    }
+  });
+
+  combined.sort((a, b) => (b.trendingScore || 0) - (a.trendingScore || 0));
+  return combined;
+}
+
+/**
+ * Loads musical genres cleanly using TTL-cached Firestore reads + cached track stats.
+ * Eliminates duplicate /tracks collection listeners to protect Firestore read quotas.
+ */
+export function subscribeToFirestoreGenres(
+  onGenresUpdated: (genres: FirestoreGenre[], isFromCache: boolean) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  let active = true;
+
+  // Serve warm memory or localStorage genres immediately
+  if (memoryGenresCache && Date.now() - memoryGenresCache.fetchedAt < GENRES_TTL_MS) {
+    onGenresUpdated(memoryGenresCache.genres, true);
+    return () => {
+      active = false;
+    };
+  }
+
+  let cachedStoredGenres: FirestoreGenre[] | null = null;
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(GENRES_CACHE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as { genres?: FirestoreGenre[]; fetchedAt?: number };
+      if (Array.isArray(parsed?.genres) && parsed.genres.length > 0) {
+        cachedStoredGenres = parsed.genres;
+        onGenresUpdated(parsed.genres, true);
+        if (parsed.fetchedAt && Date.now() - parsed.fetchedAt < GENRES_TTL_MS) {
+          memoryGenresCache = { genres: parsed.genres, fetchedAt: parsed.fetchedAt };
+          return () => {
+            active = false;
+          };
+        }
+      }
+    }
+  } catch {}
+
+  const fallbackDefaults = (): FirestoreGenre[] => {
+    const baseMap = new Map<string, FirestoreGenre>();
+    CANONICAL_GENRES.forEach((g) => {
+      baseMap.set(g.id, { ...g, trackCount: 0, playsCount: 0, likesCount: 0 });
+    });
+    return combineGenresWithTrackStats(baseMap);
+  };
+
+  if (isFirestoreQuotaCooldownActive() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    if (!cachedStoredGenres) {
+      onGenresUpdated(fallbackDefaults(), true);
+    }
+    return () => {
+      active = false;
+    };
+  }
+
+  getDocs(query(collection(db, 'genres'), limit(60)))
+    .then((snap) => {
+      if (!active) return;
+      const genreDocsMap = new Map<string, FirestoreGenre>();
+      if (snap.empty) {
+        CANONICAL_GENRES.forEach((g) => {
+          genreDocsMap.set(g.id, { ...g, trackCount: 0, playsCount: 0, likesCount: 0 });
+        });
+      } else {
+        snap.docs.forEach((d) => {
+          const data = d.data() as Partial<FirestoreGenre>;
+          genreDocsMap.set(d.id, {
+            id: d.id,
+            name: data.name || d.id,
+            description: data.description || 'Underground soundscapes from LOWERVIBE catalog.',
+            trackCount: data.trackCount || 0,
+            playsCount: data.playsCount || 0,
+            likesCount: data.likesCount || 0,
+            topRegion: data.topRegion,
+            regionCounts: data.regionCounts || {},
+            isFeatured: !!data.isFeatured,
+            isCustom: !!data.isCustom,
+            createdBy: data.createdBy,
+            color: data.color || '#C6FF4A',
+            icon: data.icon || 'music',
+          });
+        });
+      }
+
+      const combined = combineGenresWithTrackStats(genreDocsMap);
+      const fetchedAt = Date.now();
+      memoryGenresCache = { genres: combined, fetchedAt };
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(GENRES_CACHE_KEY, JSON.stringify({ genres: combined, fetchedAt }));
+        }
+      } catch {}
+      onGenresUpdated(combined, false);
+    })
+    .catch((err) => {
+      if (isQuotaExceededError(err)) {
+        markFirestoreQuotaExceeded('genres');
+      } else {
+        onError?.(err);
+      }
+      if (active && !cachedStoredGenres) {
+        onGenresUpdated(fallbackDefaults(), true);
+      }
+    });
 
   return () => {
-    unsubGenres();
-    unsubTracks();
+    active = false;
   };
 }
 

@@ -15,7 +15,15 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { isVerifiedAdminGoogleSession } from '../services/authService';
-import { auth, db, handleFirestoreError, OperationType } from '../services/firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
+  OperationType,
+} from '../services/firebase';
 import {
   BannerVerificationRecord,
   NotificationCategory,
@@ -91,6 +99,17 @@ interface NotificationContextType {
   markAsRead: (notificationId: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   sendNotification: (input: CreateNotificationInput) => Promise<NotificationItem | null>;
+  pushLocalNotification: (input: {
+    id?: string;
+    type?: NotificationType;
+    title: string;
+    message: string;
+    artworkUrl?: string;
+    actionLabel?: string;
+    actionRoute?: string;
+    showBanner?: boolean;
+    triggerDevicePush?: boolean;
+  }) => NotificationItem;
   banners: PlatformBanner[];
   bannerVerifications: BannerVerificationRecord[];
   activePlatformBanners: ActiveTransientBanner[];
@@ -98,7 +117,7 @@ interface NotificationContextType {
   dismissBanner: (bannerId: string) => void;
   pushTransientBanner: (input: TransientBannerInput) => string;
   clearTransientBanner: (bannerId: string) => void;
-  refreshBanners: () => Promise<void>;
+  refreshBanners: (force?: boolean) => Promise<void>;
   verifyBannerDraft: (input: BannerVerificationInput) => BannerVerificationRecord;
   savePlatformBanner: (
     banner: Omit<PlatformBanner, 'id' | 'createdAt'> & { id?: string }
@@ -224,6 +243,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch {}
     return [];
   });
+  const allNotificationsRef = useRef<NotificationItem[]>(allNotifications);
 
   const [platformBanners, setPlatformBanners] = useState<PlatformBanner[]>(() => {
     try {
@@ -463,6 +483,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, [showToast]);
 
   useEffect(() => {
+    allNotificationsRef.current = allNotifications;
     try {
       localStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(allNotifications.slice(0, 100)));
     } catch {}
@@ -553,85 +574,100 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     [showToast]
   );
 
-  const refreshBanners = useCallback(async () => {
-    try {
-      const snap = await getDocs(query(collection(db, 'banners'), limit(40)));
-      const now = Date.now();
-      const loaded = snap.docs
-        .map((d) => ({ ...d.data(), id: d.id } as PlatformBanner))
-        .filter((b) => !b.expiresAt || new Date(b.expiresAt).getTime() > now)
-        .sort(
-          (a, b) =>
-            (b.priority || 0) - (a.priority || 0) ||
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
-      applyLoadedBanners(loaded);
-    } catch {}
-  }, [applyLoadedBanners]);
+  const lastBannerFetchAtRef = useRef<number>(0);
+  const bannerFetchInFlightRef = useRef<Promise<void> | null>(null);
+  const BANNER_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 
-  // Real-time platform banners subscription + standalone PWA foreground resume sync
+  const refreshBanners = useCallback(
+    async (force = false) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (!force && isFirestoreQuotaCooldownActive()) return;
+      if (!force && Date.now() - lastBannerFetchAtRef.current < BANNER_REFRESH_COOLDOWN_MS) {
+        return;
+      }
+      if (bannerFetchInFlightRef.current) {
+        return bannerFetchInFlightRef.current;
+      }
+
+      const run = (async () => {
+        try {
+          lastBannerFetchAtRef.current = Date.now();
+          const snap = await getDocs(query(collection(db, 'banners'), limit(25)));
+          const now = Date.now();
+          const loaded = snap.docs
+            .map((d) => ({ ...d.data(), id: d.id } as PlatformBanner))
+            .filter((b) => !b.expiresAt || new Date(b.expiresAt).getTime() > now)
+            .sort(
+              (a, b) =>
+                (b.priority || 0) - (a.priority || 0) ||
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          applyLoadedBanners(loaded);
+        } catch (err) {
+          if (isQuotaExceededError(err)) {
+            markFirestoreQuotaExceeded('banners');
+          }
+        } finally {
+          bannerFetchInFlightRef.current = null;
+        }
+      })();
+
+      bannerFetchInFlightRef.current = run;
+      return run;
+    },
+    [applyLoadedBanners]
+  );
+
+  // Boot fetch + throttled foreground resume sync (no permanent banners onSnapshot or window focus spam)
   useEffect(() => {
-    const unsub = onSnapshot(
-      query(collection(db, 'banners'), limit(40)),
-      (snap) => {
-        const now = Date.now();
-        const loaded = snap.docs
-          .map((d) => ({ ...d.data(), id: d.id } as PlatformBanner))
-          .filter((b) => !b.expiresAt || new Date(b.expiresAt).getTime() > now)
-          .sort(
-            (a, b) =>
-              (b.priority || 0) - (a.priority || 0) ||
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-        applyLoadedBanners(loaded);
-      },
-      () => {}
-    );
+    void refreshBanners(false);
 
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
-        void refreshBanners();
+        void refreshBanners(false);
       }
     };
     const handleOnline = () => {
-      void refreshBanners();
+      void refreshBanners(false);
     };
 
     document.addEventListener('visibilitychange', handleResume);
-    window.addEventListener('focus', handleOnline);
     window.addEventListener('online', handleOnline);
 
     return () => {
-      unsub();
       document.removeEventListener('visibilitychange', handleResume);
-      window.removeEventListener('focus', handleOnline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [applyLoadedBanners, refreshBanners]);
+  }, [refreshBanners]);
 
-  // Real-time Banner Verification Audit History subscription (verified admin session)
+  // One-time Banner Verification Audit History fetch (verified admin session)
   useEffect(() => {
     const fbUser = auth.currentUser;
     if (!authReady || !fbUser || !isVerifiedAdminGoogleSession(fbUser)) {
       setBannerVerifications([]);
       return;
     }
+    if (isFirestoreQuotaCooldownActive()) return;
 
-    const unsub = onSnapshot(
-      query(collection(db, 'bannerVerifications'), limit(60)),
-      (snap) => {
+    let cancelled = false;
+    getDocs(query(collection(db, 'bannerVerifications'), limit(40)))
+      .then((snap) => {
+        if (cancelled) return;
         const records = snap.docs
           .map((d) => ({ ...d.data(), id: d.id } as BannerVerificationRecord))
           .sort((a, b) => new Date(b.checkedAt || 0).getTime() - new Date(a.checkedAt || 0).getTime())
-          .slice(0, 60);
+          .slice(0, 40);
         setBannerVerifications(records);
-      },
-      (err) => {
-        console.warn('Banner verification history listener notice:', err);
-      }
-    );
+      })
+      .catch((err) => {
+        if (isQuotaExceededError(err)) {
+          markFirestoreQuotaExceeded('bannerVerifications');
+        }
+      });
 
-    return () => unsub();
+    return () => {
+      cancelled = true;
+    };
   }, [authReady, firebaseAuthUid, currentUser?.email]);
 
   useEffect(() => {
@@ -684,7 +720,6 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         },
       });
 
-      // Ensure alerts also appear cleanly as an interactive banner in both Browser and installed WebApp
       if (
         isEssential ||
         item.type === 'platform_announcement' ||
@@ -760,83 +795,99 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       personal: [] as NotificationItem[],
       byEmail: [] as NotificationItem[],
       adminAll: [] as NotificationItem[],
+      local: [] as NotificationItem[],
     };
 
-    const mergeAndPublish = () => {
+    let cancelled = false;
+    const unsubs: Array<() => void> = [];
+
+    const buildMergedNotifications = (localSource: NotificationItem[]): NotificationItem[] => {
       const map = new Map<string, NotificationItem>();
+      localSource.forEach((n) => {
+        if (n?.id && n.id.startsWith('local-')) {
+          map.set(n.id, n);
+        }
+      });
       [...buckets.broadcast, ...buckets.personal, ...buckets.byEmail, ...buckets.adminAll].forEach(
         (n) => {
           if (n?.id) map.set(n.id, n);
         }
       );
-      const merged = Array.from(map.values()).sort(
+      return Array.from(map.values()).sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-      setAllNotifications(merged);
-      checkAndAlertLatest(merged, initialLoadRef.current);
+    };
+
+    const mergeAndPublish = () => {
+      if (cancelled) return;
+      const merged = buildMergedNotifications(allNotificationsRef.current);
+      const isFirst = initialLoadRef.current;
+
+      setAllNotifications((prev) => buildMergedNotifications(prev));
+      checkAndAlertLatest(merged, isFirst);
       knownIdsRef.current = new Set(merged.map((i) => i.id));
       initialLoadRef.current = false;
     };
 
-    const unsubs: Array<() => void> = [];
+    if (isFirestoreQuotaCooldownActive() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return;
+    }
 
     if (isVerifiedAdminGoogleSession(fbUser)) {
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'notifications'), limit(120)),
-          (snap) => {
-            buckets.adminAll = snap.docs.map(
-              (d) => ({ ...d.data(), id: d.id } as NotificationItem)
-            );
-            mergeAndPublish();
-          },
-          (err) => console.warn('Admin notifications listener note:', err)
-        )
-      );
+      getDocs(query(collection(db, 'notifications'), limit(80)))
+        .then((snap) => {
+          if (cancelled) return;
+          buckets.adminAll = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
+          mergeAndPublish();
+        })
+        .catch((err) => {
+          if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
+        });
     } else {
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'notifications'), where('userId', '==', 'all'), limit(80)),
-          (snap) => {
-            buckets.broadcast = snap.docs.map(
-              (d) => ({ ...d.data(), id: d.id } as NotificationItem)
-            );
-            mergeAndPublish();
-          },
-          (err) => console.warn('Broadcast notifications listener note:', err)
-        )
-      );
+      // Load broadcast + byEmail via bounded one-time getDocs to minimize daily read quota
+      getDocs(query(collection(db, 'notifications'), where('userId', '==', 'all'), limit(25)))
+        .then((snap) => {
+          if (cancelled) return;
+          buckets.broadcast = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
+          mergeAndPublish();
+        })
+        .catch((err) => {
+          if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
+        });
 
+      if (userEmail) {
+        getDocs(query(collection(db, 'notifications'), where('userEmail', '==', userEmail), limit(25)))
+          .then((snap) => {
+            if (cancelled) return;
+            buckets.byEmail = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
+            mergeAndPublish();
+          })
+          .catch((err) => {
+            if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
+          });
+      }
+
+      // Single personal listener for real-time user-targeted alerts
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'notifications'), where('userId', '==', currentUser.id), limit(80)),
+          query(collection(db, 'notifications'), where('userId', '==', currentUser.id), limit(30)),
           (snap) => {
             buckets.personal = snap.docs.map(
               (d) => ({ ...d.data(), id: d.id } as NotificationItem)
             );
             mergeAndPublish();
           },
-          (err) => console.warn('Personal notifications listener note:', err)
+          (err) => {
+            if (isQuotaExceededError(err)) {
+              markFirestoreQuotaExceeded('notifications');
+            }
+          }
         )
       );
-
-      if (userEmail) {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, 'notifications'), where('userEmail', '==', userEmail), limit(80)),
-            (snap) => {
-              buckets.byEmail = snap.docs.map(
-                (d) => ({ ...d.data(), id: d.id } as NotificationItem)
-              );
-              mergeAndPublish();
-            },
-            () => {}
-          )
-        );
-      }
     }
 
     return () => {
+      cancelled = true;
       unsubs.forEach((u) => u());
     };
   }, [authReady, firebaseAuthUid, currentUser?.id, currentUser?.email, showToast, pushTransientBanner]);
@@ -913,12 +964,15 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           : item
       )
     );
+    if (notificationId.startsWith('local-')) return;
     try {
       await updateDoc(doc(db, 'notifications', notificationId), {
         readBy: arrayUnion(currentUser.id),
       });
     } catch (err) {
-      console.warn('Mark notification read note:', err);
+      if (!isQuotaExceededError(err)) {
+        console.warn('Mark notification read note:', err);
+      }
     }
   };
 
@@ -941,16 +995,20 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       )
     );
 
+    const remoteUnread = unreadItems.filter((item) => !item.id.startsWith('local-'));
+    if (remoteUnread.length === 0) return;
     try {
       const batch = writeBatch(db);
-      unreadItems.forEach((item) => {
+      remoteUnread.forEach((item) => {
         batch.update(doc(db, 'notifications', item.id), {
           readBy: arrayUnion(currentUser.id),
         });
       });
       await batch.commit();
     } catch (err) {
-      console.warn('Mark all notifications read note:', err);
+      if (!isQuotaExceededError(err)) {
+        console.warn('Mark all notifications read note:', err);
+      }
     }
   };
 
@@ -992,6 +1050,90 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return newItem;
     }
   };
+
+  const pushLocalNotification = useCallback(
+    (input: {
+      id?: string;
+      type?: NotificationType;
+      title: string;
+      message: string;
+      artworkUrl?: string;
+      actionLabel?: string;
+      actionRoute?: string;
+      showBanner?: boolean;
+      triggerDevicePush?: boolean;
+    }): NotificationItem => {
+      const notifId = input.id
+        ? input.id.startsWith('local-')
+          ? input.id
+          : `local-${input.id}`
+        : `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const safeArtwork = sanitizeNotificationArtwork(input.artworkUrl);
+      const resolvedRoute = sanitizeNotificationRoute(input.actionRoute) || '/';
+      const notifType: NotificationType = input.type || 'platform_announcement';
+
+      const item: NotificationItem = {
+        id: notifId,
+        userId: currentUser?.id || 'all',
+        type: notifType,
+        category: 'promotional',
+        title: input.title.trim().slice(0, 140),
+        message: input.message.trim().slice(0, 600),
+        ...(safeArtwork ? { artworkUrl: safeArtwork } : {}),
+        ...(input.actionLabel ? { actionLabel: input.actionLabel.slice(0, 40) } : {}),
+        readBy: [],
+        createdAt: new Date().toISOString(),
+        createdBy: 'lowervibe-cadence',
+        actionRoute: resolvedRoute,
+      };
+
+      knownIdsRef.current.add(notifId);
+      setAllNotifications((prev) => [item, ...prev.filter((n) => n.id !== notifId)].slice(0, 100));
+
+      showToast(item.message, 'info', {
+        title: item.title,
+        artworkUrl: safeArtwork,
+        duration: 5600,
+        action: {
+          label: item.actionLabel || 'Listen',
+          onClick: () => navigateRef.current(resolvedRoute),
+        },
+      });
+
+      if (input.showBanner !== false) {
+        pushTransientBanner({
+          id: `notif-banner-${notifId}`,
+          type: notifType,
+          category: 'promotional',
+          title: item.title,
+          message: item.message,
+          artworkUrl: safeArtwork,
+          actionLabel: item.actionLabel || 'Explore',
+          actionRoute: resolvedRoute,
+          dismissible: true,
+        });
+      }
+
+      if (soundEnabledRef.current) {
+        void playNotificationSound('admin');
+      }
+
+      if (input.triggerDevicePush !== false) {
+        void showDeviceNotification({
+          title: item.title,
+          body: item.message,
+          url: resolvedRoute,
+          image: safeArtwork,
+          tag: `lv-${notifId}`,
+          actionLabel: item.actionLabel || 'Listen',
+          renotify: true,
+        });
+      }
+
+      return item;
+    },
+    [currentUser?.id, pushTransientBanner, showToast]
+  );
 
   const activePlatformBanners = useMemo<ActiveTransientBanner[]>(() => {
     const allowPromo = userSettings.notifications.promotionalBanners !== false;
@@ -1133,6 +1275,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         markAsRead,
         markAllAsRead,
         sendNotification,
+        pushLocalNotification,
         banners: platformBanners,
         bannerVerifications,
         activePlatformBanners,

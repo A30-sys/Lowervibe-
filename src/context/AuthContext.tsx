@@ -11,6 +11,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -26,6 +27,9 @@ import {
   db,
   formatFirebaseError,
   googleAuthProvider,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
 } from '../services/firebase';
 import { durableSetDoc, durableUpdateDoc, flushPendingSyncOperations } from '../services/reliableSync';
 import {
@@ -313,31 +317,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [currentUser]);
 
-  // Firestore Real-time Applications (only when signed in and auth matches)
+  // Quota-safe Firestore Applications loader (only when signed in and auth matches)
   useEffect(() => {
     const fbUser = auth.currentUser;
     if (!authReady || !currentUser || !fbUser || fbUser.uid !== currentUser.id) {
       setApplications([]);
       return;
     }
+    if (isFirestoreQuotaCooldownActive()) return;
     const isVerifiedAdmin = isVerifiedAdminGoogleSession(fbUser);
-    try {
-      const appsTarget = isVerifiedAdmin
-        ? query(collection(db, 'applications'), limit(150))
-        : query(collection(db, 'applications'), where('userId', '==', fbUser.uid), limit(50));
-      const unsub = onSnapshot(
-        appsTarget,
-        (snapshot) => {
-          const firestoreApps = snapshot.docs.map((docSnap) => ({
-            ...docSnap.data(),
-            id: docSnap.id,
-          } as ArtistApplication));
-          setApplications(firestoreApps);
-        },
-        () => {}
-      );
-      return () => unsub();
-    } catch {}
+    let cancelled = false;
+    const appsTarget = isVerifiedAdmin
+      ? query(collection(db, 'applications'), limit(120))
+      : query(collection(db, 'applications'), where('userId', '==', fbUser.uid), limit(25));
+    getDocs(appsTarget)
+      .then((snapshot) => {
+        if (cancelled) return;
+        const firestoreApps = snapshot.docs.map((docSnap) => ({
+          ...docSnap.data(),
+          id: docSnap.id,
+        } as ArtistApplication));
+        setApplications(firestoreApps);
+      })
+      .catch((err) => {
+        if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('applications');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [authReady, currentUser?.id, emailVerified]);
 
   // Real Firebase Auth Listener + User Doc + Settings Subcollection Listener
@@ -426,7 +433,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           },
           (err) => {
-            console.warn('User profile snapshot note:', err);
+            if (isQuotaExceededError(err)) {
+              markFirestoreQuotaExceeded('userDoc');
+            } else {
+              console.warn('User profile snapshot note:', err);
+            }
           }
         );
 
