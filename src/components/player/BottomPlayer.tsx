@@ -298,15 +298,21 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     pointerId: number;
     startX: number;
     startY: number;
+    lastY: number;
+    lastTime: number;
+    velocityY: number;
     startTime: number;
     axis: 'vertical' | 'horizontal' | null;
     dragOffset: number;
     dragX: number;
+    latched: boolean;
   } | null>(null);
   const suppressClickRef = useRef<boolean>(false);
+  const handoffTimerRef = useRef<number | null>(null);
   const [cardPullY, setCardPullY] = useState<number>(0);
   const [cardSwipeX, setCardSwipeX] = useState<number>(0);
   const [isCardDragging, setIsCardDragging] = useState<boolean>(false);
+  const [isHandoffExpanding, setIsHandoffExpanding] = useState<boolean>(false);
 
   // Touch & pointer scrubbing state
   const scrubTrackRef = useRef<HTMLDivElement | null>(null);
@@ -341,14 +347,27 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   );
 
   useEffect(() => {
+    if (handoffTimerRef.current !== null) {
+      window.clearTimeout(handoffTimerRef.current);
+      handoffTimerRef.current = null;
+    }
     setIsScrubbing(false);
     setScrubTime(null);
     activePointerIdRef.current = null;
     cardDragRef.current = null;
     setIsCardDragging(false);
+    setIsHandoffExpanding(false);
     setCardPullY(0);
     setCardSwipeX(0);
   }, [displayTrack?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (handoffTimerRef.current !== null) {
+        window.clearTimeout(handoffTimerRef.current);
+      }
+    };
+  }, []);
 
   const parsedDisplayLyrics = useMemo(() => parseLrc(displayTrack?.lyrics), [displayTrack?.lyrics]);
   const activeLyricDisplay = useMemo(() => {
@@ -534,7 +553,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   };
 
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isScrubbing || isExiting) return;
+    if (isScrubbing || isExiting || isHandoffExpanding) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     const target = e.target as HTMLElement | null;
@@ -552,14 +571,19 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     }
 
     suppressClickRef.current = false;
+    const now = performance.now();
     cardDragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      startTime: Date.now(),
+      lastY: e.clientY,
+      lastTime: now,
+      velocityY: 0,
+      startTime: now,
       axis: null,
       dragOffset: 0,
       dragX: 0,
+      latched: false,
     };
   };
 
@@ -567,11 +591,18 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     const drag = cardDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId || isScrubbing) return;
 
+    const now = performance.now();
+    const dt = Math.max(8, now - drag.lastTime);
+    const instantVelY = (e.clientY - drag.lastY) / dt;
+    drag.velocityY = drag.velocityY * 0.45 + instantVelY * 0.55;
+    drag.lastY = e.clientY;
+    drag.lastTime = now;
+
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
 
     if (!drag.axis) {
-      if (Math.abs(dy) < 7 && Math.abs(dx) < 7) return;
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
       if (Math.abs(dy) >= Math.abs(dx)) {
         drag.axis = 'vertical';
         suppressClickRef.current = true;
@@ -590,11 +621,19 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     }
 
     if (drag.axis === 'vertical') {
-      // Smooth rubber-band feel: upward drag feels crisp; downward drag is slightly cushioned
-      const clampedY =
-        dy < 0 ? Math.max(-108, dy * 0.88) : Math.min(78, dy * 0.78);
-      drag.dragOffset = clampedY;
-      setCardPullY(clampedY);
+      // Smooth 1:1 upward travel up to 160px with elastic resistance beyond 96px
+      const nextY =
+        dy < 0
+          ? -Math.min(168, Math.abs(dy) <= 96 ? Math.abs(dy) * 0.94 : 90 + (Math.abs(dy) - 96) * 0.42)
+          : Math.min(82, dy * 0.78);
+      if (nextY <= -34 && !drag.latched) {
+        drag.latched = true;
+        triggerHaptic('tick');
+      } else if (nextY > -28 && drag.latched) {
+        drag.latched = false;
+      }
+      drag.dragOffset = nextY;
+      setCardPullY(nextY);
     } else if (drag.axis === 'horizontal') {
       const clampedX = Math.max(-110, Math.min(110, dx * 0.72));
       drag.dragX = clampedX;
@@ -612,21 +651,31 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
       }
     } catch {}
 
-    const elapsed = Math.max(1, Date.now() - drag.startTime);
+    const elapsed = Math.max(1, performance.now() - drag.startTime);
 
     if (drag.axis === 'vertical') {
       const dy = e.clientY - drag.startY;
-      const velocityY = Math.abs(dy) / elapsed;
-      if (drag.dragOffset <= -36 || (dy < -18 && velocityY > 0.28)) {
+      // velocityY is negative when flicking upward
+      if (drag.dragOffset <= -34 || (dy < -16 && drag.velocityY < -0.26)) {
         triggerHaptic('tap');
-        resetCardDrag();
+        cardDragRef.current = null;
+        setIsCardDragging(false);
+        setIsHandoffExpanding(true);
+        setCardPullY(-136);
+        setCardSwipeX(0);
         onOpenFullscreen();
-        window.setTimeout(() => {
+        if (handoffTimerRef.current !== null) {
+          window.clearTimeout(handoffTimerRef.current);
+        }
+        handoffTimerRef.current = window.setTimeout(() => {
+          handoffTimerRef.current = null;
+          setIsHandoffExpanding(false);
+          setCardPullY(0);
           suppressClickRef.current = false;
-        }, 120);
+        }, 280);
         return;
       }
-      if (drag.dragOffset >= 44 || (dy > 26 && velocityY > 0.3)) {
+      if (drag.dragOffset >= 44 || (dy > 26 && drag.velocityY > 0.3)) {
         resetCardDrag();
         handleClose();
         window.setTimeout(() => {
@@ -657,6 +706,20 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   const handleCardPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = cardDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
+    if (drag.axis === 'vertical' && drag.dragOffset <= -48) {
+      cardDragRef.current = null;
+      setIsCardDragging(false);
+      setIsHandoffExpanding(true);
+      setCardPullY(-136);
+      onOpenFullscreen();
+      handoffTimerRef.current = window.setTimeout(() => {
+        handoffTimerRef.current = null;
+        setIsHandoffExpanding(false);
+        setCardPullY(0);
+      }, 280);
+      suppressClickRef.current = false;
+      return;
+    }
     resetCardDrag();
     suppressClickRef.current = false;
   };
@@ -720,7 +783,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
               cardPullY !== 0 || cardSwipeX !== 0
                 ? `translate3d(${cardSwipeX}px, ${cardPullY}px, 0) scale(${
                     cardPullY < 0
-                      ? (1 + pullProgress * 0.018).toFixed(4)
+                      ? (1 + pullProgress * 0.024).toFixed(4)
                       : cardPullY > 0
                       ? Math.max(0.96, 1 - cardPullY / 900).toFixed(4)
                       : 1
@@ -728,17 +791,22 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 : undefined,
             transition: isCardDragging
               ? 'none'
-              : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 200ms ease',
-            opacity: cardPullY > 0 ? Math.max(0.55, 1 - cardPullY / 160) : 1,
+              : 'transform 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, border-color 180ms ease, box-shadow 200ms ease',
+            opacity: isHandoffExpanding
+              ? 0
+              : cardPullY > 0
+              ? Math.max(0.55, 1 - cardPullY / 160)
+              : 1,
+            willChange: 'transform, opacity',
           }}
-          className={`lv-player-surface rounded-2xl bg-[var(--lv-surface)] border shadow-2xl touch-pan-x select-none ${
-            cardPullY <= -36
-              ? 'border-[var(--lv-accent)]/70 shadow-[0_20px_50px_rgba(198,255,61,0.18)]'
+          className={`lv-player-surface rounded-2xl bg-[var(--lv-surface)] border shadow-2xl touch-none select-none ${
+            cardPullY <= -34
+              ? 'border-[var(--lv-accent)]/75 shadow-[0_20px_50px_rgba(198,255,61,0.2)]'
               : 'border-[var(--lv-border-strong)]'
           } ${
             isExiting
               ? 'animate-player-slide-down pointer-events-none'
-              : !isCardDragging && cardPullY === 0 && cardSwipeX === 0
+              : !isCardDragging && !isHandoffExpanding && cardPullY === 0 && cardSwipeX === 0
               ? 'animate-player-pop-up pointer-events-auto'
               : 'pointer-events-auto'
           }`}
@@ -843,7 +911,9 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 if (suppressClickRef.current) return;
                 onOpenFullscreen();
               }}
-              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 cursor-pointer group touch-none"
+              className={`flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 cursor-pointer group touch-none ${
+                isCardDragging ? 'lv-no-press' : ''
+              }`}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {

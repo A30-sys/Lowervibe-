@@ -19,6 +19,7 @@ import { useRouter } from '../context/RouterContext';
 import { Track } from '../types';
 import { DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../utils/artworkFallback';
 import { formatNumber, formatTime } from '../utils/formatters';
+import { VerifiedArtistBadge } from './common/VerifiedArtistBadge';
 import { SafeImage } from './SafeImage';
 
 export const ArtistsView: React.FC = () => {
@@ -250,12 +251,7 @@ export const ArtistsView: React.FC = () => {
                       <h3 className="text-base font-extrabold text-[var(--text)] truncate font-heading group-hover:text-[var(--accent-text)] transition-colors">
                         {artist.name}
                       </h3>
-                      {isVerified && (
-                        <CheckCircle2
-                          className="w-4 h-4 text-[var(--accent-text)] shrink-0"
-                          aria-label="Verified artist"
-                        />
-                      )}
+                      {isVerified && <VerifiedArtistBadge variant="icon" size="sm" />}
                     </div>
 
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono mt-0.5 flex-wrap">

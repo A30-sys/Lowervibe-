@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   enableNetwork,
+  getDoc,
   getDocs,
   getDocsFromServer,
   increment,
@@ -29,7 +30,11 @@ import {
 } from '../services/audioStorage';
 import { fetchTrackLyrics } from '../services/lyricsService';
 import { upsertCustomGenre } from '../services/genresService';
-import { requestServerApprovalToken, requestServerPayoutToken } from '../services/payoutTokenService';
+import {
+  requestServerApprovalToken,
+  requestServerArtistVerification,
+  requestServerPayoutToken,
+} from '../services/payoutTokenService';
 import { durableDeleteDoc, durableSetDoc, durableUpdateDoc, flushPendingSyncOperations } from '../services/reliableSync';
 import { detectDefaultCountry } from '../data/regions';
 import {
@@ -291,6 +296,12 @@ interface AudioContextType {
   rejectArtistMonetization: (artistId: string, reason: string) => Promise<void>;
   suspendArtistMonetization: (artistId: string, reason: string) => Promise<void>;
   revokeArtistMonetization: (artistId: string, reason?: string) => void;
+  isArtistEligibleForVerification: (artist: Artist) => boolean;
+  verifyArtistFromAdmin: (
+    artistId: string,
+    verified: boolean,
+    reason?: string
+  ) => Promise<{ success: boolean; error?: string }>;
   addPayoutMethod: (input: {
     type: PayoutProviderType;
     identifier: string;
@@ -1710,13 +1721,18 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const run = (async () => {
       lastCatalogRefreshAtRef.current = Date.now();
       try {
-        const [connRes, , tracksRes, artistsRes, albumsRes] = await Promise.allSettled([
-          testFirestoreConnection(),
-          flushPendingSyncOperations(),
-          getDocsFromServer(query(collection(db, 'tracks'), limit(150))),
-          getDocsFromServer(query(collection(db, 'artists'), limit(150))),
-          getDocsFromServer(query(collection(db, 'albums'), limit(150))),
-        ]);
+        enableNetwork(db).catch(() => {});
+        const [connRes, , tracksRes, artistsRes, albumsRes, playlistsRes, eventsRes, configRes] =
+          await Promise.allSettled([
+            testFirestoreConnection(),
+            flushPendingSyncOperations(),
+            getDocsFromServer(query(collection(db, 'tracks'), limit(150))),
+            getDocsFromServer(query(collection(db, 'artists'), limit(150))),
+            getDocsFromServer(query(collection(db, 'albums'), limit(150))),
+            getDocsFromServer(query(collection(db, 'playlists'), where('isPublic', '==', true), limit(100))),
+            getDocsFromServer(query(collection(db, 'events'), limit(80))),
+            getDoc(doc(db, 'config', 'platform')),
+          ]);
 
         let refreshedAny = false;
         const removedArtistIds = new Set<string>();
@@ -1838,6 +1854,34 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             );
           setAlbums(loadedAlbums);
           safeCacheSnapshotWrite('lowervibe_albums_v1', loadedAlbums, 120);
+        }
+
+        if (playlistsRes.status === 'fulfilled') {
+          refreshedAny = true;
+          publicPlaylistsRef.current = playlistsRes.value.docs.map(
+            (d) => ({ ...d.data(), id: d.id } as Playlist)
+          );
+          syncMergedPlaylists();
+        }
+
+        if (eventsRes.status === 'fulfilled') {
+          const loadedEvents = eventsRes.value.docs
+            .map((d) => ({ ...d.data(), id: d.id } as ArtistEvent))
+            .filter(
+              (e) =>
+                !isRemovedDemoArtistValue(e.artistId) &&
+                !isRemovedDemoArtistValue(e.artistName)
+            );
+          setEvents(loadedEvents);
+        }
+
+        if (configRes.status === 'fulfilled' && configRes.value.exists()) {
+          const data = configRes.value.data() as Partial<MonetizationConfig>;
+          setMonetizationConfig({
+            ...DEFAULT_MONETIZATION_CONFIG,
+            ...data,
+            socialLinks: sanitizePlatformSocialLinks(data.socialLinks),
+          });
         }
 
         const connected = connRes.status === 'fulfilled' && Boolean(connRes.value);
@@ -3992,6 +4036,175 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
+  const isArtistEligibleForVerification = (artist: Artist): boolean => {
+    if (artist.monetizationStatus === 'suspended') return false;
+    return isArtistEligibleForMonetization(artist);
+  };
+
+  const verifyArtistFromAdmin = async (
+    artistId: string,
+    verified: boolean,
+    reason?: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!isVerifiedAdminGoogleSession(auth.currentUser)) {
+      return { success: false, error: 'Verified Administration Google session required.' };
+    }
+    const nowIso = new Date().toISOString();
+    const targetArtist = artists.find((a) => a.id === artistId);
+
+    if (verified) {
+      const tokenRes = await requestServerArtistVerification(artistId);
+      if (!tokenRes.ok || !tokenRes.verificationToken || !tokenRes.tokenSignature) {
+        return {
+          success: false,
+          error: tokenRes.error || 'Could not issue verification signature from server.',
+        };
+      }
+
+      const issuedAt = tokenRes.issuedAt || nowIso;
+      const details = {
+        verifiedDate: issuedAt,
+        idConfirmed: true,
+        rightsConfirmed: true,
+        autoIssued: false,
+        verifiedBy: PRIMARY_ADMIN_EMAIL,
+      };
+
+      setArtists((prev) =>
+        prev.map((a) =>
+          a.id === artistId
+            ? {
+                ...a,
+                verified: true,
+                isVerified: true,
+                verifiedAt: issuedAt,
+                verifiedBy: PRIMARY_ADMIN_EMAIL,
+                verificationToken: tokenRes.verificationToken,
+                verificationTokenSignature: tokenRes.tokenSignature,
+                verificationDetails: details,
+              }
+            : a
+        )
+      );
+
+      await durableSetDoc(
+        'artists',
+        artistId,
+        {
+          verified: true,
+          isVerified: true,
+          verifiedAt: issuedAt,
+          verifiedBy: PRIMARY_ADMIN_EMAIL,
+          verificationToken: tokenRes.verificationToken,
+          verificationTokenSignature: tokenRes.tokenSignature,
+          verificationDetails: details,
+          updatedAt: nowIso,
+        },
+        { merge: true, mirrorBackup: true }
+      );
+
+      const recipientUid =
+        targetArtist?.ownerUserId ||
+        targetArtist?.claimedByUserId ||
+        targetArtist?.contactEmail ||
+        artistId;
+      const notifId = `notif-ver-adm-${artistId}-${Date.now()}`;
+      void durableSetDoc(
+        'notifications',
+        notifId,
+        {
+          id: notifId,
+          userId: recipientUid,
+          ...(targetArtist?.contactEmail ? { userEmail: targetArtist.contactEmail.toLowerCase() } : {}),
+          type: 'artist_approved',
+          title: 'Official Artist Verification — LOWERVIBE',
+          message: `${targetArtist?.name || 'Your artist profile'} is now Verified (${tokenRes.verificationToken}). Your Verified badge now appears across LOWERVIBE.`,
+          readBy: [],
+          createdAt: nowIso,
+          createdBy: PRIMARY_ADMIN_EMAIL,
+          actionRoute: '/artistcreator',
+        },
+        { mirrorBackup: true }
+      );
+
+      addAuditLog(
+        'VERIFY_ARTIST_ADMIN',
+        'artist',
+        artistId,
+        `Verified ${targetArtist?.name || artistId} via Administration (${tokenRes.verificationToken})`
+      );
+      return { success: true };
+    }
+
+    autoVerifiedArtistsRef.current.add(artistId);
+    setArtists((prev) =>
+      prev.map((a) =>
+        a.id === artistId
+          ? {
+              ...a,
+              verified: false,
+              isVerified: false,
+              verifiedAt: undefined,
+              verifiedBy: undefined,
+              verificationToken: undefined,
+              verificationTokenSignature: undefined,
+              verificationDetails: undefined,
+            }
+          : a
+      )
+    );
+
+    await durableSetDoc(
+      'artists',
+      artistId,
+      {
+        verified: false,
+        isVerified: false,
+        verifiedAt: null,
+        verifiedBy: null,
+        verificationToken: null,
+        verificationTokenSignature: null,
+        verificationDetails: null,
+        updatedAt: nowIso,
+      },
+      { merge: true, mirrorBackup: true }
+    );
+
+    const recipientUid =
+      targetArtist?.ownerUserId ||
+      targetArtist?.claimedByUserId ||
+      targetArtist?.contactEmail ||
+      artistId;
+    const notifId = `notif-ver-rev-${artistId}-${Date.now()}`;
+    void durableSetDoc(
+      'notifications',
+      notifId,
+      {
+        id: notifId,
+        userId: recipientUid,
+        ...(targetArtist?.contactEmail ? { userEmail: targetArtist.contactEmail.toLowerCase() } : {}),
+        type: 'system',
+        title: 'Artist Verification Updated — LOWERVIBE',
+        message:
+          reason?.trim() ||
+          `Verification was paused on ${targetArtist?.name || 'your artist profile'}. Keep publishing eligible releases to qualify again.`,
+        readBy: [],
+        createdAt: nowIso,
+        createdBy: PRIMARY_ADMIN_EMAIL,
+        actionRoute: '/artistcreator',
+      },
+      { mirrorBackup: true }
+    );
+
+    addAuditLog(
+      'REVOKE_ARTIST_VERIFICATION',
+      'artist',
+      artistId,
+      `Revoked verification for ${targetArtist?.name || artistId}${reason ? `: ${reason}` : ''}`
+    );
+    return { success: true };
+  };
+
   const approveArtistMonetization = (artistId: string, approverOverride?: string) => {
     const nowIso = new Date().toISOString();
     const approver = approverOverride || currentUser?.email || PRIMARY_ADMIN_EMAIL;
@@ -4266,6 +4479,105 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           );
         } catch {
           autoApprovedArtistsRef.current.delete(artist.id);
+        }
+      })();
+    });
+  }, [artists, tracks, monetizationConfig, currentUser?.id, currentUser?.email]);
+
+  // Automatically grant Administration artist verification once every platform criterion is met
+  const autoVerifiedArtistsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!currentUser || !auth.currentUser || artists.length === 0) return;
+    if (monetizationConfig.autoVerifyArtists === false) return;
+    const isAdminSession = isVerifiedAdminGoogleSession(auth.currentUser);
+
+    artists.forEach((artist) => {
+      if (autoVerifiedArtistsRef.current.has(artist.id)) return;
+      if (artist.verified && artist.isVerified) return;
+      if (!isArtistEligibleForVerification(artist)) return;
+
+      const canProcess = isAdminSession || isUserOwnerOfArtist(artist.id);
+      if (!canProcess) return;
+
+      autoVerifiedArtistsRef.current.add(artist.id);
+      const nowIso = new Date().toISOString();
+
+      void (async () => {
+        const tokenRes = await requestServerArtistVerification(artist.id);
+        if (!tokenRes.ok || !tokenRes.verificationToken || !tokenRes.tokenSignature) {
+          autoVerifiedArtistsRef.current.delete(artist.id);
+          return;
+        }
+
+        const issuedAt = tokenRes.issuedAt || nowIso;
+        const details = {
+          verifiedDate: issuedAt,
+          idConfirmed: true,
+          rightsConfirmed: true,
+          autoIssued: true,
+          verifiedBy: 'administration-auto',
+        };
+
+        try {
+          await updateDoc(doc(db, 'artists', artist.id), {
+            verified: true,
+            isVerified: true,
+            verifiedAt: issuedAt,
+            verifiedBy: 'administration-auto',
+            verificationToken: tokenRes.verificationToken,
+            verificationTokenSignature: tokenRes.tokenSignature,
+            verificationDetails: details,
+            updatedAt: nowIso,
+          });
+          setArtists((prev) =>
+            prev.map((a) =>
+              a.id === artist.id
+                ? {
+                    ...a,
+                    verified: true,
+                    isVerified: true,
+                    verifiedAt: issuedAt,
+                    verifiedBy: 'administration-auto',
+                    verificationToken: tokenRes.verificationToken,
+                    verificationTokenSignature: tokenRes.tokenSignature,
+                    verificationDetails: details,
+                  }
+                : a
+            )
+          );
+
+          const recipientUid =
+            artist.ownerUserId ||
+            artist.claimedByUserId ||
+            artist.contactEmail ||
+            artist.id;
+          const notifId = `notif-ver-auto-${artist.id}-${Date.now()}`;
+          void durableSetDoc(
+            'notifications',
+            notifId,
+            {
+              id: notifId,
+              userId: recipientUid,
+              ...(artist.contactEmail ? { userEmail: artist.contactEmail.toLowerCase() } : {}),
+              type: 'artist_approved',
+              title: 'Official Artist Verification — LOWERVIBE',
+              message: `${artist.name} automatically received the Official Verified badge (${tokenRes.verificationToken}) after reaching every platform milestone.`,
+              readBy: [],
+              createdAt: nowIso,
+              createdBy: 'administration-auto',
+              actionRoute: '/artistcreator',
+            },
+            { mirrorBackup: true }
+          );
+
+          addAuditLog(
+            'AUTO_VERIFY_ARTIST',
+            'artist',
+            artist.id,
+            `${artist.name} automatically verified by Administration (${tokenRes.verificationToken})`
+          );
+        } catch {
+          autoVerifiedArtistsRef.current.delete(artist.id);
         }
       })();
     });
@@ -5140,6 +5452,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         rejectArtistMonetization,
         suspendArtistMonetization,
         revokeArtistMonetization,
+        isArtistEligibleForVerification,
+        verifyArtistFromAdmin,
         addPayoutMethod,
         removePayoutMethod,
         setDefaultPayoutMethod,

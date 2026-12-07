@@ -25,10 +25,12 @@ import { useOfflineQueue } from '../../context/OfflineQueueContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { matchesLocationFilter } from '../../data/regions';
+import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { formatNumber, formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
+import { triggerHaptic } from '../../utils/haptics';
 import {
   bumpVisitMixSeed,
   getVisitMixSeed,
@@ -37,6 +39,7 @@ import {
 } from '../../utils/mixEngine';
 import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 import { HeroFeaturedCard } from '../hero/HeroFeaturedCard';
 import { NewReleasesShelf } from '../shelves/NewReleasesShelf';
@@ -298,6 +301,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
   const { showToast } = useToast();
+  const { syncWholePlatform, isSyncing, syncStage } = usePlatformSync();
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
   const [visitSeed, setVisitSeed] = useState<number>(() => getVisitMixSeed());
 
@@ -356,6 +360,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
         ? t('shuffling_tracks', 'Shuffling tracks')
         : t('playing_top_mix', 'Playing top mix')
     );
+  };
+
+  const handlePlatformRefresh = async () => {
+    if (isSyncing) return;
+    triggerHaptic('tap');
+    const result = await syncWholePlatform({ reason: 'button' });
+    setVisitSeed(bumpVisitMixSeed());
+    if (result.offline) {
+      showToast(
+        language === 'ny'
+          ? 'Muli popanda intaneti — mndandanda wanu wakonzedwa.'
+          : 'Offline — local library refreshed.',
+        'info'
+      );
+      return;
+    }
+    if (result.ok) {
+      triggerHaptic('confirm');
+      showToast(
+        language === 'ny'
+          ? `Pulatifomu yakonzedwa · nyimbo ${result.trackCount} zilipo`
+          : `Platform warmed · ${result.trackCount} songs synced`,
+        'success'
+      );
+    } else {
+      retryCatalogLoad();
+    }
   };
 
   // Real Continue Listening tracks from actual playHistory + active resumed track (deduped by trackId, sorted by last played)
@@ -772,10 +803,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={retryCatalogLoad}
-            className="px-5 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 cursor-pointer min-h-[48px]"
+            onClick={handlePlatformRefresh}
+            disabled={isSyncing}
+            className="px-5 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 cursor-pointer min-h-[48px] disabled:opacity-60"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>{t('try_again', 'Try again')}</span>
           </button>
         </div>
@@ -813,10 +845,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={retryCatalogLoad}
-              className="px-5 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[48px]"
+              onClick={handlePlatformRefresh}
+              disabled={isSyncing}
+              className="px-5 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[48px] disabled:opacity-60"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
               <span>{language === 'ny' ? 'Yesaninso' : 'Reconnect'}</span>
             </button>
             <button
@@ -918,6 +951,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <Trophy className="w-4 h-4" />
               <span>{language === 'ny' ? 'Tchati' : 'Charts'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handlePlatformRefresh}
+              disabled={isSyncing}
+              aria-label={language === 'ny' ? 'Konzerani pulatifomu yonse' : 'Refresh & warm platform'}
+              title={language === 'ny' ? 'Konzerani pulatifomu yonse' : 'Sync catalog, profile & artwork'}
+              className="px-3.5 py-3 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] font-semibold text-xs sm:text-sm inline-flex items-center gap-2 active:scale-95 transition cursor-pointer min-h-[48px] whitespace-nowrap disabled:opacity-70"
+            >
+              <RefreshCw
+                className={`w-4 h-4 text-[var(--accent-text)] ${isSyncing ? 'animate-spin' : ''}`}
+              />
+              <span>
+                {isSyncing
+                  ? syncStage === 'warming'
+                    ? language === 'ny'
+                      ? 'Ikukonza...'
+                      : 'Warming...'
+                    : language === 'ny'
+                    ? 'Ikupanga sync...'
+                    : 'Syncing...'
+                  : language === 'ny'
+                  ? 'Konza'
+                  : 'Refresh'}
+              </span>
             </button>
           </div>
         </div>
@@ -1231,7 +1289,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           {artist.name}
                         </h3>
                         {(artist.verified || artist.isVerified) && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                          <VerifiedArtistBadge variant="icon" size="xs" />
                         )}
                       </div>
                       <p className="text-[11px] font-mono text-[var(--text-muted)] truncate">

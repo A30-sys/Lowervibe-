@@ -1,7 +1,10 @@
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  AlignLeft,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Edit3,
   Heart,
@@ -13,15 +16,17 @@ import {
   Send,
   Share2,
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { db } from '../../services/firebase';
+import { fetchTrackLyrics, ResolvedTrackLyrics } from '../../services/lyricsService';
 import { Track, Artist } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
+import { useBatterySaver } from '../../utils/batterySaver';
 import {
   formatTime,
   getTrackDurationSeconds,
@@ -29,8 +34,12 @@ import {
   isTrackLikedByUser,
 } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
+import { parseLrc } from '../../utils/lrcParser';
 import { applyTrackSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
+import { getTrackShareUrl } from '../../utils/shareLinks';
 import { getTrackSubTags } from '../../utils/tags';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
+import { SyncedLyricsStage } from '../player/SyncedLyricsStage';
 import { SafeImage } from '../SafeImage';
 
 export const TrackPublicPageView: React.FC = () => {
@@ -62,27 +71,111 @@ export const TrackPublicPageView: React.FC = () => {
 
   const [commentText, setCommentText] = useState('');
   const [audioError, setAudioError] = useState(false);
+  const [copiedSongLink, setCopiedSongLink] = useState(false);
   const [fetchedTrack, setFetchedTrack] = useState<Track | null>(null);
   const [fetchedArtist, setFetchedArtist] = useState<Artist | null>(null);
   const [isResolvingTrack, setIsResolvingTrack] = useState(false);
+  const [resolvedPublicLyrics, setResolvedPublicLyrics] = useState<ResolvedTrackLyrics | null>(null);
+  const [isFetchingPublicLyrics, setIsFetchingPublicLyrics] = useState(false);
+  const [publicLyricsRetryTick, setPublicLyricsRetryTick] = useState(0);
+  const { active: batterySaverActive } = useBatterySaver();
+
+  const normalizedTrackId = useMemo(() => {
+    try {
+      return decodeURIComponent(String(trackId || '')).replace(/[.,)\]]+$/, '').trim();
+    } catch {
+      return String(trackId || '').replace(/[.,)\]]+$/, '').trim();
+    }
+  }, [trackId]);
 
   const contextTrack =
-    tracks.find((tr) => tr.id === trackId && !tr.isDraft && !tr.isDeranked) ||
-    tracks.find((tr) => tr.id === trackId);
-  const track = contextTrack || (fetchedTrack?.id === trackId ? fetchedTrack : undefined);
+    tracks.find((tr) => tr.id === normalizedTrackId && !tr.isDraft && !tr.isDeranked) ||
+    tracks.find((tr) => tr.id === normalizedTrackId);
+  const track = contextTrack || (fetchedTrack?.id === normalizedTrackId ? fetchedTrack : undefined);
   const artistForTrack =
     (track ? artists.find((a) => a.id === track.artistId) : undefined) ||
     (track && fetchedArtist?.id === track.artistId ? fetchedArtist : undefined);
 
+  const localPublicParsedLyrics = useMemo(() => parseLrc(track?.lyrics), [track?.lyrics]);
+  const publicParsedLyrics =
+    resolvedPublicLyrics && resolvedPublicLyrics.trackId === track?.id
+      ? resolvedPublicLyrics.parsed
+      : localPublicParsedLyrics;
+  const publicLyricsSource =
+    resolvedPublicLyrics && resolvedPublicLyrics.trackId === track?.id
+      ? resolvedPublicLyrics.source
+      : localPublicParsedLyrics.hasLyrics
+      ? 'track'
+      : 'none';
+
+  useEffect(() => {
+    setPublicLyricsRetryTick(0);
+  }, [track?.id]);
+
+  useEffect(() => {
+    if (!track) return;
+    const controller = new AbortController();
+    let mounted = true;
+    setIsFetchingPublicLyrics(true);
+    fetchTrackLyrics(track, {
+      forceRefresh: publicLyricsRetryTick > 0,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (mounted) setResolvedPublicLyrics(res);
+      })
+      .finally(() => {
+        if (mounted) setIsFetchingPublicLyrics(false);
+      });
+    return () => {
+      mounted = false;
+      controller.abort();
+    };
+  }, [track?.id, track?.lyrics, publicLyricsRetryTick]);
+
   useEffect(() => {
     let active = true;
-    if (!trackId || contextTrack) {
+    const controller = new AbortController();
+    if (!normalizedTrackId || contextTrack) {
       setIsResolvingTrack(false);
       return;
     }
     setIsResolvingTrack(true);
-    getDoc(doc(db, 'tracks', trackId))
-      .then((snap) => {
+
+    const resolveFallbackTrack = async (): Promise<Track | null> => {
+      const endpoints = [
+        `/api/share-preview?type=track&id=${encodeURIComponent(normalizedTrackId)}`,
+        `/share-meta/track/${encodeURIComponent(normalizedTrackId)}.json`,
+      ];
+      for (const endpoint of endpoints) {
+        try {
+          const res = await fetch(endpoint, { signal: controller.signal });
+          const ctype = (res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !ctype.includes('application/json')) continue;
+          const payload = (await res.json()) as Record<string, unknown>;
+          if (payload?.ok && payload?.found && typeof payload.title === 'string') {
+            return {
+              id: String(payload.id || normalizedTrackId),
+              title: payload.title,
+              artistId: String(payload.artistId || ''),
+              artistName: String(payload.artistName || 'Independent Artist'),
+              coverArt: String(payload.coverArt || payload.imageUrl || ''),
+              audioUrl: String(payload.audioUrl || ''),
+              durationSeconds: Number(payload.durationSeconds || 0) || 180,
+              genre: String(payload.genre || 'Independent'),
+              story: typeof payload.story === 'string' ? payload.story : typeof payload.description === 'string' ? payload.description : undefined,
+              releaseDate: typeof payload.releaseDate === 'string' ? payload.releaseDate : undefined,
+              plays: 0,
+              likes: 0,
+            } as Track;
+          }
+        } catch {}
+      }
+      return null;
+    };
+
+    getDoc(doc(db, 'tracks', normalizedTrackId))
+      .then(async (snap) => {
         if (!active) return;
         if (snap.exists()) {
           const data = snap.data() as Omit<Track, 'id'>;
@@ -94,23 +187,25 @@ export const TrackPublicPageView: React.FC = () => {
           );
           if ((!data.isDraft || isOwnerViewer) && !data.isDeranked) {
             setFetchedTrack({ ...data, id: snap.id });
-          } else {
-            setFetchedTrack(null);
+            return;
           }
-        } else {
-          setFetchedTrack(null);
         }
+        const fallback = await resolveFallbackTrack();
+        if (active) setFetchedTrack(fallback);
       })
-      .catch(() => {
-        if (active) setFetchedTrack(null);
+      .catch(async () => {
+        const fallback = await resolveFallbackTrack();
+        if (active) setFetchedTrack(fallback);
       })
       .finally(() => {
         if (active) setIsResolvingTrack(false);
       });
+
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [trackId, contextTrack, currentUser]);
+  }, [normalizedTrackId, contextTrack, currentUser]);
 
   useEffect(() => {
     let active = true;
@@ -128,8 +223,8 @@ export const TrackPublicPageView: React.FC = () => {
 
   useEffect(() => {
     if (!track) {
-      if (isCatalogLoaded && !isResolvingTrack) {
-        resetDefaultSeoMeta();
+      if (isCatalogLoaded && !isResolvingTrack && typeof document !== 'undefined') {
+        document.title = 'Song Details – LOWERVIBE';
       }
       return;
     }
@@ -220,6 +315,29 @@ export const TrackPublicPageView: React.FC = () => {
 
   const handleShare = () => {
     setActiveShareTrack(track);
+  };
+
+  const handleCopySongLink = async () => {
+    const songUrl = getTrackShareUrl(track.id);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(songUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = songUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setCopiedSongLink(true);
+      showToast(isNy ? 'Ulalo wa nyimbo wakopedwa' : 'Song link copied');
+      window.setTimeout(() => setCopiedSongLink(false), 2000);
+    } catch {
+      showToast(isNy ? 'Sitinathe kukopera ulalo' : 'Could not copy link');
+    }
   };
 
   const handleCommentSubmit = (e: React.FormEvent) => {
@@ -346,9 +464,12 @@ export const TrackPublicPageView: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate(`/artists/${artistForTrack?.slug || track.artistId}`)}
-              className="text-sm sm:text-base font-bold text-[var(--text-muted)] hover:text-[var(--text)] hover:underline transition cursor-pointer"
+              className="inline-flex items-center justify-center md:justify-start gap-1.5 text-sm sm:text-base font-bold text-[var(--text-muted)] hover:text-[var(--text)] hover:underline transition cursor-pointer"
             >
-              {track.artistName}
+              <span>{track.artistName}</span>
+              {(artistForTrack?.verified || artistForTrack?.isVerified) && (
+                <VerifiedArtistBadge variant="icon" size="sm" animated />
+              )}
             </button>
 
             {getTrackSubTags(track).length > 0 && (
@@ -487,8 +608,27 @@ export const TrackPublicPageView: React.FC = () => {
 
             <button
               type="button"
+              onClick={handleCopySongLink}
+              className="px-3.5 py-3 rounded-2xl bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)] hover:border-[var(--accent)] transition cursor-pointer min-h-[48px] flex items-center justify-center gap-1.5 text-xs font-semibold"
+              title={isNy ? 'Koperani ulalo wa nyimbo' : 'Copy song link'}
+            >
+              {copiedSongLink ? (
+                <>
+                  <Check className="w-4 h-4 text-[var(--accent-text)]" />
+                  <span className="text-[var(--accent-text)]">{isNy ? 'Wakopedwa' : 'Copied'}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" />
+                  <span className="hidden sm:inline">{isNy ? 'Koperani Ulalo' : 'Copy Link'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleShare}
-              className="p-3 rounded-2xl bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)] transition cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
+              className="p-3 rounded-2xl bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)] hover:border-[var(--accent)] transition cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
               title={t('share', 'Share')}
             >
               <Share2 className="w-4 h-4" />
@@ -514,6 +654,54 @@ export const TrackPublicPageView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Synced Lyrics Section */}
+      {(publicParsedLyrics.hasLyrics || isFetchingPublicLyrics) && (
+        <div className="rounded-[26px] bg-[#111312] border border-white/10 p-4 sm:p-5 h-[clamp(260px,52dvh,500px)] flex flex-col gap-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0">
+            <div className="flex items-center gap-2 text-xs font-bold text-white min-w-0">
+              <AlignLeft className="w-4 h-4 text-[#C6FF3D] shrink-0" />
+              <span className="truncate">
+                {publicParsedLyrics.isSynced
+                  ? t('synced_lyrics', 'Synced Lyrics')
+                  : t('lyrics', 'Lyrics')}
+              </span>
+            </div>
+            {!isCurrent && publicParsedLyrics.hasLyrics && (
+              <button
+                type="button"
+                onClick={handlePlayToggle}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#C6FF3D] text-[#0A0B0A] text-[11px] font-bold cursor-pointer shrink-0"
+              >
+                <Play className="w-3 h-3 fill-current" />
+                <span>{t('play', 'Play')}</span>
+              </button>
+            )}
+          </div>
+
+          <SyncedLyricsStage
+            trackId={track.id}
+            trackTitle={track.title}
+            trackArtist={track.artistName}
+            parsedLyrics={publicParsedLyrics}
+            lyricsSource={publicLyricsSource}
+            isFetchingLyrics={isFetchingPublicLyrics}
+            isPlaying={isPlayingThis}
+            currentTime={isCurrent ? currentTime : 0}
+            duration={activeDuration}
+            batterySaverActive={batterySaverActive}
+            variant="tab"
+            onSeekTo={(seconds) => {
+              if (!isCurrent) {
+                playTrack(track, { startAtSeconds: seconds });
+              } else {
+                seekTo(seconds);
+              }
+            }}
+            onRetryLyrics={() => setPublicLyricsRetryTick((n) => n + 1)}
+          />
+        </div>
+      )}
 
       {/* Song Info */}
       <div className="p-6 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] space-y-3">

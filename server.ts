@@ -41,10 +41,12 @@ const LEDGER_DIR = path.resolve(__dirname, '.lowervibe_ledger');
 fs.mkdirSync(LEDGER_DIR, { recursive: true });
 
 const APPROVAL_LEDGER_PATH = path.join(LEDGER_DIR, 'approval_tokens.json');
+const VERIFICATION_LEDGER_PATH = path.join(LEDGER_DIR, 'verification_tokens.json');
 const PAYOUT_LEDGER_PATH = path.join(LEDGER_DIR, 'payout_tokens.json');
 const SYNC_LEDGER_PATH = path.join(LEDGER_DIR, 'sync_events.json');
 const ANALYTICS_LEDGER_PATH = path.join(LEDGER_DIR, 'analytics_events.json');
 const PLAYS_LEDGER_PATH = path.join(LEDGER_DIR, 'plays_ledger.json');
+const TRACK_SEO_CACHE_PATH = path.join(LEDGER_DIR, 'public_track_seo_cache.json');
 const SIGNING_KEY_PATH = path.join(LEDGER_DIR, '.server_signing_key');
 
 const PRIMARY_ADMIN_EMAIL = 'odulamw@gmail.com';
@@ -1130,11 +1132,108 @@ function getServerTrackEngagementScore(track: Record<string, any>): number {
   return plays + likes * 4 + downloads * 3 + comments * 5;
 }
 
+const persistentTrackSeoIndex = new Map<
+  string,
+  { track: Record<string, any>; artist: Record<string, any> | null; cachedAt: number }
+>();
+
+try {
+  const savedRows = readJsonArray<{
+    id: string;
+    track: Record<string, any>;
+    artist?: Record<string, any> | null;
+    cachedAt?: number;
+  }>(TRACK_SEO_CACHE_PATH);
+  for (const row of savedRows) {
+    if (row?.id && row.track) {
+      setBoundedMapEntry(
+        persistentTrackSeoIndex,
+        String(row.id).toLowerCase(),
+        {
+          track: row.track,
+          artist: row.artist || null,
+          cachedAt: Number(row.cachedAt || Date.now()),
+        },
+        1500
+      );
+    }
+  }
+} catch {}
+
+let trackSeoFlushTimer: NodeJS.Timeout | null = null;
+function persistTrackSeoSummary(track: Record<string, any> | null, artist: Record<string, any> | null) {
+  if (!track?.id || track.isDraft || track.isDeranked || track.moderationStatus === 'rejected') return;
+  if (isExcludedDemoArtistRecord({ id: track.artistId, name: track.artistName })) return;
+
+  const cleanTrack: Record<string, any> = {
+    id: String(track.id).trim(),
+    title: String(track.title || 'Track').trim().slice(0, 160),
+    artistId: String(track.artistId || '').trim().slice(0, 128),
+    artistName: String(track.artistName || artist?.name || 'Independent Artist').trim().slice(0, 120),
+    artistAvatar: typeof track.artistAvatar === 'string' && !track.artistAvatar.startsWith('data:') ? track.artistAvatar : undefined,
+    coverArt:
+      typeof track.coverArt === 'string' && track.coverArt.length <= 2048
+        ? track.coverArt
+        : undefined,
+    audioUrl: typeof track.audioUrl === 'string' ? track.audioUrl : undefined,
+    genre: String(track.genre || 'Independent').trim().slice(0, 80),
+    story: typeof track.story === 'string' ? track.story.slice(0, 1000) : undefined,
+    durationSeconds: Number(track.durationSeconds || track.metadata?.duration || 0) || 0,
+    releaseDate: typeof track.releaseDate === 'string' ? track.releaseDate.slice(0, 40) : undefined,
+    plays: Number(track.plays || 0) || 0,
+  };
+  const cleanArtist: Record<string, any> | null = artist?.id
+    ? {
+        id: String(artist.id).trim(),
+        slug: typeof artist.slug === 'string' ? artist.slug.trim() : undefined,
+        name: String(artist.name || cleanTrack.artistName).trim().slice(0, 120),
+        avatar: typeof artist.avatar === 'string' && artist.avatar.length <= 2048 ? artist.avatar : undefined,
+        banner: typeof artist.banner === 'string' && artist.banner.length <= 2048 ? artist.banner : undefined,
+      }
+    : null;
+
+  setBoundedMapEntry(
+    persistentTrackSeoIndex,
+    cleanTrack.id.toLowerCase(),
+    { track: cleanTrack, artist: cleanArtist, cachedAt: Date.now() },
+    1500
+  );
+
+  if (!trackSeoFlushTimer) {
+    trackSeoFlushTimer = setTimeout(() => {
+      trackSeoFlushTimer = null;
+      try {
+        const snapshot = Array.from(persistentTrackSeoIndex.entries()).map(([id, entry]) => ({
+          id,
+          track: entry.track,
+          artist: entry.artist,
+          cachedAt: entry.cachedAt,
+        }));
+        writeJsonArray(TRACK_SEO_CACHE_PATH, snapshot.slice(-1500));
+      } catch {}
+    }, 1500);
+    if (typeof trackSeoFlushTimer.unref === 'function') {
+      trackSeoFlushTimer.unref();
+    }
+  }
+}
+
+function normalizeLookupTrackId(rawId: string): string {
+  let clean = String(rawId || '').trim();
+  try {
+    clean = decodeURIComponent(clean);
+  } catch {}
+  return clean.replace(/[.,)\]]+$/, '').trim();
+}
+
 async function lookupPublicTrackForSeo(
   trackId: string,
   options?: { includeDrafts?: boolean }
 ): Promise<{ track: Record<string, any> | null; artist: Record<string, any> | null }> {
-  const cleanId = trackId.trim();
+  const cleanId = normalizeLookupTrackId(trackId);
+  if (!cleanId) {
+    return { track: null, artist: null };
+  }
   const includeDrafts = Boolean(options?.includeDrafts);
   const cacheKey = `${includeDrafts ? 'draft:' : 'pub:'}${cleanId}`;
   const cached = seoTrackCache.get(cacheKey);
@@ -1144,7 +1243,7 @@ async function lookupPublicTrackForSeo(
 
   let track = await firestoreGetDocRest(`tracks/${encodeURIComponent(cleanId)}`);
   if (!track) {
-    const allTracks = await firestoreRunListQueryRest('tracks', 300);
+    const allTracks = await firestoreRunListQueryRest('tracks', 500);
     const lowerTarget = cleanId.toLowerCase();
     track =
       allTracks.find(
@@ -1176,6 +1275,16 @@ async function lookupPublicTrackForSeo(
     if (byOwner.length > 0 && !isExcludedDemoArtistRecord(byOwner[0])) {
       artist = byOwner[0];
     }
+  }
+
+  if (!track && !includeDrafts) {
+    const diskFallback = persistentTrackSeoIndex.get(cleanId.toLowerCase());
+    if (diskFallback?.track) {
+      track = diskFallback.track;
+      artist = diskFallback.artist || null;
+    }
+  } else if (track && !includeDrafts) {
+    persistTrackSeoSummary(track, artist);
   }
 
   setBoundedMapEntry(seoTrackCache, cacheKey, {
@@ -1419,10 +1528,62 @@ function injectTrackSeoHtml(
 ): string {
   const origin = resolveRequestOrigin(req);
   const cleanPath = req.path || '/';
-  const canonicalUrl = `${origin}${cleanPath}`;
+  const rawTrackParam =
+    typeof req.params?.id === 'string'
+      ? req.params.id
+      : typeof req.query?.track === 'string'
+      ? req.query.track
+      : typeof req.query?.song === 'string'
+      ? req.query.song
+      : typeof req.query?.s === 'string'
+      ? req.query.s
+      : '';
+  const cleanId = normalizeLookupTrackId(rawTrackParam);
+  const canonicalUrl = cleanId
+    ? `${origin}/tracks/${encodeURIComponent(cleanId)}`
+    : `${origin}${cleanPath}`;
 
   if (!track) {
-    return injectArtistSeoHtml(html, null, 0, req);
+    const fallbackTitle = 'Song Details – Listen on LOWERVIBE';
+    const fallbackDesc =
+      'Open this song page on LOWERVIBE to listen, read synced lyrics, and view track details.';
+    const fallbackImg = cleanId
+      ? `${origin}/og/track/${encodeURIComponent(cleanId)}/cover`
+      : `${origin}/icons/pwa-512x512.png`;
+    const fallbackStructured = {
+      '@context': 'https://schema.org',
+      '@type': 'MusicRecording',
+      name: 'Song Details',
+      url: canonicalUrl,
+      image: fallbackImg,
+      description: fallbackDesc,
+      publisher: {
+        '@type': 'Organization',
+        name: 'LOWERVIBE Media House',
+        url: `${origin}/`,
+      },
+    };
+    const fallbackTags = [
+      `<title>${escapeHtmlAttr(fallbackTitle)}</title>`,
+      `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+      `<meta name="description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
+      `<meta property="og:type" content="music.song" />`,
+      `<meta property="og:locale" content="en_US" />`,
+      `<meta property="og:site_name" content="LOWERVIBE" />`,
+      `<meta property="og:title" content="${escapeHtmlAttr(fallbackTitle)}" />`,
+      `<meta property="og:description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
+      `<meta property="og:image" content="${escapeHtmlAttr(fallbackImg)}" />`,
+      `<meta property="og:image:secure_url" content="${escapeHtmlAttr(fallbackImg)}" />`,
+      `<meta property="og:image:width" content="512" />`,
+      `<meta property="og:image:height" content="512" />`,
+      `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:title" content="${escapeHtmlAttr(fallbackTitle)}" />`,
+      `<meta name="twitter:description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
+      `<meta name="twitter:image" content="${escapeHtmlAttr(fallbackImg)}" />`,
+      `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(fallbackStructured)}</script>`,
+    ].join('\n    ');
+    return stripExistingSeoTags(html).replace('</head>', `    ${fallbackTags}\n  </head>`);
   }
 
   const safeTrack = String(track.title || 'Track').trim();
@@ -2218,7 +2379,14 @@ function hashOtp(email: string, code: string): string {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   app.use(express.json({ limit: '1mb' }));
 
@@ -2802,6 +2970,140 @@ async function startServer() {
       res.status(500).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Approval token generation failed.',
+      });
+    }
+  });
+
+  // 4c. Real Backend Administration Artist Verification Evaluator & Token Generator
+  app.post('/api/verification/evaluate', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: valid Firebase sign-in token required.' });
+        return;
+      }
+
+      const artistId = String(req.body?.artistId || '').trim();
+      if (!isSafeMediaId(artistId)) {
+        res.status(400).json({ ok: false, error: 'Invalid artistId.' });
+        return;
+      }
+
+      const [artistDoc, configDoc, artistTracks] = await Promise.all([
+        firestoreGetDocRest(`artists/${encodeURIComponent(artistId)}`, authUser.idToken),
+        firestoreGetDocRest('config/platform', authUser.idToken),
+        firestoreQueryEqualsRest('tracks', 'artistId', artistId, authUser.idToken),
+      ]);
+
+      if (!artistDoc) {
+        res.status(404).json({ ok: false, error: 'Artist record not found in Firestore.' });
+        return;
+      }
+
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      const isArtistOwner =
+        artistDoc.ownerId === authUser.uid ||
+        artistDoc.ownerUserId === authUser.uid ||
+        artistDoc.claimedByUserId === authUser.uid;
+
+      if (!isAdmin && !isArtistOwner) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: only the artist owner or verified administrator can request verification.',
+        });
+        return;
+      }
+
+      if (!isAdmin && configDoc?.autoVerifyArtists === false) {
+        res.status(403).json({
+          ok: false,
+          error: 'Automatic artist verification is currently paused by Administration.',
+        });
+        return;
+      }
+
+      if (artistDoc.monetizationStatus === 'suspended' && !isAdmin) {
+        res.status(403).json({
+          ok: false,
+          error: artistDoc.monetizationRevokedReason || 'Account is suspended and cannot receive verification.',
+        });
+        return;
+      }
+
+      const reqPublishedTracks = Number(configDoc?.requiredPublishedTracks ?? 3);
+      const reqPlays30d = Number(configDoc?.requiredPlays30d ?? 500);
+      const reqFollowers = Number(configDoc?.requiredFollowers ?? 50);
+      const maxStrikes = Number(configDoc?.maxActiveStrikes ?? 0);
+
+      const publishedTracks = artistTracks.filter((t) => !t.isDraft && !t.isDeranked);
+      const totalPlays = publishedTracks.reduce((sum, t) => sum + Number(t.plays || 0), 0);
+      const followersCount = Number(artistDoc.followersCount || 0);
+      const copyrightStrikes = Number(artistDoc.copyrightStrikes || 0);
+
+      if (!isAdmin) {
+        if (
+          publishedTracks.length < reqPublishedTracks ||
+          totalPlays < reqPlays30d ||
+          followersCount < reqFollowers ||
+          copyrightStrikes > maxStrikes
+        ) {
+          res.status(403).json({
+            ok: false,
+            error: `Verification requirements not met yet (${publishedTracks.length}/${reqPublishedTracks} tracks, ${totalPlays}/${reqPlays30d} plays, ${followersCount}/${reqFollowers} followers, ${copyrightStrikes}/${maxStrikes} strikes).`,
+          });
+          return;
+        }
+      }
+
+      const issuedAt = new Date().toISOString();
+      const shortHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+      const artistTag = artistId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || 'LV';
+      const verificationToken = `LV-VER-${artistTag}-${shortHex}`;
+      const verifiedBy = isAdmin ? authUser.email : 'administration-auto';
+
+      const payload = {
+        v: 1,
+        kind: 'LV_ARTIST_VERIFICATION',
+        jti: verificationToken,
+        artistId,
+        uid: authUser.uid,
+        verifiedBy,
+        issuedAt,
+        criteriaSnapshot: {
+          publishedTracks: publishedTracks.length,
+          totalPlays,
+          followersCount,
+          copyrightStrikes,
+        },
+      };
+      const tokenSignature = signTokenPayload(payload);
+
+      const existingLedger = readJsonArray<Record<string, unknown>>(VERIFICATION_LEDGER_PATH).filter(
+        (row) => row.artistId !== artistId
+      );
+      existingLedger.unshift({
+        verificationToken,
+        tokenSignature,
+        ...payload,
+      });
+      writeJsonArray(VERIFICATION_LEDGER_PATH, existingLedger.slice(0, 1000));
+
+      res.status(200).json({
+        ok: true,
+        verificationToken,
+        tokenSignature,
+        issuedAt,
+        verifiedBy,
+        criteriaSnapshot: payload.criteriaSnapshot,
+      });
+    } catch (err) {
+      console.error('[LOWERVIBE] Verification evaluation error:', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Verification evaluation failed.',
       });
     }
   });
@@ -4140,14 +4442,24 @@ async function startServer() {
           track.isDraft ? '?preview=1' : ''
         }`;
         const imageUrl = resolveSeoPublicImage(rawImg, origin, `/og/track/${encodeURIComponent(track.id)}/cover`);
+        const publicAudioUrl = resolveSeoPublicAudio(track.audioUrl, origin);
         res.status(200).json({
           ok: true,
           found: true,
           type: 'track',
           id: track.id,
+          artistId: String(track.artistId || ''),
           isDraft: Boolean(track.isDraft),
           title: safeTrack,
           artistName: safeArtist,
+          genre: String(track.genre || 'Independent'),
+          durationSeconds: Math.round(
+            Number(track.durationSeconds || track.metadata?.duration || track.metadata?.Duration || 0)
+          ),
+          releaseDate: typeof track.releaseDate === 'string' ? track.releaseDate : undefined,
+          audioUrl: publicAudioUrl || '',
+          coverArt: imageUrl,
+          story: typeof track.story === 'string' ? track.story : undefined,
           shareTitle: formatTrackShareTitle(safeTrack, safeArtist),
           description: truncateSeoText(
             typeof track.story === 'string' && track.story.trim()
@@ -4394,7 +4706,7 @@ async function startServer() {
       }
     });
 
-    app.get(['/tracks/:id', '/s/:id', '/song/:id'], async (req, res, next) => {
+    app.get(['/tracks/:id', '/track/:id', '/s/:id', '/song/:id'], async (req, res, next) => {
       try {
         const trackId = String(req.params.id || '').trim();
         if (!trackId || trackId.includes('.')) {
@@ -4413,7 +4725,7 @@ async function startServer() {
     });
 
     app.get('/', async (req, res, next) => {
-      const legacyTrack = typeof req.query.track === 'string' ? req.query.track.trim() : '';
+      const legacyTrack = String(req.query.track || req.query.song || req.query.s || '').trim();
       const legacyArtist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
       try {
         const indexPath = path.resolve(__dirname, 'index.html');
@@ -4467,7 +4779,23 @@ async function startServer() {
     const distPath = path.resolve(__dirname, 'dist');
     const distIndexPath = path.resolve(distPath, 'index.html');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath, { index: false }));
+      app.use(
+        express.static(distPath, {
+          index: false,
+          setHeaders(res, filePath) {
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else if (
+              filePath.endsWith(`${path.sep}manifest.json`) ||
+              filePath.endsWith(`${path.sep}sw.js`)
+            ) {
+              res.setHeader('Cache-Control', 'no-cache');
+            } else {
+              res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+            }
+          },
+        })
+      );
 
       app.get(['/charts', '/trending', '/promo'], async (req, res) => {
         try {
@@ -4567,7 +4895,7 @@ async function startServer() {
         }
       });
 
-      app.get(['/tracks/:id', '/s/:id', '/song/:id'], async (req, res) => {
+      app.get(['/tracks/:id', '/track/:id', '/s/:id', '/song/:id'], async (req, res) => {
         try {
           const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
           const trackId = String(req.params.id || '').trim();
@@ -4612,7 +4940,7 @@ async function startServer() {
       }
 
       app.get('/', async (req, res) => {
-        const legacyTrack = typeof req.query.track === 'string' ? req.query.track.trim() : '';
+        const legacyTrack = String(req.query.track || req.query.song || req.query.s || '').trim();
         const legacyArtist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
         try {
           const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
@@ -4653,7 +4981,19 @@ async function startServer() {
         }
       });
 
-      app.get('*', (_req, res) => {
+      app.get('*', async (req, res) => {
+        const queryTrack = String(req.query.track || req.query.song || req.query.s || '').trim();
+        const pathTrackMatch = /^\/(?:tracks?|s|song)\/([^/?#]+)\/?$/i.exec(req.path || '');
+        const resolvedTrackId = queryTrack || (pathTrackMatch ? pathTrackMatch[1] : '');
+        if (resolvedTrackId) {
+          try {
+            const rawHtml = fs.readFileSync(distIndexPath, 'utf8');
+            const { track, artist } = await lookupPublicTrackForSeo(resolvedTrackId);
+            const seoHtml = injectTrackSeoHtml(rawHtml, track, artist, req);
+            res.status(200).set({ 'Content-Type': 'text/html' }).end(seoHtml);
+            return;
+          } catch {}
+        }
         res.sendFile(distIndexPath);
       });
     } else {

@@ -359,33 +359,33 @@ html.light .stroke-numeral {
 
 @keyframes lv-sheet-slide-up {
   from {
-    opacity: 0.4;
-    transform: translate3d(0, 100%, 0);
+    opacity: 0.72;
+    transform: translate3d(0, 100%, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes lv-sheet-slide-down {
   from {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: translate3d(0, 100%, 0);
+    transform: translate3d(0, 100%, 0) scale(0.985);
   }
 }
 
 .animate-sheet-slide-up {
-  animation: lv-sheet-slide-up 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: lv-sheet-slide-up 310ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-sheet-slide-down {
-  animation: lv-sheet-slide-down 230ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: lv-sheet-slide-down 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -520,11 +520,11 @@ html.light .lv-artwork-skeleton {
   animation: shimmer-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-/* Crisp Compositor Page Entry, Language Transition & Tactile Press Feedback */
+/* Crisp Compositor Page Entry, Directional Slide-Fades & Language Transition */
 @keyframes lv-page-enter-kf {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0) scale(0.994);
+    transform: translate3d(0, 8px, 0) scale(0.996);
   }
   to {
     opacity: 1;
@@ -532,15 +532,48 @@ html.light .lv-artwork-skeleton {
   }
 }
 
-.lv-page-enter {
-  animation: lv-page-enter-kf 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes lv-page-forward-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lv-page-back-kf {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.lv-page-enter,
+.lv-page-tab {
+  animation: lv-page-enter-kf 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.lv-page-forward {
+  animation: lv-page-forward-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.lv-page-back {
+  animation: lv-page-back-kf 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 @keyframes lv-lang-switch-kf {
   0% {
-    opacity: 0.72;
-    transform: translate3d(0, 4px, 0);
+    opacity: 0.65;
+    transform: translate3d(0, 5px, 0);
   }
   100% {
     opacity: 1;
@@ -549,7 +582,7 @@ html.light .lv-artwork-skeleton {
 }
 
 .lv-lang-refresh {
-  animation: lv-lang-switch-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lv-lang-switch-kf 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
@@ -568,40 +601,140 @@ html.light .lv-artwork-skeleton {
   animation: lv-stagger-in-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Independent CSS scale property preserves Tailwind translate/rotate classes cleanly */
-button:not(:disabled),
-a[role='button'],
-.lv-btn-press {
-  transition:
-    scale 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease,
-    opacity 160ms ease;
+/* Remove 300ms mobile touch delay & give crisp tactile press/hold feedback across every control */
+button,
+a,
+[role='button'],
+input[type='range'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-button:not(:disabled):active,
+/* Smooth springy tapping feedback across every clickable control */
+button:not(:disabled):not(.lv-no-press),
+a[role='button'],
+[role='button']:not(.lv-no-press),
+.lv-btn-press {
+  transition:
+    scale 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 150ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    opacity 160ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:not(:disabled):not(.lv-no-press):active,
 a[role='button']:active,
+[role='button']:not(.lv-no-press):active,
 .lv-btn-press:active {
-  scale: 0.968;
+  scale: 0.952;
+  filter: brightness(0.95);
+}
+
+@media (hover: hover) {
+  button:not(:disabled):not(.lv-no-press):hover,
+  .lv-btn-press:hover {
+    box-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.2);
+  }
 }
 
 .lv-card-interactive {
   transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 180ms ease,
     border-color 180ms ease,
     background-color 180ms ease,
-    box-shadow 220ms ease;
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) {
   .lv-card-interactive:hover {
     transform: translate3d(0, -2px, 0);
+    box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.28);
   }
 }
 
 .lv-card-interactive:active {
-  transform: scale(0.988);
+  transform: scale(0.982);
+  filter: brightness(0.97);
+}
+
+/* Sleek Black Verified Badge — Subtle Entrance & Occasional Metallic Sheen */
+@keyframes lv-verified-pop-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lv-verified-sheen-kf {
+  0%,
+  74% {
+    opacity: 0;
+    transform: translate3d(-135%, 0, 0) skewX(-22deg);
+  }
+  80% {
+    opacity: 0.65;
+  }
+  92% {
+    opacity: 0;
+    transform: translate3d(165%, 0, 0) skewX(-22deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(165%, 0, 0) skewX(-22deg);
+  }
+}
+
+.lv-verified-badge-pop {
+  animation: lv-verified-pop-kf 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.lv-verified-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.32) 50%,
+    transparent 100%
+  );
+  animation: lv-verified-sheen-kf 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Global GPU-composited Tap Ring Burst */
+@keyframes lv-tap-burst-kf {
+  0% {
+    opacity: 0.42;
+    transform: translate3d(-50%, -50%, 0) scale(0.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(1.35);
+  }
+}
+
+.lv-tap-burst {
+  position: fixed;
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 9998;
+  border: 2px solid var(--accent);
+  background: radial-gradient(circle, rgba(198, 255, 61, 0.22) 0%, transparent 72%);
+  animation: lv-tap-burst-kf 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
 }
 
 /* Founder / Profile Builder Architectural Jade & Burnished Amber Monograph Theme */
@@ -857,27 +990,104 @@ html.light .lv-founder-theme {
   will-change: transform, opacity;
 }
 
+.lv-lyrics-scroll-mask {
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 5%,
+    #000 10%,
+    #000 88%,
+    rgba(0, 0, 0, 0.72) 95%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 5%,
+    #000 10%,
+    #000 88%,
+    rgba(0, 0, 0, 0.72) 95%,
+    transparent 100%
+  );
+}
+
 .lv-lyrics-line {
   transform-origin: left center;
   transition:
-    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 260ms ease;
-  will-change: transform, opacity;
+    transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 400ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity, filter;
+}
+
+.lv-lyrics-line:active {
+  transform: scale(0.985) !important;
+}
+
+.lv-lyric-active {
+  opacity: 1;
+  color: #ffffff;
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0) scale(1.015);
+}
+
+.lv-lyric-past-1 {
+  opacity: 0.64;
+  color: rgba(196, 202, 232, 0.78);
+  filter: blur(0.65px);
+  transform: translate3d(0, -2px, 0) scale(0.992);
+}
+
+.lv-lyric-past-2 {
+  opacity: 0.44;
+  color: rgba(164, 168, 208, 0.62);
+  filter: blur(1.45px);
+  transform: translate3d(0, -3px, 0) scale(0.98);
+}
+
+.lv-lyric-past-far {
+  opacity: 0.28;
+  color: rgba(146, 150, 188, 0.48);
+  filter: blur(2.25px);
+  transform: translate3d(0, -4px, 0) scale(0.97);
+}
+
+.lv-lyric-next-1 {
+  opacity: 0.9;
+  color: rgba(244, 248, 236, 0.94);
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.lv-lyric-next-2 {
+  opacity: 0.58;
+  color: rgba(236, 240, 238, 0.72);
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0) scale(0.994);
+}
+
+.lv-lyric-next-far {
+  opacity: 0.36;
+  color: rgba(224, 228, 226, 0.52);
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0) scale(0.986);
 }
 
 .lv-lyrics-active-card {
   background: linear-gradient(
     115deg,
-    rgba(198, 255, 61, 0.14) 0%,
-    rgba(139, 110, 255, 0.1) 52%,
-    rgba(255, 255, 255, 0.05) 100%
+    rgba(198, 255, 61, 0.16) 0%,
+    rgba(139, 110, 255, 0.14) 55%,
+    rgba(255, 255, 255, 0.06) 100%
   );
   box-shadow:
     0 14px 36px -12px rgba(0, 0, 0, 0.55),
-    0 0 28px -10px rgba(198, 255, 61, 0.24);
+    0 0 28px -10px rgba(198, 255, 61, 0.28);
 }
 
 .lv-lyrics-translation {
@@ -889,10 +1099,11 @@ html.light .lv-founder-theme {
 }
 
 .lv-lyrics-word {
+  display: inline-block;
   transition:
-    color 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, opacity;
 }
 
@@ -909,6 +1120,11 @@ html.battery-saver ::after {
   scroll-behavior: auto !important;
 }
 
+html.reduced-motion .lv-lyrics-line,
+html.battery-saver .lv-lyrics-line {
+  filter: none !important;
+}
+
 html.battery-saver .animate-eq-1,
 html.battery-saver .animate-eq-2,
 html.battery-saver .animate-eq-3,
@@ -919,7 +1135,9 @@ html.battery-saver .animate-ping,
 html.battery-saver .animate-bounce,
 html.battery-saver .shimmer-placeholder,
 html.battery-saver .lv-artwork-skeleton,
-html.battery-saver .lv-beat-notes {
+html.battery-saver .lv-beat-notes,
+html.battery-saver .lv-verified-sheen,
+html.battery-saver .lv-tap-burst {
   animation: none !important;
 }
 
@@ -937,5 +1155,8 @@ html.battery-saver .backdrop-blur-xl {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .lv-lyrics-line {
+    filter: none !important;
   }
 }

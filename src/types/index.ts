@@ -230,6 +230,7 @@ export interface MonetizationConfig {
   maxActiveStrikes: number; // Default 0
   reapplyCooldownDays: number; // Default 14
   payoutProviderConfigured: boolean;
+  autoVerifyArtists?: boolean;
   socialLinks?: PlatformSocialLinks;
   updatedAt?: string;
 }
@@ -245,6 +246,7 @@ export const DEFAULT_MONETIZATION_CONFIG: MonetizationConfig = {
   maxActiveStrikes: 0,
   reapplyCooldownDays: 14,
   payoutProviderConfigured: false,
+  autoVerifyArtists: true,
   socialLinks: {},
 };
 
@@ -353,6 +355,8 @@ export interface ArtistVerificationDetails {
   verifiedDate: string;
   idConfirmed: boolean;
   rightsConfirmed: boolean;
+  autoIssued?: boolean;
+  verifiedBy?: string;
 }
 
 export interface Artist {
@@ -387,6 +391,10 @@ export interface Artist {
   verified: boolean;
   isVerified?: boolean;
   isCertified?: boolean;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  verificationToken?: string;
+  verificationTokenSignature?: string;
   joinedDate: string;
   contactEmail?: string;
   verificationDetails?: ArtistVerificationDetails;

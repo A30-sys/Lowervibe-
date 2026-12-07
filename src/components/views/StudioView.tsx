@@ -81,6 +81,7 @@ import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from '../common/MoodSelectOrCustom';
 import { RegionSelect } from '../common/RegionSelect';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { AlbumUploadForm } from '../studio/AlbumUploadForm';
 import { CountUpValue } from '../studio/CountUpValue';
 import { StudioSongEarningsPanel } from '../studio/StudioSongEarningsPanel';
@@ -1646,10 +1647,8 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                 <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--text)] truncate">
                   {currentArtist?.name || currentUser.name}
                 </h1>
-                {currentArtist?.verified && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] text-[var(--accent-text)]">
-                    {translate('verified')}
-                  </span>
+                {(currentArtist?.verified || currentArtist?.isVerified) && (
+                  <VerifiedArtistBadge variant="chip" size="sm" animated />
                 )}
               </div>
               <p className="text-xs text-[var(--text-muted)]">
@@ -1680,12 +1679,6 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                   aria-label={isNy ? 'Zidziwitso za malipiro' : 'Withdrawal status notifications'}
                   title={isNy ? 'Zidziwitso za malipiro' : 'Real-time withdrawal status alerts'}
                 >
-                  {unreadWithdrawalNotifs.length > 0 ? (
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-current" />
-                    </span>
-                  ) : null}
                   {unreadWithdrawalNotifs.length > 0 ? (
                     <BellRing className="w-3.5 h-3.5" />
                   ) : (
@@ -1993,6 +1986,86 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               </button>
             </div>
           </div>
+
+          {currentArtist && (
+            <div className="p-5 sm:p-6 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 ${
+                      currentArtist.verified || currentArtist.isVerified
+                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-500'
+                        : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--accent-text)]'
+                    }`}
+                  >
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-bold text-[var(--text)]">
+                        {isNy
+                          ? 'Kutsimikizika kwa Wojambula'
+                          : 'Artist Verification'}
+                      </h2>
+                      {(currentArtist.verified || currentArtist.isVerified) && (
+                        <VerifiedArtistBadge variant="chip" size="xs" animated />
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      {currentArtist.verified || currentArtist.isVerified
+                        ? isNy
+                          ? `Chizindikiro chotsimikizika chikuwonekera pa LOWERVIBE yonse${
+                              currentArtist.verificationToken
+                                ? ` (${currentArtist.verificationToken})`
+                                : ''
+                            }.`
+                          : `Official Verified badge active${
+                              currentArtist.verificationToken
+                                ? ` (${currentArtist.verificationToken})`
+                                : ''
+                            } across your artist profile and song pages.`
+                        : isNy
+                        ? 'Mukakwaniritsa zofunikira zonse pansipa, chizindikiro chotsimikizika chimaperekedwa zokha.'
+                        : 'Reach every milestone below to receive your official Verified badge automatically.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {!(currentArtist.verified || currentArtist.isVerified) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {eligibilityChecks.map((check) => {
+                    const pct = Math.min(100, Math.round((check.current / Math.max(1, check.target)) * 100));
+                    return (
+                      <div
+                        key={`verify-${check.label}`}
+                        className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-[var(--text)] truncate">{check.label}</span>
+                          <span
+                            className={`font-bold shrink-0 ${
+                              check.met ? 'text-emerald-500' : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {check.met ? (isNy ? 'Zatheka' : 'Met') : `${pct}%`}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[var(--surface)] overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              check.met ? 'bg-emerald-500' : 'bg-[var(--accent)]'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <StudioSongEarningsPanel
             artistId={currentArtist?.id}

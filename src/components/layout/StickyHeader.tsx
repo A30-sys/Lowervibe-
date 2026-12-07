@@ -13,6 +13,7 @@ import {
   ListMusic,
   Megaphone,
   Music2,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -32,8 +33,10 @@ import { formatLocalizedRelativeTime, useLanguage } from '../../context/Language
 import { useNotifications } from '../../context/NotificationContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
+import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { NotificationItem } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
+import { triggerHaptic } from '../../utils/haptics';
 import {
   getSavedNotificationSoundProfile,
   NOTIFICATION_SOUND_PROFILES,
@@ -82,6 +85,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   } = useNotifications();
   const { showToast } = useToast();
   const { currentRoute, navigate, searchParams } = useRouter();
+  const { syncWholePlatform, isSyncing } = usePlatformSync();
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread' | 'saved' | 'news'>('all');
@@ -381,7 +385,10 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
             <button
               key={link.path}
               type="button"
-              onClick={() => navigate(link.path)}
+              onClick={() => {
+                triggerHaptic('tap');
+                navigate(link.path);
+              }}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer min-h-[40px] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
                 link.active
                   ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-bold shadow-xs'
@@ -438,17 +445,10 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
               aria-haspopup="dialog"
             >
               <Bell className="w-4 h-4" />
-              {totalBadgeCount > 0 ? (
+              {totalBadgeCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[10px] font-bold font-mono tabular-nums flex items-center justify-center shadow-xs">
                   {totalBadgeCount > 99 ? '99+' : totalBadgeCount}
                 </span>
-              ) : (
-                activePlatformBanners.length > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[var(--violet)]"
-                  />
-                )
               )}
             </button>
 
@@ -490,6 +490,49 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isSyncing}
+                        onClick={async () => {
+                          triggerHaptic('tap');
+                          const result = await syncWholePlatform({ reason: 'button' });
+                          if (result.offline) {
+                            showToast(
+                              language === 'ny'
+                                ? 'Muli popanda intaneti — mndandanda wanu wakonzedwa.'
+                                : 'Offline — local library refreshed.',
+                              'info'
+                            );
+                          } else {
+                            triggerHaptic('confirm');
+                            showToast(
+                              language === 'ny'
+                                ? `Pulatifomu yakonzedwa · nyimbo ${result.trackCount}`
+                                : `Platform synced · ${result.trackCount} songs ready`,
+                              'success'
+                            );
+                          }
+                        }}
+                        className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl border bg-[var(--surface-2)] hover:border-[var(--border-strong)] border-[var(--border)] text-[var(--text)] flex items-center justify-center gap-1.5 transition cursor-pointer text-[11px] font-semibold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                        title={language === 'ny' ? 'Konzerani pulatifomu yonse' : 'Sync whole platform'}
+                        aria-label={language === 'ny' ? 'Konzerani pulatifomu' : 'Sync platform'}
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 text-[var(--accent-text)] ${
+                            isSyncing ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span className="hidden sm:inline">
+                          {isSyncing
+                            ? language === 'ny'
+                              ? 'Ikugwira...'
+                              : 'Syncing'
+                            : language === 'ny'
+                            ? 'Konza'
+                            : 'Sync'}
+                        </span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setSoundPanelOpen((prev) => !prev)}

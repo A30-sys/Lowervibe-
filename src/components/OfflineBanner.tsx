@@ -5,13 +5,15 @@ import { useLanguage } from '../context/LanguageContext';
 import { useOfflineQueue } from '../context/OfflineQueueContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
+import { usePlatformSync } from '../hooks/usePlatformSync';
 
 export const OfflineBanner: React.FC = () => {
-  const { isOnline, queuedActions, pendingSyncOps, replayQueuedActions } = useOfflineQueue();
-  const { tracks, offlineTrackIds, refreshCatalog, playTrackList } = useAudio();
+  const { isOnline, queuedActions, pendingSyncOps } = useOfflineQueue();
+  const { tracks, offlineTrackIds, playTrackList } = useAudio();
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
   const { showToast } = useToast();
+  const { syncWholePlatform, isSyncing } = usePlatformSync();
   const isNy = language === 'ny';
   const [isChecking, setIsChecking] = useState(false);
 
@@ -32,14 +34,15 @@ export const OfflineBanner: React.FC = () => {
   const downloadedCount = downloadedPlayableTracks.length || offlineTrackIds.length;
 
   const handleReconnect = async () => {
-    if (isChecking) return;
+    if (isChecking || isSyncing) return;
     setIsChecking(true);
     try {
-      const ok = await refreshCatalog();
-      if (ok && typeof navigator !== 'undefined' && navigator.onLine) {
-        await replayQueuedActions();
+      const result = await syncWholePlatform({ reason: 'online' });
+      if (result.ok && !result.offline) {
         showToast(
-          isNy ? 'Intaneti yabwerera — nyimbo zatsopano zatsegulidwa.' : 'Back online — catalog synced.',
+          isNy
+            ? `Intaneti yabwerera — pulatifomu yakonzedwa (${result.trackCount} nyimbo).`
+            : `Back online — platform warmed (${result.trackCount} songs synced).`,
           'success'
         );
       } else {

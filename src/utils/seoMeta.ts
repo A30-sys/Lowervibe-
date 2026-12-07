@@ -388,10 +388,15 @@ export function buildTrackSeoPayload(
   const audioUrl = resolvePublicAudioUrl(track.audioUrl, options.origin);
   const datePublished = track.releaseDate ? track.releaseDate.trim().slice(0, 10) : undefined;
 
+  const hasChichewaSignals = /chichewa|malawi|nsanje|blantyre|lilongwe|mzuzu/i.test(
+    `${track.genre || ''} ${track.region || ''} ${(track.vibeTags || []).join(' ')} ${track.story || ''}`
+  );
+
   const structuredData: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'MusicRecording',
     name: safeTrack,
+    inLanguage: hasChichewaSignals ? ['ny', 'en'] : ['en'],
     byArtist: {
       '@type': 'MusicGroup',
       name: safeArtist,
@@ -417,6 +422,19 @@ export function buildTrackSeoPayload(
     description,
     ...(isoDuration ? { duration: isoDuration } : {}),
     ...(datePublished ? { datePublished } : {}),
+    ...(audioUrl
+      ? {
+          associatedMedia: {
+            '@type': 'AudioObject',
+            contentUrl: audioUrl,
+            encodingFormat: inferAudioMimeType(audioUrl),
+          },
+        }
+      : {}),
+    potentialAction: {
+      '@type': 'ListenAction',
+      target: options.canonicalUrl,
+    },
     ...(typeof track.plays === 'number' && track.plays > 0
       ? {
           interactionStatistic: {

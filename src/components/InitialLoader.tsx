@@ -3,6 +3,7 @@ import { Flame, Play } from 'lucide-react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatformSync } from '../hooks/usePlatformSync';
 import { prefetchTrendingLyrics } from '../services/lyricsService';
 import { Track } from '../types';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
@@ -118,11 +119,19 @@ export const InitialLoader: React.FC = () => {
   const { language, t } = useLanguage();
   const { authReady } = useAuth();
   const { tracks, offlineTrackIds, playTrack } = useAudio();
+  const { syncWholePlatform } = usePlatformSync();
   const batterySaver = useBatterySaver();
   const isNy = language === 'ny';
+  const bootSyncTriggeredRef = useRef(false);
 
   const isAdminRoute =
     typeof window !== 'undefined' && /^\/administrationside/i.test(window.location.pathname);
+
+  const isDirectShareDeepLink =
+    typeof window !== 'undefined' &&
+    (/^\/(?:tracks?|s|song|artists?|a|albums?)\/[^/]+/i.test(window.location.pathname) ||
+      (window.location.pathname === '/' &&
+        /(?:^|[?&])(?:track|song|s|artist|album)=[^&]+/i.test(window.location.search)));
 
   const [prefersReducedMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -144,7 +153,7 @@ export const InitialLoader: React.FC = () => {
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [enterRequested, setEnterRequested] = useState<boolean>(false);
   const [isExiting, setIsExiting] = useState<boolean>(false);
-  const [isDone, setIsDone] = useState<boolean>(isAdminRoute);
+  const [isDone, setIsDone] = useState<boolean>(isAdminRoute || isDirectShareDeepLink);
   const [isOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -222,9 +231,14 @@ export const InitialLoader: React.FC = () => {
   const featuredThree = trendingTracks.slice(0, 3);
   const warmedCatalogRef = useRef(false);
 
-  // Silent background warmup of route modules during the 8-second opening stage
+  // Silent background warmup of route modules & full platform state during the 8-second opening stage
   useEffect(() => {
     if (isAdminRoute) return;
+    if (!bootSyncTriggeredRef.current && !isOffline) {
+      bootSyncTriggeredRef.current = true;
+      void syncWholePlatform({ reason: 'boot' });
+    }
+
     let cancelled = false;
     const warmViews = () => {
       if (cancelled) return;
@@ -253,7 +267,7 @@ export const InitialLoader: React.FC = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isAdminRoute]);
+  }, [isAdminRoute, isOffline, syncWholePlatform]);
 
   // Preload & decode trending artwork and prefetch top trending lyrics cleanly
   useEffect(() => {

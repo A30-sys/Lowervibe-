@@ -1,4 +1,3 @@
-import { ConfirmationResult } from 'firebase/auth';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,13 +9,12 @@ import {
   Headphones,
   Mail,
   Music,
-  Phone,
   RefreshCw,
   ShieldAlert,
   UserPlus,
   Users,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { LANGUAGES, useLanguage } from '../../context/LanguageContext';
@@ -52,27 +50,11 @@ const getGenderOptions = (isNy: boolean): Array<{ value: GenderOption; label: st
   { value: 'prefer_not_to_say', label: isNy ? 'Osafuna kunena' : 'Prefer not to say' },
 ];
 
-const DIAL_CODES = [
-  { code: '+265', label: 'Malawi (+265)' },
-  { code: '+234', label: 'Nigeria (+234)' },
-  { code: '+27', label: 'South Africa (+27)' },
-  { code: '+254', label: 'Kenya (+254)' },
-  { code: '+233', label: 'Ghana (+233)' },
-  { code: '+255', label: 'Tanzania (+255)' },
-  { code: '+260', label: 'Zambia (+260)' },
-  { code: '+263', label: 'Zimbabwe (+263)' },
-  { code: '+256', label: 'Uganda (+256)' },
-  { code: '+44', label: 'UK (+44)' },
-  { code: '+1', label: 'US / Canada (+1)' },
-];
-
 export type AuthScreen =
   | 'welcome'
   | 'email_signin'
   | 'email_signup'
   | 'verify_inbox'
-  | 'phone_entry'
-  | 'phone_otp'
   | 'forgot_password';
 
 interface AuthFlowCardProps {
@@ -106,8 +88,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     loginWithEmail,
     registerWithEmail,
     signInWithGoogle,
-    sendPhoneVerificationCode,
-    verifyPhoneCode,
     resetPassword,
     resendVerification,
     refreshEmailVerification,
@@ -150,14 +130,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const [selectedArtistIds, setSelectedArtistIds] = useState<string[]>([]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(60);
-
-  // Phone OTP
-  const [dialCode, setDialCode] = useState('+265');
-  const [phoneDigits, setPhoneDigits] = useState('');
-  const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [otpResendSeconds, setOtpResendSeconds] = useState(60);
-  const otpInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
   const passwordChecks = useMemo(() => {
     const raw = getPasswordChecks(password);
@@ -204,35 +176,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     }, 1000);
     return () => window.clearInterval(id);
   }, [screen, resendSeconds]);
-
-  // Phone OTP resend countdown
-  useEffect(() => {
-    if (screen !== 'phone_otp' || otpResendSeconds <= 0) return;
-    const id = window.setInterval(() => {
-      setOtpResendSeconds((s) => (s > 0 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [screen, otpResendSeconds]);
-
-  // WebOTP auto-fill listener when on phone_otp screen
-  useEffect(() => {
-    if (screen !== 'phone_otp' || !('OTPCredential' in window)) return;
-    const ac = new AbortController();
-    (navigator.credentials as unknown as {
-      get: (opts: { otp: { transport: string[] }; signal: AbortSignal }) => Promise<{ code?: string } | null>;
-    })
-      ?.get({ otp: { transport: ['sms'] }, signal: ac.signal })
-      .then((otp) => {
-        if (otp?.code) {
-          const clean = otp.code.replace(/\D/g, '').slice(0, 6);
-          if (clean.length === 6) {
-            setOtpDigits(clean.split(''));
-          }
-        }
-      })
-      .catch(() => {});
-    return () => ac.abort();
-  }, [screen]);
 
   const finishAuthSuccess = () => {
     if (onSuccess) {
@@ -502,73 +445,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     }
   };
 
-  const handleSendPhoneOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setError('');
-    setErrorCode('');
-    const digits = phoneDigits.replace(/\D/g, '').replace(/^0+/, '');
-    if (digits.length < 7) {
-      setError(isNy ? 'Lembani nambala ya foni yolondola.' : 'Enter a valid phone number.');
-      return;
-    }
-    const fullE164 = `${dialCode}${digits}`;
-    setLoading(true);
-    const res = await sendPhoneVerificationCode(fullE164, 'lv-recaptcha-container');
-    setLoading(false);
-    if (res.success && res.confirmation) {
-      setConfirmationResult(res.confirmation);
-      setOtpDigits(['', '', '', '', '', '']);
-      setOtpResendSeconds(60);
-      setScreen('phone_otp');
-      window.setTimeout(() => otpInputsRef.current[0]?.focus(), 80);
-    } else {
-      setError(res.error || (isNy ? 'Sitinathe kutumiza kodi ya SMS.' : 'Could not send SMS code.'));
-      setErrorCode(res.errorCode || '');
-    }
-  };
-
-  const handleVerifyPhoneOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setErrorCode('');
-    if (!confirmationResult) {
-      setError(isNy ? 'Pemphani kodi yatsopano choyamba.' : 'Request a fresh verification code first.');
-      return;
-    }
-    const code = otpDigits.join('');
-    if (code.length < 6) {
-      setError(isNy ? 'Lembani manambala onse 6 ochokera mu SMS yanu.' : 'Enter all 6 digits from your SMS.');
-      return;
-    }
-    setLoading(true);
-    const res = await verifyPhoneCode(confirmationResult, code, true);
-    setLoading(false);
-    if (res.success) {
-      showToast(isNy ? 'Mwalowa' : 'Signed in');
-      finishAuthSuccess();
-    } else {
-      setError(res.error || (isNy ? 'Kodi imeneyo sinafanane.' : 'That code did not match.'));
-      setErrorCode(res.errorCode || '');
-    }
-  };
-
-  const handleOtpDigitChange = (idx: number, val: string) => {
-    const clean = val.replace(/\D/g, '');
-    if (clean.length > 1) {
-      const next = ['', '', '', '', '', ''];
-      for (let i = 0; i < 6; i++) next[i] = clean[i] || '';
-      setOtpDigits(next);
-      otpInputsRef.current[Math.min(clean.length, 5)]?.focus();
-      return;
-    }
-    const next = [...otpDigits];
-    next[idx] = clean;
-    setOtpDigits(next);
-    if (clean && idx < 5) {
-      otpInputsRef.current[idx + 1]?.focus();
-    }
-  };
-
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -585,8 +461,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
 
   return (
     <div className="w-full max-w-[440px] mx-auto space-y-6 text-[var(--text)]">
-      {/* Recaptcha anchor for Firebase Phone Auth */}
-      <div id="lv-recaptcha-container" />
 
       {/* Brand Header + Language Switcher */}
       <div className="space-y-2.5">
@@ -647,7 +521,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 setSignupStep((s) => (s === 3 ? 2 : 1));
                 return;
               }
-              setScreen(screen === 'phone_otp' ? 'phone_entry' : 'welcome');
+              setScreen('welcome');
             }}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
           >
@@ -724,18 +598,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 />
               </svg>
               <span>{t('auth_continue_google', 'Continue with Google')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setScreen('phone_entry');
-              }}
-              className="w-full h-13 px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] font-semibold text-sm flex items-center justify-center gap-2.5 transition cursor-pointer"
-            >
-              <Phone className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Pitirizani ndi foni' : 'Continue with phone'}</span>
             </button>
 
             <button
@@ -1465,122 +1327,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           </div>
         )}
 
-        {/* SCREEN 5: PHONE NUMBER ENTRY */}
-        {screen === 'phone_entry' && (
-          <form onSubmit={handleSendPhoneOtp} className="space-y-4">
-            <div className="space-y-1">
-              <h2 className="text-lg font-bold text-[var(--text)]">
-                {isNy ? 'Lowani ndi nambala ya foni' : 'Sign in with phone'}
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                {isNy
-                  ? 'Titumiza kodi ya SMS ya manambala 6 kuti titsimikizire nambala yanu.'
-                  : 'We will send a 6-digit SMS code to confirm your number.'}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-[140px_1fr] gap-2">
-              <select
-                value={dialCode}
-                onChange={(e) => setDialCode(e.target.value)}
-                aria-label={isNy ? 'Kodi ya dziko' : 'Country code'}
-                className="h-14 px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
-              >
-                {DIAL_CODES.map((d) => (
-                  <option key={d.code} value={d.code}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-
-              <input
-                type="tel"
-                required
-                value={phoneDigits}
-                onChange={(e) => setPhoneDigits(e.target.value)}
-                placeholder="999 123 456"
-                className="h-14 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-13 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 hover:brightness-95 transition cursor-pointer disabled:opacity-50"
-            >
-              <span>{loading ? (isNy ? 'Ikutumiza SMS...' : 'Sending SMS...') : isNy ? 'Tumizani kodi' : 'Send code'}</span>
-              {!loading && <ArrowRight className="w-4 h-4" />}
-            </button>
-          </form>
-        )}
-
-        {/* SCREEN 6: PHONE 6-DIGIT OTP */}
-        {screen === 'phone_otp' && (
-          <form onSubmit={handleVerifyPhoneOtp} className="space-y-5">
-            <div className="space-y-1 text-center">
-              <h2 className="text-lg font-bold text-[var(--text)]">
-                {isNy ? 'Lembani kodi ya manambala 6' : 'Enter 6-digit code'}
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                {isNy ? 'Yatumizidwa ku' : 'Sent to'} {dialCode} {phoneDigits}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-center gap-2">
-              {otpDigits.map((d, idx) => (
-                <input
-                  key={idx}
-                  ref={(el) => {
-                    otpInputsRef.current[idx] = el;
-                  }}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={1}
-                  value={d}
-                  onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
-                      otpInputsRef.current[idx - 1]?.focus();
-                    }
-                  }}
-                  className="w-11 h-14 text-center text-lg font-mono font-bold rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
-                />
-              ))}
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-13 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer disabled:opacity-50"
-            >
-              {loading
-                ? isNy
-                  ? 'Ikutsimikizira...'
-                  : 'Verifying...'
-                : isNy
-                ? 'Tsimikizirani & Pitilizani'
-                : 'Verify & continue'}
-            </button>
-
-            <button
-              type="button"
-              disabled={otpResendSeconds > 0 || loading}
-              onClick={() => handleSendPhoneOtp()}
-              className="w-full text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50 cursor-pointer"
-            >
-              {otpResendSeconds > 0
-                ? isNy
-                  ? `Tumizaninso kodi patatha ${otpResendSeconds}s`
-                  : `Resend code in ${otpResendSeconds}s`
-                : isNy
-                ? 'Tumizaninso kodi ya SMS'
-                : 'Resend SMS code'}
-            </button>
-          </form>
-        )}
-
-        {/* SCREEN 7: FORGOT PASSWORD */}
+        {/* SCREEN 5: FORGOT PASSWORD */}
         {screen === 'forgot_password' && (
           <form onSubmit={handleForgotPassword} className="space-y-4">
             <div className="space-y-1">

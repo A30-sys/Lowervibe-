@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   browserLocalPersistence,
-  ConfirmationResult,
   indexedDBLocalPersistence,
   onAuthStateChanged,
   setPersistence,
@@ -46,7 +45,6 @@ import {
   registerUserAccount,
   resendVerificationEmail,
   sendPasswordReset,
-  sendPhoneOtp,
   syncUserRecord,
   unlinkSignInProvider,
   updateUserProfileFields,
@@ -90,7 +88,7 @@ interface AuthContextType {
   enterGuestMode: () => void;
   exitGuestMode: () => void;
 
-  // Real Email / Password / Google / Phone Auth
+  // Real Email / Password / Google Auth
   loginWithEmail: (
     email: string,
     password: string,
@@ -117,18 +115,10 @@ interface AuthContextType {
     }
   ) => Promise<{ success: boolean; error?: string; errorCode?: string; user?: User; needsVerification?: boolean }>;
   signInWithGoogle: (termsAccepted?: boolean) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
-  sendPhoneVerificationCode: (
-    fullPhoneE164: string,
-    containerId?: string
-  ) => Promise<{ success: boolean; confirmation?: ConfirmationResult; error?: string; errorCode?: string }>;
-  verifyPhoneCode: (
-    confirmation: ConfirmationResult,
-    code: string,
-    termsAccepted?: boolean
-  ) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
   resetPassword: (email: string) => Promise<{ success: boolean; message: string }>;
   resendVerification: () => Promise<{ success: boolean; error?: string }>;
   refreshEmailVerification: () => Promise<{ verified: boolean; error?: string }>;
+  refreshUserProfile: () => Promise<boolean>;
   acceptLatestTerms: () => Promise<void>;
   needTermsUpdateAck: boolean;
 
@@ -154,6 +144,10 @@ interface AuthContextType {
   adminInitialize: (password: string) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
 
   logout: () => Promise<void>;
+  isLogoutConfirmOpen: boolean;
+  requestLogout: (onAfterConfirm?: () => void) => void;
+  confirmLogout: () => Promise<void>;
+  cancelLogout: () => void;
   toggleLikeTrack: (trackId: string) => void;
   toggleLikeArtist: (artistId: string) => void;
   toggleFollowArtist: (artistId: string) => void;
@@ -643,81 +637,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const sendPhoneVerificationCode = async (fullPhoneE164: string, containerId?: string) => {
-    return await sendPhoneOtp(fullPhoneE164, containerId);
-  };
-
-  const verifyPhoneCode = async (
-    confirmation: ConfirmationResult,
-    code: string,
-    termsAccepted: boolean = true
-  ): Promise<{ success: boolean; error?: string; errorCode?: string }> => {
-    try {
-      await setPersistence(auth, indexedDBLocalPersistence).catch(() =>
-        setPersistence(auth, browserLocalPersistence)
-      );
-      const cred = await confirmation.confirm(code);
-      const fbUser = cred.user;
-      const userRef = doc(db, 'users', fbUser.uid);
-      const snap = await getDoc(userRef);
-      const session = detectCurrentSessionRecord();
-
-      if (!snap.exists()) {
-        const suffix = (fbUser.phoneNumber || fbUser.uid).slice(-4);
-        const newUser: User = {
-          id: fbUser.uid,
-          name: `Listener ${suffix}`,
-          username: `user_${fbUser.uid.slice(0, 6).toLowerCase()}`,
-          email: fbUser.email || '',
-          phoneNumber: fbUser.phoneNumber || undefined,
-          phoneVerified: true,
-          emailVerified: fbUser.emailVerified,
-          role: 'listener',
-          isAdmin: false,
-          avatar: DEFAULT_AVATAR_SVG,
-          bio: '',
-          country: 'Malawi',
-          likedTrackIds: [],
-          likedArtistIds: [],
-          followingArtistIds: [],
-          playlists: [],
-          applicationStatus: 'none',
-          ...(termsAccepted
-            ? { termsAcceptedAt: new Date().toISOString(), termsVersion: LEGAL_CONFIG.currentTermsVersion }
-            : {}),
-          sessions: [session],
-        };
-        await syncUserRecord(newUser);
-        setCurrentUser(newUser);
-      } else {
-        const data = snap.data() as User;
-        const otherSessions = (data.sessions || []).filter((s) => s.id !== session.id).slice(0, 6);
-        const updated: User = {
-          ...data,
-          phoneNumber: fbUser.phoneNumber || data.phoneNumber,
-          phoneVerified: true,
-          sessions: [session, ...otherSessions],
-        };
-        await updateUserProfileFields(fbUser.uid, {
-          phoneNumber: updated.phoneNumber,
-          phoneVerified: true,
-          sessions: updated.sessions,
-        });
-        setCurrentUser(updated);
-      }
-
-      exitGuestMode();
-      executePendingAction();
-      return { success: true };
-    } catch (err) {
-      return {
-        success: false,
-        error: mapFirebaseAuthError(err),
-        errorCode: extractAuthErrorCode(err),
-      };
-    }
-  };
-
   const loginWithEmail = async (
     email: string,
     password: string,
@@ -782,6 +701,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser((prev) => (prev ? { ...prev, emailVerified: true } : null));
     }
     return res;
+  };
+
+  const refreshUserProfile = async (): Promise<boolean> => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) return false;
+    try {
+      const [userSnap, settingsSnap] = await Promise.all([
+        getDoc(doc(db, 'users', fbUser.uid)),
+        getDoc(doc(db, 'users', fbUser.uid, 'settings', 'preferences')),
+      ]);
+      if (userSnap.exists()) {
+        const freshData = userSnap.data() as Partial<User>;
+        const cleanEmail = (fbUser.email || freshData.email || '').toLowerCase();
+        const isPlatformAdmin = isVerifiedAdminGoogleSession(fbUser) && cleanEmail === PRIMARY_ADMIN_EMAIL;
+        setCurrentUser((prev) => {
+          const merged: User = {
+            ...(prev || {}),
+            ...freshData,
+            id: fbUser.uid,
+            email: cleanEmail,
+            emailVerified: Boolean(fbUser.emailVerified || freshData.emailVerified),
+            name: freshData.name || prev?.name || fbUser.displayName || 'Listener',
+            username: freshData.username || prev?.username || 'listener',
+            role: isPlatformAdmin ? 'admin' : freshData.role || prev?.role || 'listener',
+            avatar: freshData.avatar || prev?.avatar || fbUser.photoURL || DEFAULT_AVATAR_SVG,
+            likedTrackIds: Array.isArray(freshData.likedTrackIds) ? freshData.likedTrackIds : prev?.likedTrackIds || [],
+            likedArtistIds: Array.isArray(freshData.likedArtistIds) ? freshData.likedArtistIds : prev?.likedArtistIds || [],
+            followingArtistIds: Array.isArray(freshData.followingArtistIds)
+              ? freshData.followingArtistIds
+              : prev?.followingArtistIds || [],
+            playlists: Array.isArray(freshData.playlists) ? freshData.playlists : prev?.playlists || [],
+          };
+          writeCachedUser(merged);
+          return merged;
+        });
+      }
+      if (settingsSnap.exists()) {
+        const incoming = settingsSnap.data() as Partial<UserSettings>;
+        const mergedSettings = mergeSettings(DEFAULT_USER_SETTINGS, incoming);
+        setUserSettings(mergedSettings);
+      }
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const acceptLatestTerms = async () => {
@@ -1196,6 +1160,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
+  const logoutCallbackRef = useRef<(() => void) | null>(null);
+
   const logout = async () => {
     try {
       await signOut(auth);
@@ -1204,6 +1171,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser(null);
     exitGuestMode();
     pendingActionRef.current = null;
+  };
+
+  const requestLogout = (onAfterConfirm?: () => void) => {
+    logoutCallbackRef.current = onAfterConfirm || null;
+    setIsLogoutConfirmOpen(true);
+  };
+
+  const cancelLogout = () => {
+    setIsLogoutConfirmOpen(false);
+    logoutCallbackRef.current = null;
+  };
+
+  const confirmLogout = async () => {
+    const afterCb = logoutCallbackRef.current;
+    logoutCallbackRef.current = null;
+    setIsLogoutConfirmOpen(false);
+    await logout();
+    if (afterCb) {
+      afterCb();
+    }
   };
 
   const { showToast } = useToast();
@@ -1585,11 +1572,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registerWithEmail,
         signInWithGoogle,
         signInAdminWithGoogle,
-        sendPhoneVerificationCode,
-        verifyPhoneCode,
         resetPassword,
         resendVerification,
         refreshEmailVerification,
+        refreshUserProfile,
         acceptLatestTerms,
         needTermsUpdateAck,
         updateHandleWithCooldown,
@@ -1607,6 +1593,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         adminLogin,
         adminInitialize,
         logout,
+        isLogoutConfirmOpen,
+        requestLogout,
+        confirmLogout,
+        cancelLogout,
         toggleLikeTrack,
         toggleLikeArtist,
         toggleFollowArtist,

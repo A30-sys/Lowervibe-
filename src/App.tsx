@@ -3,6 +3,7 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { AdminAccessDeniedView } from './components/admin/AdminAccessDeniedView';
 import { AdminLoginView } from './components/admin/AdminLoginView';
 import { ArtistProfileModal } from './components/ArtistProfileModal';
+import { LogoutConfirmModal } from './components/auth/LogoutConfirmModal';
 import { ReauthModal } from './components/auth/ReauthModal';
 import { AuthModal } from './components/AuthModal';
 import { CelebrationModal } from './components/CelebrationModal';
@@ -11,6 +12,7 @@ import { ListeningBreakPrompt } from './components/common/ListeningBreakPrompt';
 import { LowervibeBanner } from './components/common/LowervibeBanner';
 import { PullToRefresh } from './components/common/PullToRefresh';
 import { StickyMobileCta } from './components/common/StickyMobileCta';
+import { TapFeedbackLayer } from './components/common/TapFeedbackLayer';
 import { CrashRecoveryHandler } from './components/CrashRecoveryHandler';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirstTimeTourModal } from './components/FirstTimeTourModal';
@@ -84,13 +86,23 @@ const ChartsPromoView = lazyWithRetry(() =>
 );
 
 const PageLoader: React.FC = () => (
-  <div className="py-12 flex items-center justify-center">
-    <LowerVibeWaveLoader />
+  <div className="py-6 space-y-5 lv-page-enter" aria-busy="true" aria-label="Loading page">
+    <div className="flex items-center justify-between gap-3">
+      <div className="h-7 w-44 rounded-xl shimmer-placeholder" />
+      <LowerVibeWaveLoader />
+    </div>
+    <div className="h-44 sm:h-52 rounded-[24px] shimmer-placeholder border border-[var(--border)]" />
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="h-36 rounded-2xl shimmer-placeholder border border-[var(--border)]" />
+      <div className="h-36 rounded-2xl shimmer-placeholder border border-[var(--border)]" />
+      <div className="h-36 rounded-2xl shimmer-placeholder border border-[var(--border)] hidden sm:block" />
+      <div className="h-36 rounded-2xl shimmer-placeholder border border-[var(--border)] hidden sm:block" />
+    </div>
   </div>
 );
 
 function AppContent() {
-  const { currentRoute, navigate, searchParams } = useRouter();
+  const { currentRoute, navigate, searchParams, navigationDirection, navigationKey } = useRouter();
   const { language, t, languageSwitchTick } = useLanguage();
   const { visibleBanners, dismissBanner } = useNotifications();
   const { showToast } = useToast();
@@ -99,12 +111,58 @@ function AppContent() {
   const [isPageTransitioning, setIsPageTransitioning] = useState(false);
   const [isLanguageTransitioning, setIsLanguageTransitioning] = useState(false);
 
+  const pageTransitionClass =
+    navigationDirection === 'forward'
+      ? 'lv-page-forward'
+      : navigationDirection === 'back'
+      ? 'lv-page-back'
+      : 'lv-page-tab';
+
   useEffect(() => {
     if (languageSwitchTick === 0) return;
     setIsLanguageTransitioning(true);
-    const timer = window.setTimeout(() => setIsLanguageTransitioning(false), 280);
+    const timer = window.setTimeout(() => setIsLanguageTransitioning(false), 300);
     return () => window.clearTimeout(timer);
   }, [languageSwitchTick]);
+
+  // Smooth top progress indicator across every page navigation
+  const firstRouteRenderRef = useRef(true);
+  useEffect(() => {
+    if (firstRouteRenderRef.current) {
+      firstRouteRenderRef.current = false;
+      return;
+    }
+    setIsPageTransitioning(true);
+    const timer = window.setTimeout(() => setIsPageTransitioning(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [navigationKey]);
+
+  // Idle preload common public pages (skipped on Data Saver / slow 2G connections)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const navConn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (navConn?.saveData || navConn?.effectiveType === '2g' || navConn?.effectiveType === 'slow-2g') {
+      return;
+    }
+    const prefetchCore = () => {
+      void import('./components/views/DiscoverView');
+      void import('./components/views/ArtistsRosterView');
+      void import('./components/views/ChartsPromoView');
+      void import('./components/views/TrackPublicPageView');
+      void import('./components/views/ArtistPublicPageView');
+      void import('./components/views/AlbumPublicPageView');
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(prefetchCore, { timeout: 2600 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetchCore, 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [tourDismissedInSession, setTourDismissedInSession] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [standaloneGateBypassed, setStandaloneGateBypassed] = useState(false);
@@ -175,6 +233,7 @@ function AppContent() {
 
   useEffect(() => {
     if (isBottomPlayerActive) {
+      void import('./components/FullscreenPlayerModal');
       if (playerExitTimerRef.current) {
         window.clearTimeout(playerExitTimerRef.current);
         playerExitTimerRef.current = null;
@@ -309,7 +368,7 @@ function AppContent() {
     );
   }, [currentRoute.route, isApprovedArtistAccount]);
 
-  // Prompt incomplete Google / Phone / legacy accounts to pick gender, age, genres & artists before entering
+  // Prompt incomplete Google / email / legacy accounts to pick gender, age, genres & artists before entering
   useEffect(() => {
     if (!authReady || !currentUser || isAdmin) {
       setIsOnboardingOpen(false);
@@ -829,7 +888,7 @@ function AppContent() {
       {isMinimalPublicRoute ? (
         <main
           key={currentRoute.pathname}
-          className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 lv-page-enter ${
+          className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 ${pageTransitionClass} ${
             isLanguageTransitioning ? 'lv-lang-refresh' : ''
           } ${
             isPlayerMounted && !isPlayerExiting ? 'pb-36' : 'pb-16'
@@ -1020,7 +1079,10 @@ function AppContent() {
                 </div>
               )}
 
-              <div key={currentRoute.pathname} className={`lv-page-enter ${isLanguageTransitioning ? 'lv-lang-refresh' : ''}`}>
+              <div
+                key={currentRoute.pathname}
+                className={`${pageTransitionClass} ${isLanguageTransitioning ? 'lv-lang-refresh' : ''}`}
+              >
                 <Suspense fallback={<PageLoader />}>
                   {currentRoute.route === 'home' && (
                     <HomeView
@@ -1292,8 +1354,10 @@ export default function App() {
                   <AudioProvider>
                     <OfflineQueueProvider>
                       <CrashRecoveryHandler />
+                      <TapFeedbackLayer />
                       <InitialLoader />
                       <PwaInstallPrompt />
+                      <LogoutConfirmModal />
                       <AppContent />
                     </OfflineQueueProvider>
                   </AudioProvider>

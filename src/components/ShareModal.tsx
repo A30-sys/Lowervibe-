@@ -32,6 +32,7 @@ import {
   getShortTrackShareUrl,
   getTrackShareUrl,
 } from '../utils/shareLinks';
+import { VerifiedArtistBadge } from './common/VerifiedArtistBadge';
 import { SafeImage } from './SafeImage';
 
 export interface PromoSharePayload {
@@ -566,9 +567,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     </h4>
                     <p className="text-sm text-[var(--text-muted)] font-medium truncate mt-0.5 inline-flex items-center gap-1 max-w-full">
                       <span className="truncate">{displayArtistName}</span>
-                      {isVerifiedArtist && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
-                      )}
+                      {isVerifiedArtist && <VerifiedArtistBadge variant="icon" size="xs" />}
                     </p>
                     <p className="text-[11px] font-mono text-[var(--accent-text)] truncate mt-2">
                       {shortUrl}

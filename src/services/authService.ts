@@ -1,21 +1,17 @@
 import {
   browserLocalPersistence,
   browserSessionPersistence,
-  ConfirmationResult,
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
   indexedDBLocalPersistence,
   linkWithPopup,
-  PhoneAuthProvider,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
-  RecaptchaVerifier,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
-  signInWithPhoneNumber,
   unlink,
   updatePassword,
   updateProfile,
@@ -616,50 +612,6 @@ export async function sendPasswordReset(email: string): Promise<{ success: boole
 }
 
 /**
- * Phone Auth helpers (Invisible Recaptcha + OTP)
- */
-let activeRecaptcha: RecaptchaVerifier | null = null;
-
-export function clearRecaptchaVerifier() {
-  if (activeRecaptcha) {
-    try {
-      activeRecaptcha.clear();
-    } catch {}
-    activeRecaptcha = null;
-  }
-}
-
-export async function sendPhoneOtp(
-  fullPhoneE164: string,
-  containerId: string = 'lv-recaptcha-container'
-): Promise<{ success: boolean; confirmation?: ConfirmationResult; error?: string; errorCode?: string }> {
-  const clean = fullPhoneE164.replace(/\s+/g, '');
-  if (!/^\+[1-9]\d{6,14}$/.test(clean)) {
-    return { success: false, error: 'Enter a valid phone number with country code (e.g. +265991234567).' };
-  }
-
-  const rateError = checkClientRateLimit(`phone:${clean}`, 4, 60_000);
-  if (rateError) return { success: false, error: rateError };
-
-  try {
-    clearRecaptchaVerifier();
-    activeRecaptcha = new RecaptchaVerifier(auth, containerId, {
-      size: 'invisible',
-    });
-    const confirmation = await signInWithPhoneNumber(auth, clean, activeRecaptcha);
-    return { success: true, confirmation };
-  } catch (err) {
-    clearRecaptchaVerifier();
-    recordFailedAttempt(`phone:${clean}`, 4, 60_000);
-    return {
-      success: false,
-      error: mapFirebaseAuthError(err),
-      errorCode: extractAuthErrorCode(err),
-    };
-  }
-}
-
-/**
  * Reauthentication for sensitive changes (password, email, payout methods, delete account)
  */
 export async function reauthenticateUser(options: {
@@ -733,18 +685,6 @@ export async function deleteCurrentUserAccount(): Promise<{ success: boolean; er
       await deleteDoc(doc(db, 'users', uid));
     } catch {}
     await deleteUser(user);
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: mapFirebaseAuthError(err) };
-  }
-}
-
-export async function linkPhoneNumberCredential(verificationId: string, code: string): Promise<{ success: boolean; error?: string }> {
-  const user = auth.currentUser;
-  if (!user) return { success: false, error: 'Please sign in first.' };
-  try {
-    const cred = PhoneAuthProvider.credential(verificationId, code);
-    await reauthenticateWithCredential(user, cred);
     return { success: true };
   } catch (err) {
     return { success: false, error: mapFirebaseAuthError(err) };

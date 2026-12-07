@@ -1,6 +1,5 @@
 import {
   Check,
-  CheckCircle2,
   Edit3,
   Heart,
   MapPin,
@@ -21,8 +20,10 @@ import { Artist } from '../types';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { formatNumber, formatTime, getTrackDurationSeconds, getTrackLikeCount, isTrackLikedByUser } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
+import { triggerHaptic } from '../utils/haptics';
 import { getShortArtistShareUrl } from '../utils/shareLinks';
 import { extractArtistTags, getTrackSubTags, trackMatchesTag } from '../utils/tags';
+import { VerifiedArtistBadge } from './common/VerifiedArtistBadge';
 
 interface ArtistProfileModalProps {
   artist: Artist | null;
@@ -111,9 +112,9 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
               className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-[var(--border)] bg-[var(--surface-2)] shrink-0"
             />
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl font-extrabold text-[var(--text)] truncate">{safeName}</h2>
-                {isVerified && <CheckCircle2 className="w-5 h-5 text-[var(--accent-text)] shrink-0" />}
+                {isVerified && <VerifiedArtistBadge variant="chip" size="sm" animated />}
               </div>
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] flex-wrap">
                 {artist.location && (
@@ -160,6 +161,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
           <button
             type="button"
             onClick={() => {
+              triggerHaptic('tap');
               toggleFollowArtist(artist.id);
               showToast(
                 isFollowing
@@ -311,11 +313,18 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
           )}
 
           {artist.bio && (
-            <div className="space-y-1">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                {t('artist_about', 'About')}
-              </h3>
-              <p className="text-sm text-[var(--text)] leading-relaxed">{artist.bio}</p>
+            <div className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-2)]/65 border border-[var(--border)] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-extrabold font-heading text-[var(--text)]">
+                  {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
+                </h3>
+                <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                  {artistTracks.length} {artistTracks.length === 1 ? t('song_singular', 'release') : isNy ? 'nyimbo' : 'releases'}
+                </span>
+              </div>
+              <p className="text-[14px] text-[var(--text-dim)] leading-relaxed whitespace-pre-line">
+                {artist.bio}
+              </p>
             </div>
           )}
 

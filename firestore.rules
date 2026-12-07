@@ -174,10 +174,27 @@ service cloud.firestore {
     }
 
     function isValidArtistOwnerUpdate(data, prev) {
+      let hasConfig = exists(/databases/$(database)/documents/config/platform);
+      let autoVerifyEnabled = !hasConfig
+        || get(/databases/$(database)/documents/config/platform).data.get('autoVerifyArtists', true) == true;
+
       let autoEligibleApproved = data.get('isMonetized', false) == true
         && data.get('monetizationStatus', 'locked') == 'approved'
         && data.get('monetizationApprovedBy', '') == 'auto-eligibility'
         && meetsAutoEligibilityBaseline(prev);
+
+      let autoEligibleVerified = data.get('verified', false) == true
+        && data.get('isVerified', false) == true
+        && data.get('verifiedBy', '') == 'administration-auto'
+        && autoVerifyEnabled
+        && meetsAutoEligibilityBaseline(prev);
+
+      let verificationUnchanged = data.get('verified', false) == prev.get('verified', false)
+        && data.get('isVerified', false) == prev.get('isVerified', false)
+        && data.get('verifiedAt', '') == prev.get('verifiedAt', '')
+        && data.get('verifiedBy', '') == prev.get('verifiedBy', '')
+        && data.get('verificationToken', '') == prev.get('verificationToken', '')
+        && data.get('verificationTokenSignature', '') == prev.get('verificationTokenSignature', '');
 
       return data.diff(prev).affectedKeys().hasOnly([
         'ownerId',
@@ -193,6 +210,13 @@ service cloud.firestore {
         'storageBannerPath',
         'socials',
         'genres',
+        'verified',
+        'isVerified',
+        'verifiedAt',
+        'verifiedBy',
+        'verificationToken',
+        'verificationTokenSignature',
+        'verificationDetails',
         'isMonetized',
         'monetizationStatus',
         'monetizationApprovedAt',
@@ -211,6 +235,11 @@ service cloud.firestore {
         && (!('banner' in data) || (data.banner is string && data.banner.size() <= 4096))
         && (!('monetizationApprovalToken' in data) || (data.monetizationApprovalToken is string && data.monetizationApprovalToken.size() <= 128))
         && (!('monetizationTokenSignature' in data) || (data.monetizationTokenSignature is string && data.monetizationTokenSignature.size() <= 1024))
+        && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+        && (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 120))
+        && (!('verificationToken' in data) || (data.verificationToken is string && data.verificationToken.size() <= 128))
+        && (!('verificationTokenSignature' in data) || (data.verificationTokenSignature is string && data.verificationTokenSignature.size() <= 1024))
+        && (!('verificationDetails' in data) || data.verificationDetails is map)
         && (
           (
             data.get('isMonetized', false) == prev.get('isMonetized', false)
@@ -221,8 +250,7 @@ service cloud.firestore {
           )
           || autoEligibleApproved
         )
-        && data.get('verified', false) == prev.get('verified', false)
-        && data.get('isVerified', false) == prev.get('isVerified', false)
+        && (verificationUnchanged || autoEligibleVerified)
         && data.get('earningsBalanceMwk', 0) == prev.get('earningsBalanceMwk', 0)
         && (
           data.get('ownerId', '') == prev.get('ownerId', '')
@@ -433,6 +461,11 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'verified',
             'isVerified',
+            'verifiedAt',
+            'verifiedBy',
+            'verificationToken',
+            'verificationTokenSignature',
+            'verificationDetails',
             'isCertified',
             'isMonetized',
             'monetizationStatus',

@@ -1,7 +1,6 @@
 import {
   Activity,
   ArrowRight,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Disc,
@@ -26,6 +25,7 @@ import {
 import { Track } from '../../types';
 import { formatTime } from '../../utils/formatters';
 import { LazySlideImage } from '../common/LazySlideImage';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 
 interface FriendsActivityFeedProps {
   onSelectArtist: (artistId: string) => void;
@@ -317,7 +317,7 @@ export const FriendsActivityFeed: React.FC<FriendsActivityFeedProps> = ({
                             {act.artistName}
                           </span>
                           {act.isVerified && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+                            <VerifiedArtistBadge variant="icon" size="xs" />
                           )}
                         </div>
                         <span className="text-[10px] font-mono text-[#A0A0A8] truncate block">

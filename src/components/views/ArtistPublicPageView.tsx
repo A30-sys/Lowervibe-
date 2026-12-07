@@ -1,10 +1,9 @@
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
   ArrowLeft,
+  Calendar,
   Check,
-  CheckCircle2,
   Disc3,
-  Download,
   ExternalLink,
   Flag,
   Heart,
@@ -25,7 +24,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
-import { getOfflineCacheStats } from '../../services/audioStorage';
 import { db } from '../../services/firebase';
 import { Artist } from '../../types';
 import {
@@ -37,8 +35,10 @@ import {
 } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
+import { triggerHaptic } from '../../utils/haptics';
 import { applyArtistSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
 import { extractArtistTags, getTrackSubTags, trackMatchesTag } from '../../utils/tags';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 
 export const ArtistPublicPageView: React.FC = () => {
@@ -59,9 +59,6 @@ export const ArtistPublicPageView: React.FC = () => {
     setActiveShareArtist,
     setActiveDetailTrack,
     submitContentReportRecord,
-    activeBatchDownload,
-    downloadArtistCatalogOffline,
-    removeTracksOfflineBatch,
   } = useAudio();
   const { currentUser, toggleFollowArtist, toggleLikeTrack } = useAuth();
   const { showToast } = useToast();
@@ -71,27 +68,18 @@ export const ArtistPublicPageView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'popular' | 'releases' | 'albums' | 'about'>('popular');
   const [expandedAlbumId, setExpandedAlbumId] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string>('');
+  const [bioExpanded, setBioExpanded] = useState<boolean>(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportSending, setReportSending] = useState(false);
   const [fetchedArtist, setFetchedArtist] = useState<Artist | null>(null);
   const [isResolvingArtist, setIsResolvingArtist] = useState(false);
-  const [cachedTrackIds, setCachedTrackIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     setSelectedTag('');
+    setBioExpanded(false);
   }, [slug]);
-
-  useEffect(() => {
-    const syncCached = async () => {
-      const stats = await getOfflineCacheStats();
-      setCachedTrackIds(new Set(stats.entries.map((e) => e.trackId)));
-    };
-    void syncCached();
-    window.addEventListener('lowervibe:offline-cache-changed', syncCached);
-    return () => window.removeEventListener('lowervibe:offline-cache-changed', syncCached);
-  }, []);
 
   const normalizedSlug = (slug || '').trim().toLowerCase();
   const contextArtist = artists.find(
@@ -402,17 +390,19 @@ export const ArtistPublicPageView: React.FC = () => {
           </div>
 
           <div className="flex-1 min-w-0 text-center sm:text-left space-y-3 pt-1">
-            <div className="space-y-1.5">
-              {isVerified && (
-                <div className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--accent-text)]">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isNy ? 'Woimba Wotsimikizika' : 'Verified Artist'}</span>
-                </div>
-              )}
+            <div className="space-y-2">
               <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap">
                 <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold font-heading tracking-tight text-[var(--text)] leading-[1.06] break-words">
                   {safeName}
                 </h1>
+                {isVerified && (
+                  <VerifiedArtistBadge
+                    variant="chip"
+                    size="md"
+                    animated
+                    className="mt-0.5"
+                  />
+                )}
               </div>
 
             <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap text-xs sm:text-sm text-[var(--text-muted)]">
@@ -500,7 +490,10 @@ export const ArtistPublicPageView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-1 relative">
             <button
               type="button"
-              onClick={handlePlayPopular}
+              onClick={() => {
+                triggerHaptic('tap');
+                handlePlayPopular();
+              }}
               className="px-5 h-11 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center gap-2 hover:brightness-95 transition cursor-pointer"
             >
               {currentTrack && popularTracks.some((t) => t.id === currentTrack.id) && isPlaying ? (
@@ -518,7 +511,10 @@ export const ArtistPublicPageView: React.FC = () => {
 
             <button
               type="button"
-              onClick={handleShufflePlay}
+              onClick={() => {
+                triggerHaptic('tap');
+                handleShufflePlay();
+              }}
               className="px-4 h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-sm font-semibold text-[var(--text)] flex items-center gap-2 transition cursor-pointer"
             >
               <Shuffle className="w-4 h-4" />
@@ -528,6 +524,7 @@ export const ArtistPublicPageView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                triggerHaptic('tap');
                 toggleFollowArtist(artist.id);
                 if (currentUser) {
                   showToast(
@@ -541,7 +538,7 @@ export const ArtistPublicPageView: React.FC = () => {
                   );
                 }
               }}
-              className={`px-5 h-11 rounded-xl border text-sm font-bold flex items-center gap-2 transition active:scale-95 cursor-pointer ${
+              className={`px-5 h-11 rounded-xl border text-sm font-bold flex items-center gap-2 transition cursor-pointer ${
                 isFollowing
                   ? 'bg-[var(--surface-2)] border-[var(--accent)] text-[var(--accent-text)]'
                   : 'bg-[var(--surface-2)] border-[var(--border-strong)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]'
@@ -551,92 +548,12 @@ export const ArtistPublicPageView: React.FC = () => {
               <span>{isFollowing ? t('following', 'Following') : t('follow', 'Follow')}</span>
             </button>
 
-            {(() => {
-              const downloadableCatalog = artistTracks.filter(
-                (tr) => tr.downloadable !== false && Boolean(tr.audioUrl)
-              );
-              if (downloadableCatalog.length === 0) return null;
-              const cachedCount = downloadableCatalog.filter((tr) => cachedTrackIds.has(tr.id)).length;
-              const remaining = downloadableCatalog.length - cachedCount;
-              const isSyncing = Boolean(
-                activeBatchDownload &&
-                  !activeBatchDownload.isComplete &&
-                  activeBatchDownload.id === `artist-${artist.id}`
-              );
-
-              if (isSyncing && activeBatchDownload) {
-                return (
-                  <button
-                    type="button"
-                    disabled
-                    className="px-4 h-11 rounded-xl bg-[var(--accent)]/15 border border-[var(--accent)]/50 text-xs font-bold text-[var(--accent-text)] flex items-center gap-2 tabular-nums whitespace-nowrap"
-                  >
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>
-                      {t('syncing_offline_progress', 'Saving offline {completed}/{total}', {
-                        completed: activeBatchDownload.completed,
-                        total: activeBatchDownload.total,
-                      })}
-                    </span>
-                  </button>
-                );
-              }
-
-              if (remaining === 0) {
-                return (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const removed = await removeTracksOfflineBatch(
-                        downloadableCatalog.map((tr) => tr.id)
-                      );
-                      if (removed > 0) {
-                        showToast(
-                          isNy
-                            ? `Nyimbo ${removed} zachotsedwa pafoni`
-                            : `Removed ${removed} offline releases`
-                        );
-                      }
-                    }}
-                    className="px-4 h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--accent)]/50 hover:border-[var(--danger)] text-xs font-bold text-[var(--accent-text)] hover:text-[var(--danger)] flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
-                    title={t('remove_offline_batch', 'Remove offline')}
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>
-                      {t('releases_saved_offline', 'Releases saved')} ({cachedCount})
-                    </span>
-                  </button>
-                );
-              }
-
-              return (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const res = await downloadArtistCatalogOffline(artist, downloadableCatalog);
-                    if (!res.blockedReason && res.saved > 0) {
-                      showToast(
-                        isNy
-                          ? `Nyimbo ${res.saved} za ${safeName} zasungidwa pafoni`
-                          : `Saved ${res.saved} release${res.saved === 1 ? '' : 's'} by ${safeName} offline`
-                      );
-                    }
-                  }}
-                  className="px-4 h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] flex items-center gap-2 transition cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-4 h-4 text-[var(--accent-text)]" />
-                  <span>
-                    {cachedCount > 0
-                      ? t('sync_remaining_offline', 'Sync {count} offline', { count: remaining })
-                      : t('save_releases_offline', 'Save releases offline')}
-                  </span>
-                </button>
-              );
-            })()}
-
             <button
               type="button"
-              onClick={handleShareProfile}
+              onClick={() => {
+                triggerHaptic('tap');
+                handleShareProfile();
+              }}
               aria-label={t('share', 'Share artist')}
               className="w-11 h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] flex items-center justify-center transition cursor-pointer"
             >
@@ -646,7 +563,10 @@ export const ArtistPublicPageView: React.FC = () => {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setMenuOpen((prev) => !prev);
+                }}
                 aria-label={isNy ? 'Zochita zina' : 'More options'}
                 className="w-11 h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] flex items-center justify-center transition cursor-pointer"
               >
@@ -699,155 +619,258 @@ export const ArtistPublicPageView: React.FC = () => {
         ))}
       </div>
 
-      {/* Tab 1: Popular Tracks */}
+      {/* Tab 1: Popular Tracks + Smart Bio Sidebar Column */}
       {activeTab === 'popular' && (
-        <section className="space-y-2">
-          {popularTracks.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center text-sm text-[var(--text-muted)] space-y-2">
-              <p>
-                {selectedTag
-                  ? isNy
-                    ? `Palibe nyimbo zokhala ndi tag ya "${selectedTag}".`
-                    : `No tracks tagged "${selectedTag}" for this artist.`
-                  : isNy
-                  ? 'Palibe nyimbo zotulutsidwa pakadali pano.'
-                  : 'No songs released yet.'}
-              </p>
-              {selectedTag && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedTag('')}
-                  className="text-xs font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
-                >
-                  {isNy ? 'Onani nyimbo zonse' : 'Show all tracks'}
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] divide-y divide-[var(--border)] overflow-hidden">
-              {popularTracks.map((track, idx) => {
-                const isCurrent = currentTrack?.id === track.id;
-                const isLiked = isTrackLikedByUser(track, currentUser);
-                const likes = getTrackLikeCount(track);
-                const dur = getTrackDurationSeconds(track);
-                const subTags = getTrackSubTags(track);
-
-                return (
-                  <div
-                    key={track.id}
-                    onClick={() => (isCurrent ? togglePlayPause() : playTrack(track))}
-                    className={`group p-3.5 flex items-center gap-3.5 cursor-pointer transition ${
-                      isCurrent ? 'bg-[var(--surface-2)]' : 'hover:bg-[var(--surface-2)]/70'
-                    }`}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-8 space-y-2">
+            {popularTracks.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center text-sm text-[var(--text-muted)] space-y-2">
+                <p>
+                  {selectedTag
+                    ? isNy
+                      ? `Palibe nyimbo zokhala ndi tag ya "${selectedTag}".`
+                      : `No tracks tagged "${selectedTag}" for this artist.`
+                    : isNy
+                    ? 'Palibe nyimbo zotulutsidwa pakadali pano.'
+                    : 'No songs released yet.'}
+                </p>
+                {selectedTag && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTag('')}
+                    className="text-xs font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
                   >
-                    <span
-                      className={`w-6 text-center text-xs font-mono tabular-nums ${
-                        isCurrent ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text-muted)]'
+                    {isNy ? 'Onani nyimbo zonse' : 'Show all tracks'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] divide-y divide-[var(--border)] overflow-hidden">
+                {popularTracks.map((track, idx) => {
+                  const isCurrent = currentTrack?.id === track.id;
+                  const isLiked = isTrackLikedByUser(track, currentUser);
+                  const likes = getTrackLikeCount(track);
+                  const dur = getTrackDurationSeconds(track);
+                  const subTags = getTrackSubTags(track);
+
+                  return (
+                    <div
+                      key={track.id}
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        if (isCurrent) togglePlayPause();
+                        else playTrack(track);
+                      }}
+                      className={`group p-3.5 flex items-center gap-3.5 cursor-pointer transition ${
+                        isCurrent ? 'bg-[var(--surface-2)]' : 'hover:bg-[var(--surface-2)]/70'
                       }`}
                     >
-                      {idx + 1}
-                    </span>
-
-                    <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
-                      <SafeImage src={track.coverArt} alt={track.title} className="w-full h-full object-cover" />
-                      <div
-                        className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${
-                          isCurrent && isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      <span
+                        className={`w-6 text-center text-xs font-mono tabular-nums ${
+                          isCurrent ? 'text-[var(--accent-text)] font-bold' : 'text-[var(--text-muted)]'
                         }`}
                       >
-                        <div className="w-7 h-7 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center">
-                          {isCurrent && isPlaying ? (
-                            <Pause className="w-3.5 h-3.5 fill-current" />
-                          ) : (
-                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                          )}
+                        {idx + 1}
+                      </span>
+
+                      <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
+                        <SafeImage src={track.coverArt} alt={track.title} className="w-full h-full object-cover" />
+                        <div
+                          className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${
+                            isCurrent && isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                          }`}
+                        >
+                          <div className="w-7 h-7 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center">
+                            {isCurrent && isPlaying ? (
+                              <Pause className="w-3.5 h-3.5 fill-current" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/tracks/${encodeURIComponent(track.id)}`);
+                          }}
+                          className="text-sm font-bold text-[var(--text)] hover:text-[var(--accent-text)] truncate block max-w-full text-left cursor-pointer"
+                        >
+                          {track.title}
+                        </button>
+                        <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
+                          {track.genre && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedTag((prev) =>
+                                  prev.toLowerCase() === track.genre.toLowerCase() ? '' : track.genre
+                                );
+                              }}
+                              className="hover:text-[var(--accent-text)] font-medium cursor-pointer"
+                            >
+                              {translateGenreCategory(track.genre || 'Music', language)}
+                            </button>
+                          )}
+                          {subTags.slice(0, 2).map((sub) => (
+                            <button
+                              key={sub}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedTag((prev) =>
+                                  prev.toLowerCase() === sub.toLowerCase() ? '' : sub
+                                );
+                              }}
+                              className="text-[11px] font-medium text-[var(--text-dim)] hover:text-[var(--accent-text)] cursor-pointer"
+                            >
+                              #{sub}
+                            </button>
+                          ))}
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {t('plays_count', `${formatNumber(track.plays || 0)} plays`, {
+                              count: formatNumber(track.plays || 0),
+                            })}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span className="hidden sm:inline text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                        {formatTime(dur)}
+                      </span>
+
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          navigate(`/tracks/${encodeURIComponent(track.id)}`);
+                          triggerHaptic('tap');
+                          toggleLikeTrack(track.id);
                         }}
-                        className="text-sm font-bold text-[var(--text)] hover:text-[var(--accent-text)] truncate block max-w-full text-left cursor-pointer"
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1 cursor-pointer min-h-[36px] ${
+                          isLiked ? 'text-rose-500' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                        }`}
                       >
-                        {track.title}
+                        <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500' : ''}`} />
+                        <span className="tabular-nums">{likes}</span>
                       </button>
-                      <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
-                        {track.genre && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedTag((prev) =>
-                                prev.toLowerCase() === track.genre.toLowerCase() ? '' : track.genre
-                              );
-                            }}
-                            className="hover:text-[var(--accent-text)] font-medium cursor-pointer"
-                          >
-                            {translateGenreCategory(track.genre || 'Music', language)}
-                          </button>
-                        )}
-                        {subTags.slice(0, 2).map((sub) => (
-                          <button
-                            key={sub}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedTag((prev) =>
-                                prev.toLowerCase() === sub.toLowerCase() ? '' : sub
-                              );
-                            }}
-                            className="px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[10.5px] font-medium text-[var(--text-dim)] hover:border-[var(--accent)] hover:text-[var(--accent-text)] cursor-pointer"
-                          >
-                            #{sub}
-                          </button>
-                        ))}
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          {t('plays_count', `${formatNumber(track.plays || 0)} plays`, {
-                            count: formatNumber(track.plays || 0),
-                          })}
-                        </span>
-                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveDetailTrack(track);
+                        }}
+                        className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] px-2 py-1.5 rounded-lg cursor-pointer min-h-[36px]"
+                      >
+                        {isNy ? 'Zambiri' : 'Details'}
+                      </button>
                     </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
-                    <span className="hidden sm:inline text-xs font-mono text-[var(--text-muted)] tabular-nums">
-                      {formatTime(dur)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleLikeTrack(track.id);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1 cursor-pointer ${
-                        isLiked ? 'text-rose-500' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500' : ''}`} />
-                      <span className="tabular-nums">{likes}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActiveDetailTrack(track);
-                      }}
-                      className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] px-2 py-1 cursor-pointer"
-                    >
-                      {isNy ? 'Zambiri' : 'Details'}
-                    </button>
-                  </div>
-                );
-              })}
+          {/* Smart Bio & Artist Identity Column */}
+          <aside className="lg:col-span-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-extrabold font-heading tracking-tight text-[var(--text)]">
+                {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
+              </h2>
+              {isVerified && <VerifiedArtistBadge variant="chip" size="xs" animated />}
             </div>
-          )}
+
+            <div className="space-y-2.5">
+              <p
+                className={`text-[14.5px] text-[var(--text-dim)] leading-[1.65] whitespace-pre-line ${
+                  !bioExpanded && (artist.bio?.length || 0) > 220 ? 'line-clamp-5' : ''
+                }`}
+              >
+                {artist.bio?.trim()
+                  ? artist.bio
+                  : isNy
+                  ? 'Woimbayu sanaike mbiri yake pakadali pano.'
+                  : `${safeName} shares original releases and sessions directly with listeners on LOWERVIBE.`}
+              </p>
+              {(artist.bio?.length || 0) > 220 && (
+                <button
+                  type="button"
+                  onClick={() => setBioExpanded((prev) => !prev)}
+                  className="text-xs font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
+                >
+                  {bioExpanded
+                    ? isNy
+                      ? 'Bisani zina'
+                      : 'Show less'
+                    : isNy
+                    ? 'Werengani zonse'
+                    : 'Read full bio'}
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] text-xs">
+              {locationText && (
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)]">{isNy ? 'Malo' : 'Based in'}</span>
+                  <span className="font-semibold text-[var(--text)] text-right truncate">
+                    {locationText}
+                  </span>
+                </div>
+              )}
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <span className="text-[var(--text-muted)]">{isNy ? 'Omvera pamwezi' : 'Monthly listeners'}</span>
+                <span className="font-mono font-bold tabular-nums text-[var(--text)]">
+                  {formatNumber(monthlyListeners)}
+                </span>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <span className="text-[var(--text-muted)]">{isNy ? 'Otsatira' : 'Followers'}</span>
+                <span className="font-mono font-bold tabular-nums text-[var(--text)]">
+                  {formatNumber(followersCount)}
+                </span>
+              </div>
+              {artist.joinedDate && (
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)]">{isNy ? 'Analowa' : 'Joined'}</span>
+                  <span className="font-mono tabular-nums text-[var(--text)]">
+                    {new Date(artist.joinedDate).toLocaleDateString(isNy ? 'en-MW' : 'en-GB', {
+                      year: 'numeric',
+                      month: 'short',
+                    })}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {socials.length > 0 && (
+              <div className="pt-2 border-t border-[var(--border)] space-y-2.5">
+                <p className="text-xs font-bold text-[var(--text-muted)]">
+                  {isNy ? 'Maulalo a Woimba' : 'Links'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {socials.map(([label, href]) => (
+                    <a
+                      key={label}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      role="button"
+                      className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 capitalize"
+                    >
+                      <span>{label}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </aside>
         </section>
       )}
 
@@ -1129,50 +1152,131 @@ export const ArtistPublicPageView: React.FC = () => {
         </section>
       )}
 
-      {/* Tab 3: About */}
+      {/* Tab 3: Smart Editorial Bio & Profile Column */}
       {activeTab === 'about' && (
-        <section className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-6 space-y-5 max-w-2xl">
-          <div className="space-y-2">
-            <h2 className="text-base font-bold text-[var(--text)]">{isNy ? 'Mbiri ya Woimba' : 'Bio'}</h2>
-            <p className="text-sm text-[var(--text-muted)] leading-relaxed whitespace-pre-line">
-              {artist.bio?.trim()
-                ? artist.bio
-                : isNy
-                ? 'Woimbayu sanaike mbiri yake pakadali pano.'
-                : 'This artist has not added a bio yet.'}
-            </p>
-          </div>
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-7 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-6 sm:p-7 space-y-5">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h2 className="text-lg font-extrabold font-heading text-[var(--text)] tracking-tight">
+                  {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {isNy ? `Moyo ndi nyimbo za ${safeName}` : `Story & creative background of ${safeName}`}
+                </p>
+              </div>
+              {isVerified && <VerifiedArtistBadge variant="chip" size="sm" animated />}
+            </div>
 
-          {socials.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-[var(--border)]">
-              <h3 className="text-sm font-bold text-[var(--text)]">{isNy ? 'Maulalo' : 'Links'}</h3>
-              <div className="flex flex-wrap gap-2">
-                {socials.map(([label, href]) => (
-                  <a
-                    key={label}
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 capitalize"
-                  >
-                    <span>{label}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+            <div className="pt-4 border-t border-[var(--border)]">
+              <p className="text-[15px] sm:text-base text-[var(--text)] leading-[1.72] max-w-[65ch] whitespace-pre-line">
+                {artist.bio?.trim()
+                  ? artist.bio
+                  : isNy
+                  ? 'Woimbayu sanaike mbiri yake pakadali pano.'
+                  : 'This artist has not added a bio yet.'}
+              </p>
+            </div>
+
+            {artistTags.length > 0 && (
+              <div className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">
+                <span className="font-semibold text-[var(--text)]">
+                  {isNy ? 'Mitundu ya nyimbo:' : 'Sound & Genres:'}
+                </span>
+                {artistTags.map((tagItem, i) => (
+                  <React.Fragment key={tagItem.key}>
+                    {i > 0 && <span aria-hidden="true">·</span>}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTag(tagItem.tag);
+                        setActiveTab('popular');
+                      }}
+                      className="hover:text-[var(--accent-text)] font-medium cursor-pointer"
+                    >
+                      {tagItem.kind === 'genre'
+                        ? translateGenreCategory(tagItem.tag, language)
+                        : `#${tagItem.tag}`}
+                    </button>
+                  </React.Fragment>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {artist.joinedDate && (
-            <div className="text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--border)]">
-              {isNy ? 'Analowa pa LOWERVIBE pa ' : 'Joined LOWERVIBE on '}
-              {new Date(artist.joinedDate).toLocaleDateString(isNy ? 'en-MW' : 'en-GB', {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-              })}
+          <div className="lg:col-span-5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-6 space-y-5">
+            <h3 className="text-sm font-extrabold font-heading text-[var(--text)]">
+              {isNy ? 'Zambiri za Woimba' : 'Profile Overview'}
+            </h3>
+
+            <div className="divide-y divide-[var(--border)] text-xs sm:text-[13px]">
+              {locationText && (
+                <div className="py-3 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>{isNy ? 'Malo' : 'Origin'}</span>
+                  </span>
+                  <span className="font-semibold text-[var(--text)] text-right">{locationText}</span>
+                </div>
+              )}
+              <div className="py-3 flex items-center justify-between gap-3">
+                <span className="text-[var(--text-muted)]">{isNy ? 'Omvera pamwezi' : 'Monthly listeners'}</span>
+                <span className="font-mono font-bold tabular-nums text-[var(--text)]">
+                  {formatNumber(monthlyListeners)}
+                </span>
+              </div>
+              <div className="py-3 flex items-center justify-between gap-3">
+                <span className="text-[var(--text-muted)]">{isNy ? 'Otsatira' : 'Followers'}</span>
+                <span className="font-mono font-bold tabular-nums text-[var(--text)]">
+                  {formatNumber(followersCount)}
+                </span>
+              </div>
+              <div className="py-3 flex items-center justify-between gap-3">
+                <span className="text-[var(--text-muted)]">{isNy ? 'Nyimbo zonse' : 'Releases'}</span>
+                <span className="font-mono font-bold tabular-nums text-[var(--text)]">
+                  {artistTracks.length}
+                </span>
+              </div>
+              {artist.joinedDate && (
+                <div className="py-3 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>{isNy ? 'Analowa' : 'Member since'}</span>
+                  </span>
+                  <span className="font-mono tabular-nums text-[var(--text)]">
+                    {new Date(artist.joinedDate).toLocaleDateString(isNy ? 'en-MW' : 'en-GB', {
+                      year: 'numeric',
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </span>
+                </div>
+              )}
             </div>
-          )}
+
+            {socials.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
+                <h4 className="text-xs font-bold text-[var(--text-muted)]">
+                  {isNy ? 'Maulalo' : 'Connect'}
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  {socials.map(([label, href]) => (
+                    <a
+                      key={label}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      role="button"
+                      className="px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 capitalize"
+                    >
+                      <span>{label}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </section>
       )}
 

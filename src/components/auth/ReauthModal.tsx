@@ -143,8 +143,8 @@ export const ReauthModal: React.FC = () => {
           <div className="space-y-3">
             <p className="text-xs text-[var(--text-muted)]">
               {isNy
-                ? 'Munalowa ndi nambala ya foni. Dinani pitilizani kuti mutsimikizire.'
-                : 'You are signed in with phone OTP. Tap confirm to proceed with this action.'}
+                ? 'Dinani pitilizani kuti mutsimikizire kuchita zimenezi.'
+                : 'Tap continue to confirm and proceed with this action.'}
             </p>
             <button
               type="button"

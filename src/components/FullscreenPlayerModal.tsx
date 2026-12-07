@@ -123,17 +123,23 @@ export const FullscreenPlayerModal: React.FC = () => {
   const setActiveTab = setFullscreenPlayerTab;
   const [commentText, setCommentText] = useState('');
   const [isClosing, setIsClosing] = useState(false);
+  const [closingFromDrag, setClosingFromDrag] = useState(false);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [dragOffset, setDragOffset] = useState<number>(0);
   const modalScrollRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const closeRafRef = useRef<number | null>(null);
   const sheetDragRef = useRef<{
     pointerId: number;
     startY: number;
     startX: number;
+    lastY: number;
+    lastTime: number;
+    velocityY: number;
     startTime: number;
     active: boolean;
     fromHandle: boolean;
+    latched: boolean;
   } | null>(null);
   const [artSwipeX, setArtSwipeX] = useState<number>(0);
   const [isArtDragging, setIsArtDragging] = useState<boolean>(false);
@@ -196,7 +202,7 @@ export const FullscreenPlayerModal: React.FC = () => {
       active = false;
       controller.abort();
     };
-  }, [isFullscreenPlayerOpen, currentTrack?.id, isLyricsExpanded, activeTab, lyricsRetryTick]);
+  }, [isFullscreenPlayerOpen, currentTrack?.id, currentTrack?.lyrics, isLyricsExpanded, activeTab, lyricsRetryTick]);
 
   // Extract dominant color from album cover for background tint
   useEffect(() => {
@@ -218,26 +224,52 @@ export const FullscreenPlayerModal: React.FC = () => {
 
   useEffect(() => {
     if (isFullscreenPlayerOpen) {
+      if (closeRafRef.current !== null) {
+        window.cancelAnimationFrame(closeRafRef.current);
+        closeRafRef.current = null;
+      }
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       setIsClosing(false);
+      setClosingFromDrag(false);
       setDragOffset(0);
       setIsDraggingSheet(false);
     }
   }, [isFullscreenPlayerOpen]);
 
-  const requestClose = () => {
+  const requestClose = (fromDrag = false) => {
     if (isClosing) return;
     triggerHaptic('dismiss');
+    const shouldGlideFromDrag = fromDrag === true && dragOffset > 8;
     setIsDraggingSheet(false);
-    setDragOffset(0);
+    setClosingFromDrag(shouldGlideFromDrag);
     setIsClosing(true);
+
+    if (shouldGlideFromDrag) {
+      const targetY = typeof window !== 'undefined' ? window.innerHeight + 36 : 940;
+      if (closeRafRef.current !== null) {
+        window.cancelAnimationFrame(closeRafRef.current);
+      }
+      closeRafRef.current = window.requestAnimationFrame(() => {
+        closeRafRef.current = null;
+        setDragOffset(targetY);
+      });
+    } else {
+      setDragOffset(0);
+    }
+
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
     }
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
       setIsClosing(false);
+      setClosingFromDrag(false);
+      setDragOffset(0);
       setIsFullscreenPlayerOpen(false);
-    }, 220);
+    }, 250);
   };
 
   useEffect(() => {
@@ -303,6 +335,9 @@ export const FullscreenPlayerModal: React.FC = () => {
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
+      if (closeRafRef.current !== null) {
+        window.cancelAnimationFrame(closeRafRef.current);
+      }
     };
   }, []);
 
@@ -326,13 +361,18 @@ export const FullscreenPlayerModal: React.FC = () => {
     const scrollTop = modalScrollRef.current?.scrollTop || 0;
     if (!isPullZone && scrollTop > 4) return;
 
+    const now = performance.now();
     sheetDragRef.current = {
       pointerId: e.pointerId,
       startY: e.clientY,
       startX: e.clientX,
-      startTime: Date.now(),
+      lastY: e.clientY,
+      lastTime: now,
+      velocityY: 0,
+      startTime: now,
       active: false,
       fromHandle: isPullZone,
+      latched: false,
     };
   };
 
@@ -346,19 +386,30 @@ export const FullscreenPlayerModal: React.FC = () => {
       return;
     }
 
+    const now = performance.now();
+    const dt = Math.max(8, now - drag.lastTime);
+    const instantVel = (e.clientY - drag.lastY) / dt;
+    drag.velocityY = drag.velocityY * 0.45 + instantVel * 0.55;
+    drag.lastY = e.clientY;
+    drag.lastTime = now;
+
     const dy = e.clientY - drag.startY;
     const dx = e.clientX - drag.startX;
 
     if (!drag.active) {
-      if (dy < 8) return;
-      if (!drag.fromHandle && Math.abs(dx) > Math.abs(dy)) {
-        sheetDragRef.current = null;
-        return;
-      }
-      const scrollTop = modalScrollRef.current?.scrollTop || 0;
-      if (!drag.fromHandle && scrollTop > 4) {
-        sheetDragRef.current = null;
-        return;
+      if (drag.fromHandle) {
+        if (Math.abs(dy) < 5) return;
+      } else {
+        if (dy < 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 0.95) {
+          sheetDragRef.current = null;
+          return;
+        }
+        const scrollTop = modalScrollRef.current?.scrollTop || 0;
+        if (scrollTop > 4) {
+          sheetDragRef.current = null;
+          return;
+        }
       }
       drag.active = true;
       setIsDraggingSheet(true);
@@ -367,8 +418,15 @@ export const FullscreenPlayerModal: React.FC = () => {
       } catch {}
     }
 
-    const clamped = Math.max(0, dy);
-    setDragOffset(clamped);
+    // Natural 1:1 downward slide with soft upward elastic feedback
+    const nextOffset = dy < 0 ? Math.max(-32, dy * 0.16) : dy;
+    if (nextOffset >= 84 && !drag.latched) {
+      drag.latched = true;
+      triggerHaptic('tick');
+    } else if (nextOffset < 72 && drag.latched) {
+      drag.latched = false;
+    }
+    setDragOffset(nextOffset);
   };
 
   const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -381,13 +439,10 @@ export const FullscreenPlayerModal: React.FC = () => {
       }
     } catch {}
 
-    const elapsed = Math.max(1, Date.now() - drag.startTime);
-    const dy = Math.max(0, e.clientY - drag.startY);
-    const velocity = dy / elapsed;
-
-    if (drag.active && (dy >= 92 || (dy >= 42 && velocity >= 0.42))) {
+    const dy = e.clientY - drag.startY;
+    if (drag.active && (dy >= 84 || (dy >= 28 && drag.velocityY >= 0.35))) {
       sheetDragRef.current = null;
-      requestClose();
+      requestClose(true);
       return;
     }
 
@@ -399,7 +454,12 @@ export const FullscreenPlayerModal: React.FC = () => {
   const handleSheetPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = sheetDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
+    const dy = e.clientY - drag.startY;
     sheetDragRef.current = null;
+    if (drag.active && dy >= 110) {
+      requestClose(true);
+      return;
+    }
     setIsDraggingSheet(false);
     setDragOffset(0);
   };
@@ -640,73 +700,102 @@ export const FullscreenPlayerModal: React.FC = () => {
       : []),
   ];
 
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight || 800 : 800;
+  const backdropOpacity = isClosing && !closingFromDrag
+    ? 0
+    : Math.max(0, Math.min(1, 1 - Math.max(0, dragOffset) / (viewportHeight * 0.78)));
+
   return (
-    <div
-      ref={modalScrollRef}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Full screen music player"
-      className={`fixed inset-0 z-50 bg-[#0A0B0A] text-[#F4F5F3] flex flex-col justify-between p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom,0px))] select-none overflow-y-auto ${
-        isClosing
-          ? 'animate-sheet-slide-down pointer-events-none'
-          : !isDraggingSheet && dragOffset === 0
-          ? 'animate-sheet-slide-up'
-          : ''
-      } ${dragOffset > 16 ? 'rounded-t-[28px]' : ''}`}
-      style={{
-        transform:
-          dragOffset > 0
-            ? `translate3d(0, ${dragOffset}px, 0) scale(${Math.max(
-                0.955,
-                1 - dragOffset / 2400
-              )})`
-            : undefined,
-        opacity: dragOffset > 0 ? Math.max(0.28, 1 - dragOffset / 540) : undefined,
-        transition: isDraggingSheet
-          ? 'none'
-          : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
-      }}
-      onPointerDown={handleSheetPointerDown}
-      onPointerMove={handleSheetPointerMove}
-      onPointerUp={handleSheetPointerUp}
-      onPointerCancel={handleSheetPointerCancel}
-    >
-      {/* Dynamic cover tint + high-contrast dark scrim */}
+    <div className="fixed inset-0 z-50 pointer-events-none">
+      {/* Live fading backdrop scrim behind pulled player */}
       <div
-        className="fixed inset-0 pointer-events-none transition-all duration-500"
-        style={{
-          background: `radial-gradient(circle at 50% 18%, ${palette.primary} 0%, ${palette.secondary} 36%, rgba(10, 11, 10, 0.94) 72%, #0A0B0A 100%)`,
-        }}
+        aria-hidden="true"
+        className={`fixed inset-0 bg-black/80 backdrop-blur-sm pointer-events-none ${
+          isDraggingSheet ? 'transition-none' : 'transition-opacity duration-250 ease-out'
+        }`}
+        style={{ opacity: backdropOpacity }}
       />
 
-      {/* Top Pull-Down Grab Zone & Header */}
       <div
-        data-sheet-pull-handle="true"
-        className="relative z-10 w-full max-w-lg mx-auto space-y-2.5 touch-none cursor-grab active:cursor-grabbing"
+        ref={modalScrollRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Full screen music player"
+        className={`fixed inset-0 bg-[#0A0B0A] text-[#F4F5F3] flex flex-col justify-between p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom,0px))] select-none overflow-y-auto overscroll-y-contain ${
+          isClosing && !closingFromDrag
+            ? 'animate-sheet-slide-down pointer-events-none'
+            : !isDraggingSheet && dragOffset === 0 && !closingFromDrag
+            ? 'animate-sheet-slide-up pointer-events-auto'
+            : closingFromDrag
+            ? 'pointer-events-none'
+            : 'pointer-events-auto'
+        } ${dragOffset > 10 ? 'rounded-t-[28px] shadow-[0_-20px_60px_rgba(0,0,0,0.75)]' : ''}`}
+        style={{
+          transform:
+            dragOffset !== 0
+              ? `translate3d(0, ${dragOffset}px, 0) scale(${
+                  dragOffset > 0 ? Math.max(0.955, 1 - dragOffset / 2800) : 1
+                })`
+              : undefined,
+          opacity: closingFromDrag
+            ? 0
+            : dragOffset > 0
+            ? Math.max(0.45, 1 - dragOffset / (viewportHeight * 1.1))
+            : undefined,
+          transition: isDraggingSheet
+            ? 'none'
+            : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 230ms ease, border-radius 180ms ease',
+          willChange: 'transform, opacity',
+        }}
+        onPointerDown={handleSheetPointerDown}
+        onPointerMove={handleSheetPointerMove}
+        onPointerUp={handleSheetPointerUp}
+        onPointerCancel={handleSheetPointerCancel}
       >
-        <div className="flex justify-center pt-0.5 pb-1">
-          <button
-            type="button"
-            data-sheet-pull-handle="true"
-            onClick={requestClose}
-            aria-label={t('close_player', 'Minimize player')}
-            title={isNy ? 'Kokani pansi kapena dinani' : 'Pull down or click to minimize'}
-            className="px-8 py-1.5 rounded-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF3D]"
-          >
-            <span className="block w-12 h-1.5 rounded-full bg-white/30 hover:bg-white/55 transition-colors" />
-          </button>
-        </div>
+        {/* Dynamic cover tint + high-contrast dark scrim */}
+        <div
+          className="fixed inset-0 pointer-events-none transition-all duration-500"
+          style={{
+            background: `radial-gradient(circle at 50% 18%, ${palette.primary} 0%, ${palette.secondary} 36%, rgba(10, 11, 10, 0.94) 72%, #0A0B0A 100%)`,
+          }}
+        />
 
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={requestClose}
-            className="rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
-            title={isNy ? 'Chepetsani choleretsa' : 'Minimize player'}
-            aria-label={t('close_player')}
-          >
-            <ChevronDown className="w-5 h-5" />
-          </button>
+        {/* Top Pull-Down Grab Zone & Header */}
+        <div
+          data-sheet-pull-handle="true"
+          className="relative z-10 w-full max-w-lg mx-auto space-y-2.5 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="flex justify-center pt-0.5 pb-1">
+            <button
+              type="button"
+              data-sheet-pull-handle="true"
+              onClick={() => requestClose(false)}
+              aria-label={t('close_player', 'Minimize player')}
+              title={isNy ? 'Kokani pansi kapena dinani' : 'Pull down or click to minimize'}
+              className="lv-no-press px-10 py-2 rounded-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF3D]"
+            >
+              <span
+                className={`block h-1.5 rounded-full transition-all duration-200 ${
+                  dragOffset >= 84
+                    ? 'w-14 bg-[#C6FF3D]'
+                    : isDraggingSheet
+                    ? 'w-14 bg-white/60'
+                    : 'w-12 bg-white/30 hover:bg-white/55'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => requestClose(false)}
+              className="rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
+              title={isNy ? 'Chepetsani choleretsa' : 'Minimize player'}
+              aria-label={t('close_player')}
+            >
+              <ChevronDown className="w-5 h-5" />
+            </button>
 
           {/* Clean Tab Switcher (no horizontal clipping) */}
           <div className="flex items-center gap-1 bg-white/10 p-1 rounded-2xl border border-white/10 overflow-x-auto scrollbar-none max-w-full">
@@ -1466,7 +1555,7 @@ export const FullscreenPlayerModal: React.FC = () => {
               }}
             />
 
-            <div className="relative z-10 w-full max-w-lg mx-auto flex flex-col flex-1 min-h-0 gap-4">
+            <div className="relative z-10 w-full max-w-lg md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col flex-1 min-h-0 gap-3 sm:gap-4">
               {/* Top Mini Header */}
               <div className="flex items-center justify-between gap-3 shrink-0 pb-3 border-b border-white/10">
                 <div className="flex items-center gap-3 min-w-0">
@@ -1594,7 +1683,7 @@ export const FullscreenPlayerModal: React.FC = () => {
 
         {/* SYNCED LYRICS TAB */}
         {activeTab === 'lyrics' && (
-          <div className="rounded-[24px] bg-[#131513] border border-white/10 p-4 sm:p-5 h-[68vh] max-h-[68vh] flex flex-col gap-3">
+          <div className="rounded-[24px] bg-[#131513] border border-white/10 p-3.5 sm:p-5 h-[clamp(260px,58dvh,620px)] sm:h-[clamp(320px,65dvh,680px)] flex flex-col gap-2.5 sm:gap-3">
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2 text-xs font-bold text-white min-w-0">
                 <AlignLeft className="w-4 h-4 text-[#C6FF3D] shrink-0" />
@@ -1796,6 +1885,7 @@ export const FullscreenPlayerModal: React.FC = () => {
 
       {/* Bottom spacer for thumb comfort */}
       <div className="h-2 shrink-0" />
+      </div>
     </div>
   );
 };

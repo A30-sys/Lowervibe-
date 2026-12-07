@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Primary Title & SEO Meta -->
     <title>LOWERVIBE — Stream Trending African Independent Music</title>
@@ -15,7 +15,7 @@
       content="LOWERVIBE, Malawi music, African independent music, Afro-Fusion, Amapiano, Chichewa music, trending African songs, stream African artists, offline music app"
     />
     <meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <link rel="canonical" href="https://lowervibemusic.web.app/" />
 
     <!-- PWA Web App Manifest & Mobile Integration -->
@@ -99,7 +99,10 @@
       }
     </script>
 
-    <!-- Google Fonts: Plus Jakarta Sans (Display & UI), Playfair Display (Founder Monograph), JetBrains Mono (Timecodes & BPM) -->
+    <!-- Network Preconnects for Faster Audio, Artwork & Fonts -->
+    <link rel="preconnect" href="https://res.cloudinary.com" crossorigin />
+    <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+    <link rel="dns-prefetch" href="https://firebasestorage.googleapis.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -303,6 +306,8 @@
               class="lv-boot-logo-img"
               src="/assets/aistudio/hf_20261027_065809_f2446c35-920d-4d5a-a97a-dcfad0262ef1_802ab9c5.png"
               alt="LOWERVIBE"
+              fetchpriority="high"
+              decoding="async"
             />
           </div>
         </div>

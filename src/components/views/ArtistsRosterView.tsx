@@ -10,6 +10,7 @@ import { DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { formatNumber } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { artistMatchesTag, extractArtistTags, normalizeTagLabel } from '../../utils/tags';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 
 export const ArtistsRosterView: React.FC = () => {
@@ -263,10 +264,11 @@ export const ArtistsRosterView: React.FC = () => {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     {isArtistVerified && (
-                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-black/70 backdrop-blur-sm text-[var(--accent)] text-[10px] font-bold inline-flex items-center gap-1 border border-white/10">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>{t('verified', 'Verified')}</span>
-                      </span>
+                      <VerifiedArtistBadge
+                        variant="chip"
+                        size="xs"
+                        className="absolute top-2 right-2"
+                      />
                     )}
                   </div>
 

@@ -34,6 +34,8 @@ export interface RouteMatch {
   hash: string;
 }
 
+export type NavigationDirection = 'initial' | 'tab' | 'forward' | 'back';
+
 interface RouterContextType {
   path: string;
   pathname: string;
@@ -41,6 +43,8 @@ interface RouterContextType {
   hash: string;
   searchParams: URLSearchParams;
   currentRoute: RouteMatch;
+  navigationDirection: NavigationDirection;
+  navigationKey: number;
   navigate: (to: string, options?: { replace?: boolean }) => void;
   goBack: () => void;
 }
@@ -109,8 +113,43 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
     return { route: 'admin_dashboard', params: {}, pathname: cleanPath, searchQuery, hash };
   }
 
-  // Core Platform Navigation
+  // Core Platform Navigation (including query-param shared links so copied links never fall back to homepage)
   if (cleanPath === '/' || cleanPath === '') {
+    const qTrack = (
+      searchParams.get('track') ||
+      searchParams.get('song') ||
+      searchParams.get('s') ||
+      ''
+    ).trim();
+    if (qTrack) {
+      return {
+        route: 'track_detail',
+        params: { id: qTrack },
+        pathname: `/tracks/${encodeURIComponent(qTrack)}`,
+        searchQuery,
+        hash,
+      };
+    }
+    const qArtist = (searchParams.get('artist') || '').trim();
+    if (qArtist) {
+      return {
+        route: 'artist_detail',
+        params: { slug: qArtist },
+        pathname: `/artists/${encodeURIComponent(qArtist)}`,
+        searchQuery,
+        hash,
+      };
+    }
+    const qAlbum = (searchParams.get('album') || '').trim();
+    if (qAlbum) {
+      return {
+        route: 'album_detail',
+        params: { id: qAlbum },
+        pathname: `/albums/${encodeURIComponent(qAlbum)}`,
+        searchQuery,
+        hash,
+      };
+    }
     return { route: 'home', params: {}, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath === '/discover') {
@@ -143,15 +182,19 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
     return { route: 'album_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath.startsWith('/tracks/')) {
-    const id = decodeURIComponent(cleanPath.slice('/tracks/'.length));
+    const id = decodeURIComponent(cleanPath.slice('/tracks/'.length)).trim();
+    return { route: 'track_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath.startsWith('/track/')) {
+    const id = decodeURIComponent(cleanPath.slice('/track/'.length)).trim();
     return { route: 'track_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath.startsWith('/s/')) {
-    const id = decodeURIComponent(cleanPath.slice('/s/'.length));
+    const id = decodeURIComponent(cleanPath.slice('/s/'.length)).trim();
     return { route: 'track_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath.startsWith('/song/')) {
-    const id = decodeURIComponent(cleanPath.slice('/song/'.length));
+    const id = decodeURIComponent(cleanPath.slice('/song/'.length)).trim();
     return { route: 'track_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath === '/library') {
@@ -176,6 +219,21 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   return { route: 'not_found', params: {}, pathname: cleanPath, searchQuery, hash };
 }
 
+const TOP_LEVEL_ROUTES = new Set<RouteMatch['route']>([
+  'home',
+  'charts',
+  'search',
+  'library',
+  'studio',
+  'account',
+]);
+
+function getRouteDepth(match: RouteMatch): number {
+  if (TOP_LEVEL_ROUTES.has(match.route)) return 0;
+  if (match.route === 'discover' || match.route === 'artists') return 1;
+  return 2;
+}
+
 export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUrl, setCurrentUrl] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -187,14 +245,41 @@ export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     return { pathname: '/', search: '', hash: '' };
   });
+  const [navigationDirection, setNavigationDirection] = useState<NavigationDirection>('initial');
+  const [navigationKey, setNavigationKey] = useState<number>(0);
+
+  const pendingDirectionRef = React.useRef<NavigationDirection | null>(null);
+  const currentUrlRef = React.useRef(currentUrl);
+  currentUrlRef.current = currentUrl;
 
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentUrl({
+      const nextUrl = {
         pathname: window.location.pathname || '/',
         search: window.location.search || '',
         hash: window.location.hash || '',
-      });
+      };
+      const prevRoute = parseRoute(
+        currentUrlRef.current.pathname,
+        currentUrlRef.current.search,
+        currentUrlRef.current.hash
+      );
+      const nextRoute = parseRoute(nextUrl.pathname, nextUrl.search, nextUrl.hash);
+
+      const dir: NavigationDirection =
+        pendingDirectionRef.current ||
+        (getRouteDepth(nextRoute) < getRouteDepth(prevRoute)
+          ? 'back'
+          : TOP_LEVEL_ROUTES.has(nextRoute.route) && TOP_LEVEL_ROUTES.has(prevRoute.route)
+          ? 'tab'
+          : 'back');
+      pendingDirectionRef.current = null;
+
+      setNavigationDirection(dir);
+      if (nextUrl.pathname !== currentUrlRef.current.pathname) {
+        setNavigationKey((k) => k + 1);
+      }
+      setCurrentUrl(nextUrl);
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -209,12 +294,32 @@ export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const targetSearch = url.search;
     const targetHash = url.hash;
 
+    const prevRoute = parseRoute(
+      currentUrlRef.current.pathname,
+      currentUrlRef.current.search,
+      currentUrlRef.current.hash
+    );
+    const nextRoute = parseRoute(targetPath, targetSearch, targetHash);
+
+    const dir: NavigationDirection =
+      TOP_LEVEL_ROUTES.has(nextRoute.route) && TOP_LEVEL_ROUTES.has(prevRoute.route)
+        ? 'tab'
+        : getRouteDepth(nextRoute) < getRouteDepth(prevRoute)
+        ? 'back'
+        : TOP_LEVEL_ROUTES.has(nextRoute.route)
+        ? 'tab'
+        : 'forward';
+
     if (options?.replace) {
       window.history.replaceState({}, '', to);
     } else {
       window.history.pushState({}, '', to);
     }
 
+    setNavigationDirection(dir);
+    if (targetPath !== currentUrlRef.current.pathname) {
+      setNavigationKey((k) => k + 1);
+    }
     setCurrentUrl({ pathname: targetPath, search: targetSearch, hash: targetHash });
     if (!targetHash) {
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -224,8 +329,11 @@ export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const goBack = () => {
     if (typeof window !== 'undefined') {
       if (window.history.length > 1) {
+        pendingDirectionRef.current = 'back';
         window.history.back();
       } else {
+        pendingDirectionRef.current = null;
+        setNavigationDirection('back');
         navigate('/');
       }
     }
@@ -244,6 +352,8 @@ export const RouterProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         hash: currentUrl.hash,
         searchParams,
         currentRoute,
+        navigationDirection,
+        navigationKey,
         navigate,
         goBack,
       }}

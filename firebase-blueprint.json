@@ -69,6 +69,12 @@
         "followersCount": { "type": "number" },
         "monthlyListeners": { "type": "number" },
         "verified": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "verificationToken": { "type": "string", "maxLength": 128 },
+        "verificationTokenSignature": { "type": "string", "maxLength": 1024 },
+        "verificationDetails": { "type": "object" },
         "isMonetized": { "type": "boolean" },
         "monetizationStatus": { "type": "string", "enum": ["locked", "pending", "approved", "rejected", "suspended"] },
         "monetizationTermsAcceptedAt": { "type": "string" },
@@ -225,6 +231,7 @@
         "maxActiveStrikes": { "type": "number" },
         "reapplyCooldownDays": { "type": "number" },
         "payoutProviderConfigured": { "type": "boolean" },
+        "autoVerifyArtists": { "type": "boolean" },
         "socialLinks": { "type": "object" }
       }
     },

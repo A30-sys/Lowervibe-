@@ -1,6 +1,7 @@
 import { FolderHeart, Home, PlusCircle, Search, User } from 'lucide-react';
 import React from 'react';
 import { useLanguage } from '../../context/LanguageContext';
+import { triggerHaptic } from '../../utils/haptics';
 
 export type MainTabType =
   | 'home'
@@ -53,8 +54,11 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ activeTab, onSelectT
             <button
               key={tab.id}
               type="button"
-              onClick={() => onSelectTab(tab.id)}
-              className={`flex flex-col items-center justify-center rounded-2xl min-h-[48px] px-1 py-1 transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--violet)] cursor-pointer ${
+              onClick={() => {
+                triggerHaptic('tap');
+                onSelectTab(tab.id);
+              }}
+              className={`flex flex-col items-center justify-center rounded-2xl min-h-[48px] px-1 py-1 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--violet)] cursor-pointer ${
                 isActive
                   ? 'text-[var(--accent-text)] bg-[var(--surface-2)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]'

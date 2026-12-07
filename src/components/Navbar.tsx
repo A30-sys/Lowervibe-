@@ -59,7 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     setSelectedArtistModal,
     openAnalyticsModal,
   } = useAudio();
-  const { currentUser, logout } = useAuth();
+  const { currentUser, requestLogout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { language, setLanguage, currentLanguage, t } = useLanguage();
 
@@ -415,8 +415,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div className="border-t border-zinc-800/80 my-1 pt-1">
                   <button
                     onClick={() => {
-                      logout();
                       setIsUserMenuOpen(false);
+                      requestLogout();
                     }}
                     className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs text-red-400 hover:bg-red-950/40 transition text-left"
                   >

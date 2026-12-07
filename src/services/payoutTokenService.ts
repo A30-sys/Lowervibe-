@@ -15,6 +15,21 @@ export interface ServerApprovalTokenResponse {
   error?: string;
 }
 
+export interface ServerArtistVerificationResponse {
+  ok: boolean;
+  verificationToken?: string;
+  tokenSignature?: string;
+  issuedAt?: string;
+  verifiedBy?: string;
+  criteriaSnapshot?: {
+    publishedTracks: number;
+    totalPlays: number;
+    followersCount: number;
+    copyrightStrikes: number;
+  };
+  error?: string;
+}
+
 export interface ServerPayoutTokenResponse {
   ok: boolean;
   requestId?: string;
@@ -71,6 +86,32 @@ export async function requestServerApprovalToken(
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to reach approval token service.',
+    };
+  }
+}
+
+export async function requestServerArtistVerification(
+  artistId: string
+): Promise<ServerArtistVerificationResponse> {
+  try {
+    const headers = await getBearerHeaders();
+    const res = await fetch('/api/verification/evaluate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ artistId }),
+    });
+    const json = (await res.json()) as ServerArtistVerificationResponse;
+    if (!res.ok || !json.ok) {
+      return {
+        ok: false,
+        error: json.error || `Server verification check returned HTTP ${res.status}.`,
+      };
+    }
+    return json;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach verification service.',
     };
   }
 }

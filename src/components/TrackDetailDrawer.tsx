@@ -143,7 +143,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
       mounted = false;
       controller.abort();
     };
-  }, [track?.id, activeTab, drawerLyricsRetryTick]);
+  }, [track?.id, track?.lyrics, activeTab, drawerLyricsRetryTick]);
 
   const isCurrentTrackSelected = Boolean(track && currentTrack?.id === track.id);
   const localDrawerParsedLyrics = React.useMemo(() => parseLrc(track?.lyrics), [track?.lyrics]);
@@ -265,7 +265,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-md h-full bg-[var(--surface)] border-l border-[var(--border)] flex flex-col shadow-2xl text-[var(--text)]">
+      <div className="relative w-full max-w-md md:max-w-lg h-full bg-[var(--surface)] border-l border-[var(--border)] flex flex-col shadow-2xl text-[var(--text)]">
         {/* Drawer Header */}
         <div className="p-4 border-b border-[var(--border)] bg-[var(--bg)]">
           <div className="flex items-center justify-between mb-3">
@@ -1084,7 +1084,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.18, ease: 'easeOut' }}
-                className="lv-player-surface rounded-2xl border border-white/10 p-4 h-[520px] max-h-[68vh] flex flex-col"
+                className="lv-player-surface rounded-2xl border border-white/10 p-3 sm:p-4 h-[clamp(260px,64dvh,660px)] flex flex-col"
               >
                 <SyncedLyricsStage
                   trackId={track.id}

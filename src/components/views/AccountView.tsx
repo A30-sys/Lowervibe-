@@ -218,7 +218,7 @@ export const AccountView: React.FC = () => {
     unlinkProvider,
     signOutOtherSessions,
     deleteAccount,
-    logout,
+    requestLogout,
     resendVerification,
     refreshEmailVerification,
     openAuthGateModal,
@@ -786,7 +786,6 @@ export const AccountView: React.FC = () => {
 
   const hasPasswordProvider = firebaseProviders.includes('password');
   const hasGoogleProvider = firebaseProviders.includes('google.com');
-  const hasPhoneProvider = firebaseProviders.includes('phone');
 
   const handleCooldownDays = currentUser.handleUpdatedAt
     ? Math.max(
@@ -813,7 +812,7 @@ export const AccountView: React.FC = () => {
       )}
 
       {/* Email Verification Prompt if unverified */}
-      {!emailVerified && currentUser.email && !hasPhoneProvider && (
+      {!emailVerified && currentUser.email && (
         <div className="p-4 rounded-2xl bg-[var(--surface)] border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <Mail className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
@@ -1067,7 +1066,7 @@ export const AccountView: React.FC = () => {
 
             <button
               type="button"
-              onClick={logout}
+              onClick={() => requestLogout()}
               className="sm:ml-auto min-h-[44px] px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/40 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -1338,11 +1337,6 @@ export const AccountView: React.FC = () => {
                     </button>
                   )}
                 </div>
-                {hasPhoneProvider && (
-                  <div className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]">
-                    {isNy ? 'Foni:' : 'Phone:'} {currentUser.phoneNumber || (isNy ? 'Zalumikizidwa' : 'Connected')}
-                  </div>
-                )}
               </div>
             </div>
 

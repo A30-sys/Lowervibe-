@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, ListMusic, Play, Search, Trash2, X } from 'lucide-react';
+import { Clock, ExternalLink, ListMusic, Play, Search, Trash2, X } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -44,6 +44,55 @@ function fuzzyMatch(q: string, text: string): boolean {
   return cleanT
     .split(/[\s,._-]+/)
     .some((word) => Math.abs(word.length - cleanQ.length) <= 2 && levenshtein(cleanQ, word) <= 2);
+}
+
+interface ParsedSharedLink {
+  type: 'track' | 'artist' | 'album';
+  targetRoute: string;
+  idOrSlug: string;
+}
+
+function parseSharedLowervibeLink(rawInput: string): ParsedSharedLink | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed || (!trimmed.includes('/') && !trimmed.includes('track=') && !trimmed.includes('song='))) {
+    return null;
+  }
+  try {
+    const candidateUrl = /^https?:\/\//i.test(trimmed)
+      ? new URL(trimmed)
+      : trimmed.startsWith('/')
+      ? new URL(trimmed, 'https://lowervibemusic.web.app')
+      : new URL(`/${trimmed.replace(/^[^/]*\//, '')}`, 'https://lowervibemusic.web.app');
+
+    const pathname = candidateUrl.pathname.replace(/\/+$/, '');
+    const trackMatch = /^\/(?:tracks?|s|song)\/([^/?#]+)$/i.exec(pathname);
+    if (trackMatch) {
+      const id = decodeURIComponent(trackMatch[1]).replace(/[.,)\]]+$/, '').trim();
+      if (id) return { type: 'track', targetRoute: `/tracks/${encodeURIComponent(id)}`, idOrSlug: id };
+    }
+    const qTrack = (
+      candidateUrl.searchParams.get('track') ||
+      candidateUrl.searchParams.get('song') ||
+      candidateUrl.searchParams.get('s') ||
+      ''
+    ).trim();
+    if (qTrack) {
+      return { type: 'track', targetRoute: `/tracks/${encodeURIComponent(qTrack)}`, idOrSlug: qTrack };
+    }
+    const artistMatch = /^\/(?:artists?|a)\/([^/?#]+)$/i.exec(pathname);
+    if (artistMatch) {
+      const slug = decodeURIComponent(artistMatch[1]).replace(/[.,)\]]+$/, '').trim();
+      if (slug) return { type: 'artist', targetRoute: `/artists/${encodeURIComponent(slug)}`, idOrSlug: slug };
+    }
+    const albumMatch = /^\/albums?\/([^/?#]+)$/i.exec(pathname);
+    if (albumMatch) {
+      const id = decodeURIComponent(albumMatch[1]).replace(/[.,)\]]+$/, '').trim();
+      if (id) return { type: 'album', targetRoute: `/albums/${encodeURIComponent(id)}`, idOrSlug: id };
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
@@ -169,7 +218,17 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     };
   }, [query, publicTracks, artists, playlists, catalogGenres, catalogTags, language]);
 
+  const pastedLink = useMemo(() => parseSharedLowervibeLink(rawQuery), [rawQuery]);
+  const pastedTrackMatch = useMemo(
+    () =>
+      pastedLink?.type === 'track'
+        ? publicTracks.find((tr) => tr.id === pastedLink.idOrSlug) || null
+        : null,
+    [pastedLink, publicTracks]
+  );
+
   const hasAnyResult =
+    Boolean(pastedLink) ||
     results.tracks.length > 0 ||
     results.artists.length > 0 ||
     results.playlists.length > 0 ||
@@ -196,6 +255,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             onChange={(e) => setRawQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && rawQuery.trim()) {
+                if (pastedLink) {
+                  onClose();
+                  navigate(pastedLink.targetRoute);
+                  return;
+                }
                 recordSearch(rawQuery);
                 onClose();
                 navigate(`/search?q=${encodeURIComponent(rawQuery.trim())}`);
@@ -215,6 +279,41 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {pastedLink && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate(pastedLink.targetRoute);
+              }}
+              className="w-full p-3.5 rounded-2xl bg-[var(--accent)]/12 border border-[var(--accent)]/35 hover:border-[var(--accent)] text-left flex items-center justify-between gap-3 transition cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-text)]">
+                  {pastedLink.type === 'track'
+                    ? isNy
+                      ? 'Ulalo wa Nyimbo Wapezeka'
+                      : 'Shared Song Link Detected'
+                    : pastedLink.type === 'artist'
+                    ? isNy
+                      ? 'Ulalo wa Woimba Wapezeka'
+                      : 'Shared Artist Link Detected'
+                    : isNy
+                    ? 'Ulalo wa Alubamu Wapezeka'
+                    : 'Shared Album Link Detected'}
+                </p>
+                <p className="text-sm font-extrabold text-[var(--text)] truncate mt-0.5">
+                  {pastedTrackMatch
+                    ? `${pastedTrackMatch.title} — ${pastedTrackMatch.artistName}`
+                    : pastedLink.idOrSlug}
+                </p>
+              </div>
+              <span className="px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs flex items-center gap-1.5 shrink-0">
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{isNy ? 'Tsegulani Tsamba' : 'Open Details'}</span>
+              </span>
+            </button>
+          )}
           {!query.trim() ? (
             <div className="space-y-5">
               {localRecent.length > 0 && (

@@ -37,6 +37,7 @@ import {
   getTrackSubTags,
   normalizeTagLabel,
 } from '../../utils/tags';
+import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 import { PromoSharePayload } from '../ShareModal';
 
@@ -531,7 +532,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                     <span className="truncate">{spotlightTrack.artistName}</span>
                     {(artistLookup.get(spotlightTrack.artistId)?.verified ||
                       artistLookup.get(spotlightTrack.artistId)?.isVerified) && (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                      <VerifiedArtistBadge variant="icon" size="xs" />
                     )}
                   </button>
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -935,7 +936,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                         >
                           <span className="truncate">{track.artistName}</span>
                           {(artist?.verified || artist?.isVerified) && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                            <VerifiedArtistBadge variant="icon" size="xs" />
                           )}
                         </button>
 
