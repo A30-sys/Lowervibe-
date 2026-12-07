@@ -6,6 +6,15 @@ import fs from 'fs';
 import nodemailer from 'nodemailer';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS,
+  renderLowervibeEmail,
+  sanitizeAuthEmailTemplatesConfig,
+  type AuthEmailTemplateId,
+  type AuthEmailTemplatesConfig,
+  type LowervibeEmailTemplateId,
+  type LowervibeEmailTemplateInput,
+} from './server/emailTemplates.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +56,7 @@ const SYNC_LEDGER_PATH = path.join(LEDGER_DIR, 'sync_events.json');
 const ANALYTICS_LEDGER_PATH = path.join(LEDGER_DIR, 'analytics_events.json');
 const PLAYS_LEDGER_PATH = path.join(LEDGER_DIR, 'plays_ledger.json');
 const TRACK_SEO_CACHE_PATH = path.join(LEDGER_DIR, 'public_track_seo_cache.json');
+const AUTH_EMAIL_TEMPLATES_PATH = path.join(LEDGER_DIR, 'auth_email_templates.json');
 const SIGNING_KEY_PATH = path.join(LEDGER_DIR, '.server_signing_key');
 
 const PRIMARY_ADMIN_EMAIL = 'odulamw@gmail.com';
@@ -2723,7 +2733,136 @@ async function startServer() {
     res.status(200).json({ ok: true });
   });
 
-  // 3. Real Test-Email OTP Dispatch (never exposes raw OTP in JSON response)
+  function getRequestOrigin(req: express.Request): string {
+    const rawProto = req.get('x-forwarded-proto') || req.protocol || 'https';
+    const proto = rawProto.split(',')[0].trim() === 'http' ? 'http' : 'https';
+    const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    if (host && /^[a-z0-9.-]+(?::\d+)?$/i.test(host)) {
+      return `${proto}://${host}`;
+    }
+    return process.env.APP_URL || 'https://lowervibemusic.web.app';
+  }
+
+  const ALLOWED_EMAIL_TEMPLATE_IDS = new Set<LowervibeEmailTemplateId>([
+    'otp_verification',
+    'welcome_listener',
+    'password_reset',
+    'artist_status',
+    'artist_verified',
+    'monetization_status',
+    'payout_update',
+    'new_release_alert',
+    'comeback_digest',
+    'playlist_shared',
+    'support_contact',
+    'platform_announcement',
+  ]);
+
+  const AUTH_EMAIL_TEMPLATE_IDS = new Set<AuthEmailTemplateId>([
+    'otp_verification',
+    'welcome_listener',
+    'password_reset',
+  ]);
+
+  function readAuthEmailTemplatesConfig(): AuthEmailTemplatesConfig {
+    try {
+      if (!fs.existsSync(AUTH_EMAIL_TEMPLATES_PATH)) {
+        return { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS };
+      }
+      const parsed = JSON.parse(fs.readFileSync(AUTH_EMAIL_TEMPLATES_PATH, 'utf8'));
+      return sanitizeAuthEmailTemplatesConfig(parsed);
+    } catch {
+      return { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS };
+    }
+  }
+
+  function writeAuthEmailTemplatesConfig(nextConfig: AuthEmailTemplatesConfig): AuthEmailTemplatesConfig {
+    const clean = sanitizeAuthEmailTemplatesConfig(nextConfig);
+    try {
+      const tmpPath = `${AUTH_EMAIL_TEMPLATES_PATH}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(clean, null, 2));
+      fs.renameSync(tmpPath, AUTH_EMAIL_TEMPLATES_PATH);
+    } catch (err) {
+      console.warn('[LOWERVIBE] Failed to persist auth email templates:', err);
+    }
+    return clean;
+  }
+
+  function mergeSavedAuthTemplate(input: LowervibeEmailTemplateInput): LowervibeEmailTemplateInput {
+    if (!AUTH_EMAIL_TEMPLATE_IDS.has(input.templateId as AuthEmailTemplateId)) {
+      return input;
+    }
+    const authId = input.templateId as AuthEmailTemplateId;
+    const saved = readAuthEmailTemplatesConfig()[authId];
+    const defaults = DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[authId];
+    const isNy = input.language === 'ny';
+
+    const hasCustomCopy =
+      saved.eyebrow !== defaults.eyebrow ||
+      saved.subject !== defaults.subject ||
+      saved.headline !== defaults.headline ||
+      saved.introText !== defaults.introText ||
+      saved.ctaLabel !== defaults.ctaLabel ||
+      saved.securityNote !== defaults.securityNote ||
+      saved.footerNote !== defaults.footerNote;
+
+    if (isNy && !hasCustomCopy) {
+      return {
+        ...input,
+        accentHex: input.accentHex || saved.accentHex,
+      };
+    }
+
+    return {
+      ...input,
+      eyebrow: input.eyebrow || saved.eyebrow,
+      subject: input.subject || input.subjectLine || saved.subject,
+      headline: input.headline || saved.headline,
+      bodyParagraphs:
+        Array.isArray(input.bodyParagraphs) && input.bodyParagraphs.length > 0
+          ? input.bodyParagraphs
+          : input.messageBody
+          ? [input.messageBody]
+          : [saved.introText],
+      ctaLabel: input.ctaLabel || saved.ctaLabel,
+      securityNote: input.securityNote || saved.securityNote,
+      footerNote: input.footerNote || saved.footerNote,
+      accentHex: input.accentHex || saved.accentHex,
+    };
+  }
+
+  const emailDispatchThrottle = new Map<string, number>();
+
+  async function dispatchLowervibeEmail(params: {
+    to: string;
+    template: LowervibeEmailTemplateInput;
+  }): Promise<{
+    ok: boolean;
+    mode: 'smtp' | 'ethereal_free';
+    previewUrl: string | null;
+    rendered: ReturnType<typeof renderLowervibeEmail>;
+  }> {
+    const mergedTemplate = mergeSavedAuthTemplate(params.template);
+    const rendered = renderLowervibeEmail(mergedTemplate);
+    const { transporter, mode } = await getEmailTransporter();
+    const fromAddress = process.env.SMTP_FROM || 'LOWERVIBE <no-reply@lowervibe.fm>';
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to: params.to,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+    });
+    const rawPreviewUrl = nodemailer.getTestMessageUrl(info);
+    const previewUrl = typeof rawPreviewUrl === 'string' ? rawPreviewUrl : null;
+    if (previewUrl) {
+      console.log(`[LOWERVIBE EMAIL:${rendered.templateId}] Free preview for ${params.to}: ${previewUrl}`);
+    }
+    const normalizedMode: 'smtp' | 'ethereal_free' = mode === 'smtp' ? 'smtp' : 'ethereal_free';
+    return { ok: true, mode: normalizedMode, previewUrl, rendered };
+  }
+
+  // 3. Real Free-Tier Email OTP Dispatch (uses customized LOWERVIBE signup template; never exposes raw OTP in JSON)
   app.post('/api/auth/send-otp', async (req, res) => {
     try {
       const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
@@ -2756,37 +2895,25 @@ async function startServer() {
         10000
       );
 
-      const { transporter, mode } = await getEmailTransporter();
-      const fromAddress = process.env.SMTP_FROM || 'LOWERVIBE <no-reply@lowervibe.fm>';
-
-      const info = await transporter.sendMail({
-        from: fromAddress,
+      const language = req.body?.language === 'ny' ? 'ny' : 'en';
+      const recipientName =
+        typeof req.body?.recipientName === 'string'
+          ? req.body.recipientName.trim().slice(0, 80)
+          : undefined;
+      const origin = getRequestOrigin(req);
+      const { mode, previewUrl } = await dispatchLowervibeEmail({
         to: rawEmail,
-        subject: 'Your LOWERVIBE Verification Code',
-        text: `Your LOWERVIBE 6-digit verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not request this, you can ignore this email.`,
-        html: `
-          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#08080B; color:#F5F5FA; padding:32px; border-radius:16px; max-width:480px; margin:0 auto;">
-            <p style="font-size:12px; letter-spacing:0.14em; color:#C6FF4A; text-transform:uppercase; font-weight:700; margin:0 0 8px;">LOWERVIBE SECURITY</p>
-            <h1 style="font-size:22px; margin:0 0 12px; color:#FFFFFF;">Verify your email address</h1>
-            <p style="font-size:14px; line-height:1.6; color:#A0A0A8; margin:0 0 24px;">
-              Enter the 6-digit security code below to complete your sign-in on LOWERVIBE:
-            </p>
-            <div style="background:#121218; border:1px solid rgba(198,255,74,0.35); border-radius:12px; padding:18px; text-align:center; margin:0 0 24px;">
-              <span style="font-family:monospace; font-size:32px; font-weight:800; letter-spacing:0.25em; color:#C6FF4A;">${code}</span>
-            </div>
-            <p style="font-size:12px; color:#7A7A88; margin:0;">
-              Valid for 10 minutes. Never share this code with anyone.
-            </p>
-          </div>
-        `,
+        template: {
+          templateId: 'otp_verification',
+          recipientEmail: rawEmail,
+          recipientName,
+          language,
+          origin,
+          code,
+          codeExpiresMinutes: Math.floor(OTP_TTL_MS / 60000),
+          ctaUrl: '/',
+        },
       });
-
-      const rawPreviewUrl = nodemailer.getTestMessageUrl(info);
-      const previewUrl = typeof rawPreviewUrl === 'string' ? rawPreviewUrl : null;
-
-      if (previewUrl) {
-        console.log(`[LOWERVIBE OTP] Ethereal inbox preview for ${cleanEmail}: ${previewUrl}`);
-      }
 
       res.status(200).json({
         ok: true,
@@ -2799,6 +2926,222 @@ async function startServer() {
       res.status(500).json({
         ok: false,
         error: 'Unable to dispatch verification email right now. Please try again.',
+      });
+    }
+  });
+
+  // 3a. Authenticated Signup Welcome Email Dispatch (sends custom welcome_listener to caller's verified Firebase email)
+  app.post('/api/auth/send-welcome', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser || !authUser.email) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: sign in required.' });
+        return;
+      }
+
+      const throttleKey = `welcome:${authUser.uid}`;
+      const lastSent = emailDispatchThrottle.get(throttleKey) || 0;
+      if (Date.now() - lastSent < 60_000) {
+        res.status(200).json({ ok: true, skipped: true });
+        return;
+      }
+      setBoundedMapEntry(emailDispatchThrottle, throttleKey, Date.now(), 2000);
+
+      const language = req.body?.language === 'ny' ? 'ny' : 'en';
+      const recipientName =
+        typeof req.body?.recipientName === 'string'
+          ? req.body.recipientName.trim().slice(0, 80)
+          : undefined;
+      const origin = getRequestOrigin(req);
+
+      const result = await dispatchLowervibeEmail({
+        to: authUser.email,
+        template: {
+          templateId: 'welcome_listener',
+          recipientEmail: authUser.email,
+          recipientName,
+          language,
+          origin,
+          ctaUrl: '/discover',
+        },
+      });
+
+      res.status(200).json({
+        ok: true,
+        mode: result.mode,
+        previewUrl: result.previewUrl,
+      });
+    } catch (err) {
+      console.error('[LOWERVIBE] Welcome email dispatch failed:', err);
+      res.status(500).json({
+        ok: false,
+        error: 'Unable to send welcome email right now.',
+      });
+    }
+  });
+
+  // 3a-2. Admin Auth Email Templates (Signup & Password Reset) Persistence Endpoints
+  app.get('/api/admin/auth-email-templates', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const smtpConfigured = Boolean(
+        process.env.SMTP_HOST?.trim() &&
+          process.env.SMTP_USER?.trim() &&
+          process.env.SMTP_PASS?.trim()
+      );
+      res.status(200).json({
+        ok: true,
+        templates: readAuthEmailTemplatesConfig(),
+        smtpConfigured,
+        fromAddress: process.env.SMTP_FROM || 'LOWERVIBE <no-reply@lowervibe.fm>',
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load auth email templates.',
+      });
+    }
+  });
+
+  app.put('/api/admin/auth-email-templates', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const rawTemplates =
+        req.body && typeof req.body === 'object' && 'templates' in req.body
+          ? (req.body as Record<string, unknown>).templates
+          : req.body;
+      const saved = writeAuthEmailTemplatesConfig(sanitizeAuthEmailTemplatesConfig(rawTemplates));
+      res.status(200).json({ ok: true, templates: saved });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to save auth email templates.',
+      });
+    }
+  });
+
+  // 3b. Unified Reusable Free Email Template Preview Endpoint
+  app.post('/api/email/preview', (req, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const rawTemplateId = String(body.templateId || 'platform_announcement') as LowervibeEmailTemplateId;
+      if (!ALLOWED_EMAIL_TEMPLATE_IDS.has(rawTemplateId)) {
+        res.status(400).json({ ok: false, error: 'Unsupported email templateId.' });
+        return;
+      }
+      const rendered = renderLowervibeEmail(
+        mergeSavedAuthTemplate({
+          ...(body as unknown as LowervibeEmailTemplateInput),
+          templateId: rawTemplateId,
+          origin: typeof body.origin === 'string' && body.origin ? body.origin : getRequestOrigin(req),
+        })
+      );
+      res.status(200).json({ ok: true, rendered });
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to preview email template.',
+      });
+    }
+  });
+
+  // 3c. Unified Authenticated Service Email Dispatch Endpoint (free SMTP / Ethereal across all LOWERVIBE services)
+  app.post('/api/email/send-template', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: sign in required to dispatch emails.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const rawTo = String(body.to || body.recipientEmail || authUser.email || '').trim();
+      const cleanTo = rawTo.toLowerCase();
+      if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+        res.status(400).json({ ok: false, error: 'Provide a valid recipient email address.' });
+        return;
+      }
+
+      const rawTemplateId = String(body.templateId || 'platform_announcement') as LowervibeEmailTemplateId;
+      if (!ALLOWED_EMAIL_TEMPLATE_IDS.has(rawTemplateId)) {
+        res.status(400).json({ ok: false, error: 'Unsupported email templateId.' });
+        return;
+      }
+
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+
+      // Non-admin users may only send to their own verified email, or support contact inquiries to admin
+      const isSelfTarget = Boolean(authUser.email) && cleanTo === authUser.email.toLowerCase();
+      const isSupportInquiry = rawTemplateId === 'support_contact' && cleanTo === PRIMARY_ADMIN_EMAIL;
+      if (!isAdmin && !isSelfTarget && !isSupportInquiry) {
+        res.status(403).json({
+          ok: false,
+          error: 'Forbidden: only verified administrators can send emails to other addresses.',
+        });
+        return;
+      }
+
+      const throttleKey = `${authUser.uid}:${rawTemplateId}:${cleanTo}`;
+      const lastSent = emailDispatchThrottle.get(throttleKey) || 0;
+      if (!isAdmin && Date.now() - lastSent < 8_000) {
+        res.status(429).json({
+          ok: false,
+          error: 'Please wait a few seconds before sending another email of this type.',
+        });
+        return;
+      }
+      setBoundedMapEntry(emailDispatchThrottle, throttleKey, Date.now(), 2000);
+
+      const result = await dispatchLowervibeEmail({
+        to: rawTo,
+        template: {
+          ...(body as unknown as LowervibeEmailTemplateInput),
+          templateId: rawTemplateId,
+          recipientEmail: rawTo,
+          origin: typeof body.origin === 'string' && body.origin ? body.origin : getRequestOrigin(req),
+        },
+      });
+
+      res.status(200).json({
+        ok: true,
+        mode: result.mode,
+        previewUrl: result.previewUrl,
+        rendered: result.rendered,
+      });
+    } catch (err) {
+      console.error('[LOWERVIBE] Service email send failed:', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to send email right now.',
       });
     }
   });
@@ -2957,6 +3300,26 @@ async function startServer() {
       });
       writeJsonArray(APPROVAL_LEDGER_PATH, existingLedger.slice(0, 1000));
 
+      const recipientTarget = String(artistDoc.contactEmail || authUser.email || '').trim();
+      if (recipientTarget && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientTarget)) {
+        void dispatchLowervibeEmail({
+          to: recipientTarget,
+          template: {
+            templateId: 'monetization_status',
+            recipientName: String(artistDoc.name || ''),
+            recipientEmail: recipientTarget,
+            artistName: String(artistDoc.name || ''),
+            status: 'approved',
+            origin: getRequestOrigin(req),
+            metaRows: [
+              { label: 'Approval Token', value: approvalToken },
+              { label: 'Published Tracks', value: String(publishedTracks.length) },
+              { label: 'Followers', value: String(followersCount) },
+            ],
+          },
+        }).catch(() => {});
+      }
+
       res.status(200).json({
         ok: true,
         approvalToken,
@@ -3090,6 +3453,26 @@ async function startServer() {
         ...payload,
       });
       writeJsonArray(VERIFICATION_LEDGER_PATH, existingLedger.slice(0, 1000));
+
+      const verifyEmailTarget = String(artistDoc.contactEmail || authUser.email || '').trim();
+      if (verifyEmailTarget && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifyEmailTarget)) {
+        void dispatchLowervibeEmail({
+          to: verifyEmailTarget,
+          template: {
+            templateId: 'artist_verified',
+            recipientName: String(artistDoc.name || ''),
+            recipientEmail: verifyEmailTarget,
+            artistName: String(artistDoc.name || ''),
+            origin: getRequestOrigin(req),
+            ctaUrl: `/artists/${encodeURIComponent(String(artistDoc.slug || artistId))}`,
+            metaRows: [
+              { label: 'Verification Token', value: verificationToken },
+              { label: 'Tracks Published', value: String(publishedTracks.length) },
+              { label: 'Total Plays', value: totalPlays.toLocaleString() },
+            ],
+          },
+        }).catch(() => {});
+      }
 
       res.status(200).json({
         ok: true,
@@ -3275,6 +3658,26 @@ async function startServer() {
         availableBalanceBeforeMwk,
       });
       writeJsonArray(PAYOUT_LEDGER_PATH, payoutLedger.slice(0, 2000));
+
+      const payoutEmailTarget = String(authUser.email || artistDoc.contactEmail || '').trim();
+      if (payoutEmailTarget && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payoutEmailTarget)) {
+        void dispatchLowervibeEmail({
+          to: payoutEmailTarget,
+          template: {
+            templateId: 'payout_update',
+            recipientName: String(artistDoc.name || ''),
+            recipientEmail: payoutEmailTarget,
+            artistName: String(artistDoc.name || ''),
+            status: finalStatus,
+            amountMwk: grossAmountMwk,
+            netAmountMwk,
+            payoutToken,
+            txRef,
+            payoutMethodLabel: String(methodDoc.label || methodDoc.type || 'Mobile Money / USDT'),
+            origin: getRequestOrigin(req),
+          },
+        }).catch(() => {});
+      }
 
       res.status(200).json({
         ok: true,

@@ -14,6 +14,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { doc, setDoc } from 'firebase/firestore';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
@@ -21,6 +22,12 @@ import { LANGUAGES, useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { detectDefaultCountry } from '../../data/regions';
+import {
+  sendSignupOtpEmail,
+  sendSignupWelcomeEmail,
+  verifySignupOtpCode,
+} from '../../services/emailService';
+import { auth, db } from '../../services/firebase';
 import { DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
@@ -130,6 +137,8 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const [selectedArtistIds, setSelectedArtistIds] = useState<string[]>([]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(60);
+  const [otpCode, setOtpCode] = useState('');
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
   const passwordChecks = useMemo(() => {
     const raw = getPasswordChecks(password);
@@ -400,17 +409,58 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           localStorage.setItem('lowervibe_preferred_genres', JSON.stringify(selectedGenres));
         }
       } catch {}
+      setOtpCode('');
       setResendSeconds(60);
       setScreen('verify_inbox');
+      void sendSignupOtpEmail({
+        email: cleanEmail,
+        recipientName: displayName,
+        language,
+      });
       showToast(
         isNy
           ? 'Akaunti yapangidwa! Tsimikizirani imelo yanu kapena lowani pa LOWERVIBE.'
-          : 'Account created! Verify your inbox or enter LOWERVIBE.'
+          : 'Account created! Check your inbox for your 6-digit code & verification link.'
       );
     } else {
       setError(res.error || (isNy ? 'Sitinathe kupanga akaunti yanu.' : 'Could not create your account.'));
       setErrorCode(res.errorCode || '');
     }
+  };
+
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const cleanOtp = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setError(isNy ? 'Lowetsani nambala ya manambala 6.' : 'Enter the 6-digit verification code from your email.');
+      return;
+    }
+    setIsVerifyingOtp(true);
+    const verifyRes = await verifySignupOtpCode({
+      email: email.trim(),
+      code: cleanOtp,
+    });
+    if (!verifyRes.verified) {
+      setIsVerifyingOtp(false);
+      setError(verifyRes.error || (isNy ? 'Nambala siyolondola kapena yatha nthawi.' : 'Invalid or expired code.'));
+      return;
+    }
+
+    if (auth.currentUser) {
+      await setDoc(
+        doc(db, 'users', auth.currentUser.uid),
+        { emailVerified: true, updatedAt: new Date().toISOString() },
+        { merge: true }
+      ).catch(() => {});
+      void sendSignupWelcomeEmail({
+        recipientName: name.trim() || stageName.trim() || auth.currentUser.displayName || undefined,
+        language,
+      });
+    }
+    setIsVerifyingOtp(false);
+    showToast(isNy ? 'Imelo yatsimikiziridwa!' : 'Email verified! Welcome to LOWERVIBE.', 'success');
+    finishAuthSuccess();
   };
 
   const handleCheckEmailVerified = async () => {
@@ -419,14 +469,18 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     const res = await refreshEmailVerification();
     setLoading(false);
     if (res.verified) {
+      void sendSignupWelcomeEmail({
+        recipientName: name.trim() || stageName.trim() || undefined,
+        language,
+      });
       showToast(isNy ? 'Imelo yatsimikiziridwa' : 'Email verified');
       finishAuthSuccess();
     } else {
       setError(
         res.error ||
           (isNy
-            ? 'Sinatsimikiziridwebe. Tsegulani ulalo m\'bokosi lanu la imelo, kenako dinaninso batani ili.'
-            : 'Not verified yet. Open the link in your inbox, then tap this button again.')
+            ? 'Sinatsimikiziridwebe. Tsegulani ulalo kapena lowetsani nambala ya manambala 6 pamwambapa.'
+            : 'Not verified yet. Enter your 6-digit code above or tap the link in your inbox.')
       );
     }
   };
@@ -435,13 +489,26 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     if (resendSeconds > 0) return;
     setError('');
     setLoading(true);
-    const res = await resendVerification();
+    const [fbRes, otpRes] = await Promise.all([
+      resendVerification(),
+      email.trim()
+        ? sendSignupOtpEmail({
+            email: email.trim(),
+            recipientName: name.trim() || stageName.trim() || undefined,
+            language,
+          })
+        : Promise.resolve({ ok: false }),
+    ]);
     setLoading(false);
-    if (res.success) {
+    if (fbRes.success || otpRes.ok) {
       setResendSeconds(60);
-      setInfo(isNy ? 'Ulalo watsopano watumizidwa ku imelo yanu.' : 'Fresh verification link sent to your inbox.');
+      setInfo(
+        isNy
+          ? 'Nambala yatsopano ndi ulalo zatumizidwa ku imelo yanu.'
+          : 'A fresh 6-digit code and verification link were sent to your inbox.'
+      );
     } else {
-      setError(res.error || (isNy ? 'Sitinathe kutumizanso imelo yotsimikizira.' : 'Could not resend verification email.'));
+      setError(fbRes.error || (isNy ? 'Sitinathe kutumizanso imelo yotsimikizira.' : 'Could not resend verification email.'));
     }
   };
 
@@ -1247,9 +1314,9 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           </form>
         )}
 
-        {/* SCREEN 4: CHECK YOUR INBOX (EMAIL VERIFICATION) */}
+        {/* SCREEN 4: CHECK YOUR INBOX (6-DIGIT CODE + EMAIL LINK VERIFICATION) */}
         {screen === 'verify_inbox' && (
-          <div className="space-y-4 text-center py-2">
+          <div className="space-y-4 text-center py-2 lv-fade-slide-up">
             <div className="w-12 h-12 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--accent-text)]">
               <Mail className="w-6 h-6" />
             </div>
@@ -1260,32 +1327,64 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                 {isNy ? (
                   <>
-                    Tatumiza ulalo wotsimikizira ku <strong>{email}</strong>. Dinani ulalowo, kenako pitirizani pansipa.
+                    Tatumiza nambala ya manambala 6 ndi ulalo wotsimikizira ku <strong>{email}</strong>. Lowetsani nambalayi kapena dinani ulalowo.
                   </>
                 ) : (
                   <>
-                    We sent a verification link to <strong>{email}</strong>. Tap the link in that email, then continue below.
+                    We sent a 6-digit security code and verification link to <strong>{email}</strong>. Enter the code below or tap the link in your email.
                   </>
                 )}
               </p>
             </div>
 
-            <div className="space-y-2.5 pt-2">
+            <form onSubmit={handleVerifyOtpSubmit} className="space-y-2.5 text-left">
+              <label className="block text-[11px] font-semibold text-[var(--text-muted)] text-center uppercase tracking-wider font-mono">
+                {isNy ? 'Nambala ya Manambala 6' : '6-Digit Verification Code'}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                className="w-full h-13 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-center font-mono text-xl font-bold tracking-[0.35em] text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
+              />
+              <button
+                type="submit"
+                disabled={isVerifyingOtp || otpCode.length < 6}
+                className="w-full h-12 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {isVerifyingOtp
+                    ? isNy
+                      ? 'Ikutsimikizira...'
+                      : 'Verifying code...'
+                    : isNy
+                    ? 'Tsimikizirani Nambala & Lowani'
+                    : 'Verify Code & Enter'}
+                </span>
+              </button>
+            </form>
+
+            <div className="space-y-2 pt-1">
               <button
                 type="button"
                 disabled={loading}
                 onClick={handleCheckEmailVerified}
-                className="w-full h-12 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] flex items-center justify-center gap-2 hover:border-[var(--border-strong)] transition cursor-pointer disabled:opacity-50"
               >
-                <Check className="w-4 h-4" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)]" />
                 <span>
                   {loading
                     ? isNy
                       ? 'Ikuyang\'ana...'
                       : 'Checking...'
                     : isNy
-                    ? 'Ndatsimikizira & Lowani'
-                    : "I've verified & enter"}
+                    ? 'Ndadina ulalo wotumizidwa'
+                    : "I've clicked the email link"}
                 </span>
               </button>
 
@@ -1293,6 +1392,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 type="button"
                 disabled={loading}
                 onClick={() => {
+                  void sendSignupWelcomeEmail({
+                    recipientName: name.trim() || stageName.trim() || undefined,
+                    language,
+                  });
                   showToast(
                     isNy
                       ? 'Takulandirani ku LOWERVIBE! Tsimikizirani imelo yanu nthawi ina mu Akaunti.'
@@ -1300,7 +1403,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   );
                   finishAuthSuccess();
                 }}
-                className="w-full h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] flex items-center justify-center gap-2 hover:border-[var(--border-strong)] transition cursor-pointer"
+                className="w-full h-11 rounded-xl bg-transparent border border-[var(--border)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <span>{isNy ? 'Lowani tsopano' : 'Enter platform now'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1317,10 +1420,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   {resendSeconds > 0
                     ? isNy
                       ? `Tumizaninso patatha ${resendSeconds}s`
-                      : `Resend link in ${resendSeconds}s`
+                      : `Resend code & link in ${resendSeconds}s`
                     : isNy
-                    ? 'Tumizaninso imelo yotsimikizira'
-                    : 'Resend verification email'}
+                    ? 'Tumizaninso nambala & ulalo'
+                    : 'Resend verification code & link'}
                 </span>
               </button>
             </div>

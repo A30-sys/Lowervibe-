@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNotifications } from '../context/NotificationContext';
+import { matchesLocationFilter } from '../data/regions';
 import { Track } from '../types';
 import { bumpVisitMixSeed, mixTracksForVisit } from '../utils/mixEngine';
 import {
@@ -23,6 +25,7 @@ const NIGHT_SYNC_KEY = 'lv_night_session_sync_key_v1';
 const LAST_PHASE_KEY = 'lv_last_cadence_phase_v1';
 const LAST_FRESHUP_AT_KEY = 'lv_morning_freshup_at_v1';
 const COMEBACK_SLOT_KEY = 'lv_comeback_slot_delivered_v1';
+const LAST_ACTIVE_AT_KEY = 'lv_last_active_at_v1';
 
 let inMemoryMorningWakeDay = '';
 let inMemoryNightSyncKey = '';
@@ -120,60 +123,102 @@ function isMorningEnergeticTrack(track: Track): boolean {
 
 function buildDailyComebackSlots(params: {
   isNy: boolean;
+  firstName?: string;
+  countryLabel?: string;
   morningLead?: Track;
   trendingLead?: Track;
   nightLead?: Track;
+  resumeLead?: Track;
+  followedDrop?: Track;
+  playlistCount?: number;
 }): LockscreenCadenceSlot[] {
-  const { isNy, morningLead, trendingLead, nightLead } = params;
+  const {
+    isNy,
+    firstName,
+    countryLabel,
+    morningLead,
+    trendingLead,
+    nightLead,
+    resumeLead,
+    followedDrop,
+    playlistCount = 0,
+  } = params;
+
+  const greetingName = firstName ? `${firstName}` : '';
   const mHighlight = morningLead ? `"${morningLead.title}" — ${morningLead.artistName}` : '';
   const tHighlight = trendingLead ? `"${trendingLead.title}" — ${trendingLead.artistName}` : '';
   const nHighlight = nightLead ? `"${nightLead.title}" — ${nightLead.artistName}` : '';
+  const rHighlight = resumeLead ? `"${resumeLead.title}" — ${resumeLead.artistName}` : '';
+  const fHighlight = followedDrop ? `"${followedDrop.title}" — ${followedDrop.artistName}` : '';
+  const regionSuffix = countryLabel && countryLabel !== 'Global' ? ` (${countryLabel})` : '';
 
   return [
     {
       id: 'morning_wake',
       hour: 7,
       minute: 0,
-      title: isNy ? 'M’mawa Wabwino pa LOWERVIBE' : 'Good Morning · Start on LOWERVIBE',
+      title: isNy
+        ? greetingName
+          ? `M’mawa Wabwino, ${greetingName} · LOWERVIBE`
+          : 'M’mawa Wabwino pa LOWERVIBE'
+        : greetingName
+        ? `Good Morning, ${greetingName} · Start on LOWERVIBE`
+        : 'Good Morning · Start on LOWERVIBE',
       message: isNy
-        ? mHighlight
+        ? fHighlight
+          ? `${fHighlight} ndi nyimbo zatsopano zolimbikitsa m’mawa zikukuyembekezerani.`
+          : mHighlight
           ? `Dzukani ndi ${mHighlight} ndi nyimbo zatsopano zolimbikitsa m’mawa wanu.`
           : 'Nyimbo zatsopano zam’mawa zakukonzedwerani. Lowani mumvere tsopano!'
+        : fHighlight
+        ? `${followedDrop!.artistName} has "${followedDrop!.title}" waiting — start your morning with fresh sound.`
         : mHighlight
         ? `Wake up to ${mHighlight} plus fresh morning releases waiting in your mix.`
         : 'Fresh morning sounds and rising releases are ready for your start today.',
-      artworkUrl: morningLead?.coverArt,
-      actionRoute: '/',
+      artworkUrl: (followedDrop || morningLead)?.coverArt,
+      actionRoute: followedDrop ? `/tracks/${followedDrop.id}` : morningLead ? `/tracks/${morningLead.id}` : '/',
     },
     {
       id: 'launch_hours',
       hour: 10,
       minute: 0,
-      title: isNy ? 'Launch Hours · Ma Albamu Atsopano' : 'Launch Hours Live on LOWERVIBE',
+      title: isNy
+        ? `Launch Hours${regionSuffix} · Nyimbo Zikukwera`
+        : `Launch Hours${regionSuffix} · Rising Now`,
       message: isNy
         ? tHighlight
-          ? `${tHighlight} ikukwera pa tchati. Bwererani mudzamvere zatsopano lero!`
+          ? `${tHighlight} ikukwera pa tchati. Bwererani mudzamvere ma albamu ndi mindandanda lero!`
           : 'Maola a Launch Hours akuyenda — onani ma albamu ndi mindandanda yatsopano.'
         : tHighlight
-        ? `${tHighlight} is climbing today — come back and explore what everyone is playing.`
+        ? `${tHighlight} is climbing today — come back and explore stacked collections & albums.`
         : 'Midday Launch Hours are live — explore stacked playlists and full album packs.',
-      artworkUrl: trendingLead?.coverArt || morningLead?.coverArt,
-      actionRoute: '/charts',
+      artworkUrl: (trendingLead || morningLead)?.coverArt,
+      actionRoute: trendingLead ? `/charts?track=${encodeURIComponent(trendingLead.id)}` : '/charts',
     },
     {
       id: 'afternoon_groove',
       hour: 14,
       minute: 30,
-      title: isNy ? 'Masana Abwino · Pitilizani Nyimbo' : 'Afternoon Reset · Press Play Again',
+      title: isNy
+        ? resumeLead
+          ? 'Pitilizani Nyimbo Yanu pa LOWERVIBE'
+          : 'Masana Abwino · Pitilizani Kumvera'
+        : resumeLead
+        ? `Pick Up Where You Left Off${greetingName ? `, ${greetingName}` : ''}`
+        : 'Afternoon Reset · Press Play Again',
       message: isNy
-        ? mHighlight
+        ? rHighlight
+          ? `Nyimbo yanu ${rHighlight} ikukudikirirani — pitilizani kumvera kapena fufuzani zatsopano.`
+          : mHighlight
           ? `Pumulani pang’ono ndi ${mHighlight} pamodzi ndi nyimbo zina pa LOWERVIBE.`
           : 'Bwererani pa LOWERVIBE mumvere mindandanda ya masana ndi ma albamu atsopano.'
+        : rHighlight
+        ? `Finish listening to ${rHighlight} or jump into ${playlistCount > 0 ? `${playlistCount} live collections` : 'fresh afternoon picks'}.`
         : mHighlight
         ? `Take a breather with ${mHighlight} and your afternoon discovery queue.`
-        : 'Your afternoon groove is ready — jump back in and pick up where you left off.',
-      artworkUrl: morningLead?.coverArt || trendingLead?.coverArt,
-      actionRoute: '/discover',
+        : 'Your afternoon groove is ready — jump back in and press play.',
+      artworkUrl: (resumeLead || morningLead || trendingLead)?.coverArt,
+      actionRoute: resumeLead ? `/tracks/${resumeLead.id}` : '/discover',
     },
     {
       id: 'evening_unwind',
@@ -187,8 +232,8 @@ function buildDailyComebackSlots(params: {
         : tHighlight
         ? `Catch ${tHighlight} and community collections before tonight’s Night Session.`
         : 'Evening playlists and fresh independent tracks are waiting for your commute home.',
-      artworkUrl: trendingLead?.coverArt,
-      actionRoute: '/',
+      artworkUrl: (trendingLead || nightLead)?.coverArt,
+      actionRoute: '/playlists',
     },
     {
       id: 'night_session',
@@ -202,14 +247,15 @@ function buildDailyComebackSlots(params: {
         : nHighlight
         ? `Night Session is live with ${nHighlight} — relax until Morning Freshup at 05:00.`
         : 'Late-night chill, Afro-Soul, and ambient tracks are synced for tonight.',
-      artworkUrl: nightLead?.coverArt || trendingLead?.coverArt,
-      actionRoute: '/',
+      artworkUrl: (nightLead || trendingLead)?.coverArt,
+      actionRoute: nightLead ? `/tracks/${nightLead.id}` : '/',
     },
   ];
 }
 
 export function useDayNightCadence() {
-  const { tracks } = useAudio();
+  const { tracks, albums, playlists, playHistory, selectedCountry } = useAudio();
+  const { currentUser } = useAuth();
   const { language } = useLanguage();
   const { pushLocalNotification } = useNotifications();
   const { syncWholePlatform, isSyncing } = usePlatformSync();
@@ -232,17 +278,29 @@ export function useDayNightCadence() {
   });
   const bootEvaluatedRef = useRef(false);
 
-  // Sync local clock on minute ticks and immediately when unlocking phone / returning to tab
+  // Sync local clock on minute ticks and detect long comeback gaps when unlocking phone / returning to tab
   useEffect(() => {
+    try {
+      const prev = Number(localStorage.getItem(LAST_ACTIVE_AT_KEY) || '0');
+      const now = Date.now();
+      if (!prev || now - prev > 120_000) {
+        localStorage.setItem(LAST_ACTIVE_AT_KEY, String(now));
+      }
+    } catch {}
+
     const id = window.setInterval(() => {
       setNowTick(Date.now());
     }, 60_000);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        setNowTick(Date.now());
+        const now = Date.now();
+        setNowTick(now);
         if ('Notification' in window) {
           setNotificationPermission(Notification.permission);
         }
+        try {
+          localStorage.setItem(LAST_ACTIVE_AT_KEY, String(now));
+        } catch {}
       }
     };
     document.addEventListener('visibilitychange', onResume);
@@ -285,19 +343,66 @@ export function useDayNightCadence() {
 
   const trendingLeadTrack = useMemo(() => {
     if (publicTracks.length === 0) return undefined;
-    return [...publicTracks].sort((a, b) => (b.plays || 0) - (a.plays || 0))[0];
-  }, [publicTracks]);
+    const regionPool =
+      selectedCountry && selectedCountry !== 'Global'
+        ? publicTracks.filter((tr) => matchesLocationFilter(tr.region, selectedCountry))
+        : publicTracks;
+    const pool = regionPool.length > 0 ? regionPool : publicTracks;
+    return [...pool].sort((a, b) => (b.plays || 0) - (a.plays || 0))[0];
+  }, [publicTracks, selectedCountry]);
 
-  const dailySlots = useMemo(
-    () =>
-      buildDailyComebackSlots({
-        isNy,
-        morningLead: morningFreshupTracks[0] || publicTracks[0],
-        trendingLead: trendingLeadTrack || publicTracks[0],
-        nightLead: nightSessionTracks[0] || publicTracks[0],
-      }),
-    [isNy, morningFreshupTracks, nightSessionTracks, publicTracks, trendingLeadTrack]
-  );
+  const unfinishedResumeTrack = useMemo(() => {
+    if (playHistory.length === 0 || publicTracks.length === 0) return undefined;
+    const publicMap = new Map(publicTracks.map((tr) => [tr.id, tr]));
+    for (const entry of playHistory) {
+      const live = publicMap.get(entry.trackId);
+      if (!live) continue;
+      const dur = live.durationSeconds || live.metadata?.Duration || 0;
+      if (!entry.completed && (!dur || entry.listenedDurationSeconds < dur * 0.85)) {
+        return live;
+      }
+    }
+    return publicMap.get(playHistory[0]?.trackId);
+  }, [playHistory, publicTracks]);
+
+  const followedLatestTrack = useMemo(() => {
+    const followingSet = new Set(currentUser?.followingArtistIds || []);
+    if (followingSet.size === 0) return undefined;
+    return [...publicTracks]
+      .filter((tr) => followingSet.has(tr.artistId))
+      .sort(
+        (a, b) =>
+          new Date(b.releaseDate || b.createdAt || 0).getTime() -
+          new Date(a.releaseDate || a.createdAt || 0).getTime()
+      )[0];
+  }, [currentUser?.followingArtistIds, publicTracks]);
+
+  const dailySlots = useMemo(() => {
+    const firstName = (currentUser?.name || '').trim().split(/\s+/)[0] || undefined;
+    return buildDailyComebackSlots({
+      isNy,
+      firstName,
+      countryLabel: selectedCountry,
+      morningLead: morningFreshupTracks[0] || publicTracks[0],
+      trendingLead: trendingLeadTrack || publicTracks[0],
+      nightLead: nightSessionTracks[0] || publicTracks[0],
+      resumeLead: unfinishedResumeTrack,
+      followedDrop: followedLatestTrack,
+      playlistCount: playlists.filter((p) => p.isPublic !== false).length + albums.filter((a) => !a.isDraft).length,
+    });
+  }, [
+    albums,
+    currentUser?.name,
+    followedLatestTrack,
+    isNy,
+    morningFreshupTracks,
+    nightSessionTracks,
+    playlists,
+    publicTracks,
+    selectedCountry,
+    trendingLeadTrack,
+    unfinishedResumeTrack,
+  ]);
 
   const activeSessionTracks =
     currentWindow.phase === 'night_session' ? nightSessionTracks : morningFreshupTracks;

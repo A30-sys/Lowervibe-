@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   Disc3,
   DollarSign,
   Download,
@@ -21,10 +22,12 @@ import {
   HelpCircle,
   History,
   Image as ImageIcon,
+  KeyRound,
   Link2,
   Loader2,
   Lock,
   LogOut,
+  Mail,
   Megaphone,
   Mic2,
   Music,
@@ -97,6 +100,18 @@ import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
 import { LowervibeBanner } from './common/LowervibeBanner';
 import { MoodSelectOrCustom } from './common/MoodSelectOrCustom';
 import { RegionSelect } from './common/RegionSelect';
+import {
+  fetchAdminAuthEmailTemplates,
+  saveAdminAuthEmailTemplates,
+  sendLowervibeServiceEmail,
+} from '../services/emailService';
+import {
+  AuthEmailTemplateId,
+  AuthEmailTemplatesConfig,
+  DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS,
+  renderLowervibeEmail,
+  sanitizeHexColor,
+} from '../utils/emailTemplates';
 import { exportAlertBannerPng } from '../utils/promoBannerExport';
 import {
   playNotificationSound,
@@ -280,6 +295,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [broadcastArtworkUrl, setBroadcastArtworkUrl] = useState('');
   const [broadcastAlsoPinBanner, setBroadcastAlsoPinBanner] = useState(true);
   const [isSendingBroadcast, setIsSendingBroadcast] = useState(false);
+
+  // Admin Signup & Password Reset Auth Email Template Studio ($0 Free)
+  const [authEmailTemplates, setAuthEmailTemplates] = useState<AuthEmailTemplatesConfig>(() => ({
+    ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS,
+  }));
+  const [activeAuthEmailTab, setActiveAuthEmailTab] = useState<AuthEmailTemplateId>('otp_verification');
+  const [authEmailFirebaseMode, setAuthEmailFirebaseMode] = useState(false);
+  const [authEmailTestRecipient, setAuthEmailTestRecipient] = useState('');
+  const [authEmailSmtpConfigured, setAuthEmailSmtpConfigured] = useState<boolean | null>(null);
+  const [isLoadingAuthTemplates, setIsLoadingAuthTemplates] = useState(false);
+  const [isSavingAuthTemplates, setIsSavingAuthTemplates] = useState(false);
+  const [isSendingTestAuthEmail, setIsSendingTestAuthEmail] = useState(false);
+  const [copiedAuthHtml, setCopiedAuthHtml] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const fbUser = auth.currentUser;
+    if (!fbUser || !isVerifiedAdminGoogleSession(fbUser)) return;
+    setIsLoadingAuthTemplates(true);
+    void fetchAdminAuthEmailTemplates().then((res) => {
+      if (!active) return;
+      setIsLoadingAuthTemplates(false);
+      if (res.ok) {
+        setAuthEmailTemplates(res.templates);
+        setAuthEmailSmtpConfigured(res.smtpConfigured);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
 
   // Inline Reject / Suspend / Ticket Reply state
   const [rejectingAppId, setRejectingAppId] = useState<string | null>(null);
@@ -1671,6 +1717,432 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             )}
           </form>
 
+          {/* Signup & Password Reset Email Templates Studio ($0 Free) */}
+          {(() => {
+            const draft = authEmailTemplates[activeAuthEmailTab];
+            const updateDraftField = (
+              field: keyof typeof draft,
+              value: string
+            ) => {
+              setAuthEmailTemplates((prev) => ({
+                ...prev,
+                [activeAuthEmailTab]: {
+                  ...prev[activeAuthEmailTab],
+                  [field]: value,
+                },
+              }));
+            };
+
+            const origin =
+              typeof window !== 'undefined' ? window.location.origin : 'https://lowervibemusic.web.app';
+            const recipientEmailForPreview = authEmailFirebaseMode
+              ? '%EMAIL%'
+              : authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
+            const renderedAuthEmail = renderLowervibeEmail({
+              templateId: activeAuthEmailTab,
+              origin,
+              recipientName: authEmailFirebaseMode ? 'Listener' : 'Chikumbutso Banda',
+              recipientEmail: recipientEmailForPreview,
+              eyebrow: draft.eyebrow,
+              subject: draft.subject,
+              headline: draft.headline,
+              bodyParagraphs: [draft.introText],
+              ctaLabel: draft.ctaLabel,
+              ctaUrl:
+                activeAuthEmailTab === 'welcome_listener'
+                  ? '/discover'
+                  : activeAuthEmailTab === 'password_reset'
+                  ? '/auth?mode=forgot_password'
+                  : '/',
+              securityNote: draft.securityNote,
+              footerNote: draft.footerNote,
+              accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
+              code: activeAuthEmailTab === 'otp_verification' && !authEmailFirebaseMode ? '482910' : undefined,
+              codeExpiresMinutes: 10,
+              firebasePlaceholderMode: authEmailFirebaseMode,
+            });
+
+            const authTemplateTabs: Array<{ id: AuthEmailTemplateId; label: string; desc: string }> = [
+              {
+                id: 'otp_verification',
+                label: 'Signup Verification',
+                desc: 'Sent immediately after account registration (6-digit code & link).',
+              },
+              {
+                id: 'welcome_listener',
+                label: 'Signup Welcome',
+                desc: 'Sent automatically once a new listener verifies their inbox.',
+              },
+              {
+                id: 'password_reset',
+                label: 'Password Reset',
+                desc: 'Brand-matched reset email & Firebase Console %LINK% export.',
+              },
+            ];
+
+            const accentPresets = ['#C6FF4A', '#8B6EFF', '#10B981', '#F59E0B', '#EF4444'];
+
+            return (
+              <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold font-heading text-[var(--text)] flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-[var(--accent-text)]" />
+                      <span>Signup &amp; Password Reset Email Templates ($0 Free)</span>
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)] max-w-2xl">
+                      Customize the professional HTML templates built from scratch for LOWERVIBE user signups and password resets. Changes save directly to your server for $0 delivery.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border ${
+                        authEmailSmtpConfigured
+                          ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
+                          : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {isLoadingAuthTemplates
+                        ? 'Checking SMTP...'
+                        : authEmailSmtpConfigured
+                        ? 'SMTP Active'
+                        : 'Free Sandbox / Gmail SMTP Ready'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthEmailTemplates((prev) => ({
+                          ...prev,
+                          [activeAuthEmailTab]: {
+                            ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[activeAuthEmailTab],
+                          },
+                        }));
+                        showToast('Reset current tab to default template.');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+                    >
+                      Reset Default
+                    </button>
+                  </div>
+                </div>
+
+                {/* Template Tabs */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {authTemplateTabs.map((tab) => {
+                    const active = activeAuthEmailTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveAuthEmailTab(tab.id);
+                          setCopiedAuthHtml(false);
+                        }}
+                        className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                          active
+                            ? 'bg-[var(--surface-2)] border-[var(--accent)] text-[var(--text)] shadow-sm'
+                            : 'bg-[var(--bg)]/40 border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold flex items-center justify-between gap-2">
+                          <span>{tab.label}</span>
+                          {active && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-2">
+                          {tab.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Editor + Live Preview Grid */}
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                  {/* Left: Customization Controls */}
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                      <span className="text-xs font-semibold text-[var(--text)]">Accent Color</span>
+                      <div className="flex items-center gap-2">
+                        {accentPresets.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => updateDraftField('accentHex', hex)}
+                            aria-label={`Select accent color ${hex}`}
+                            className={`w-6 h-6 rounded-lg border cursor-pointer transition ${
+                              draft.accentHex.toUpperCase() === hex
+                                ? 'border-white scale-110 ring-2 ring-[var(--accent)]'
+                                : 'border-white/20'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                        <input
+                          type="text"
+                          value={draft.accentHex}
+                          onChange={(e) => updateDraftField('accentHex', e.target.value)}
+                          maxLength={7}
+                          aria-label="Custom accent hex color"
+                          className="w-22 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                          Header Label
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.eyebrow}
+                          onChange={(e) => updateDraftField('eyebrow', e.target.value)}
+                          maxLength={60}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                          Action Button Label
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.ctaLabel}
+                          onChange={(e) => updateDraftField('ctaLabel', e.target.value)}
+                          maxLength={60}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                        Email Subject Line
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.subject}
+                        onChange={(e) => updateDraftField('subject', e.target.value)}
+                        maxLength={160}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                        Headline {activeAuthEmailTab === 'welcome_listener' ? '(supports {name})' : ''}
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.headline}
+                        onChange={(e) => updateDraftField('headline', e.target.value)}
+                        maxLength={160}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                        Main Email Copy
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={draft.introText}
+                        onChange={(e) => updateDraftField('introText', e.target.value)}
+                        maxLength={900}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                        Security Notice Box
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={draft.securityNote}
+                        onChange={(e) => updateDraftField('securityNote', e.target.value)}
+                        maxLength={400}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                        Footer Text
+                      </label>
+                      <input
+                        type="text"
+                        value={draft.footerNote}
+                        onChange={(e) => updateDraftField('footerNote', e.target.value)}
+                        maxLength={240}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={authEmailFirebaseMode}
+                        onChange={(e) => setAuthEmailFirebaseMode(e.target.checked)}
+                        className="mt-0.5 accent-[var(--accent)]"
+                      />
+                      <span className="space-y-0.5">
+                        <span className="font-bold text-[var(--text)] block">
+                          Firebase Auth Template Export Mode (%LINK%)
+                        </span>
+                        <span className="text-[11px] text-[var(--text-muted)] block">
+                          Replaces action link with %LINK% and account email with %EMAIL% so you can paste the HTML directly into Firebase Console -&gt; Authentication -&gt; Templates for free.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Right: Live Preview + Export + Save + Test Dispatch */}
+                  <div className="space-y-3 flex flex-col">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
+                      <span className="truncate">Subject: {renderedAuthEmail.subject}</span>
+                      <span className="shrink-0">
+                        {authEmailFirebaseMode ? 'Firebase %LINK% Ready' : 'Live Production Preview'}
+                      </span>
+                    </div>
+
+                    <iframe
+                      sandbox=""
+                      title={`LOWERVIBE ${activeAuthEmailTab} preview`}
+                      srcDoc={renderedAuthEmail.html}
+                      className="w-full h-[460px] rounded-2xl border border-[var(--border)] bg-[#080908] flex-1"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSavingAuthTemplates}
+                        onClick={async () => {
+                          setIsSavingAuthTemplates(true);
+                          const res = await saveAdminAuthEmailTemplates(authEmailTemplates);
+                          setIsSavingAuthTemplates(false);
+                          if (res.ok && res.templates) {
+                            setAuthEmailTemplates(res.templates);
+                            showToast('Signup & password reset templates saved to server.');
+                          } else {
+                            showToast(res.error || 'Could not save email templates.');
+                          }
+                        }}
+                        className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{isSavingAuthTemplates ? 'Saving...' : 'Save Templates'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(renderedAuthEmail.html).catch(() => {});
+                          setCopiedAuthHtml(true);
+                          setTimeout(() => setCopiedAuthHtml(false), 2000);
+                          showToast(
+                            authEmailFirebaseMode
+                              ? 'Copied Firebase HTML (%LINK%) to clipboard!'
+                              : 'Copied standalone HTML email to clipboard!'
+                          );
+                        }}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedAuthHtml ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                        )}
+                        <span>{copiedAuthHtml ? 'Copied HTML' : 'Copy HTML'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([renderedAuthEmail.html], { type: 'text/html;charset=utf-8' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `lowervibe-${activeAuthEmailTab}${authEmailFirebaseMode ? '-firebase' : ''}.html`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(url);
+                          showToast('Downloaded standalone .html email template.');
+                        }}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                        <span>Download .html</span>
+                      </button>
+                    </div>
+
+                    {/* Test Delivery Row */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]">
+                      <input
+                        type="email"
+                        value={authEmailTestRecipient}
+                        onChange={(e) => setAuthEmailTestRecipient(e.target.value)}
+                        placeholder={PRIMARY_ADMIN_EMAIL}
+                        aria-label="Test email recipient"
+                        className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSendingTestAuthEmail}
+                        onClick={async () => {
+                          const targetEmail = authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
+                          setIsSendingTestAuthEmail(true);
+                          const res = await sendLowervibeServiceEmail({
+                            toEmail: targetEmail,
+                            template: {
+                              templateId: activeAuthEmailTab,
+                              recipientName: 'LOWERVIBE Member',
+                              recipientEmail: targetEmail,
+                              eyebrow: draft.eyebrow,
+                              subject: draft.subject,
+                              headline: draft.headline,
+                              bodyParagraphs: [draft.introText],
+                              ctaLabel: draft.ctaLabel,
+                              ctaUrl:
+                                activeAuthEmailTab === 'welcome_listener'
+                                  ? '/discover'
+                                  : activeAuthEmailTab === 'password_reset'
+                                  ? '/auth?mode=forgot_password'
+                                  : '/',
+                              securityNote: draft.securityNote,
+                              footerNote: draft.footerNote,
+                              accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
+                              code: activeAuthEmailTab === 'otp_verification' ? '482910' : undefined,
+                            },
+                          });
+                          setIsSendingTestAuthEmail(false);
+                          showToast(
+                            res.ok
+                              ? `Test ${activeAuthEmailTab.replace(/_/g, ' ')} sent via ${res.mode === 'smtp' ? 'SMTP' : 'free preview'} to ${targetEmail}`
+                              : res.error || 'Could not dispatch test email.'
+                          );
+                        }}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                        <span>{isSendingTestAuthEmail ? 'Sending...' : 'Send Test Email'}</span>
+                      </button>
+                    </div>
+
+                    <div className="p-3.5 rounded-2xl bg-[var(--bg)]/50 border border-[var(--border)] text-[11px] text-[var(--text-muted)] space-y-1 leading-relaxed">
+                      <div className="font-bold text-[var(--text)]">$0 Free Delivery Setup:</div>
+                      <div>1. Free Gmail SMTP: Set <code className="font-mono text-[var(--accent-text)]">SMTP_HOST=smtp.gmail.com</code>, <code className="font-mono text-[var(--accent-text)]">SMTP_PORT=587</code>, <code className="font-mono text-[var(--accent-text)]">SMTP_USER</code>, and a 16-char Google App Password in <code className="font-mono text-[var(--accent-text)]">SMTP_PASS</code>.</div>
+                      <div>2. Firebase Password Reset &amp; Link: Enable <strong>Firebase Export Mode</strong> above, click <strong>Copy HTML</strong>, and paste into <strong>Firebase Console -&gt; Authentication -&gt; Templates</strong>.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* System Health & Error Monitor */}
           <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
             <div className="flex items-center justify-between gap-3">
@@ -1936,6 +2408,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                           type="button"
                           onClick={async () => {
                             await approveArtistApplication(app.id);
+                            if (app.userEmail) {
+                              void sendLowervibeServiceEmail({
+                                toEmail: app.userEmail,
+                                template: {
+                                  templateId: 'artist_status',
+                                  recipientName: app.stageName,
+                                  recipientEmail: app.userEmail,
+                                  artistName: app.stageName,
+                                  status: 'approved',
+                                  ctaUrl: '/artistcreator',
+                                },
+                              });
+                            }
                             showToast(`Approved ${app.stageName} as Artist.`);
                           }}
                           className="px-5 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer flex items-center gap-1.5"
@@ -1977,10 +2462,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             <button
                               type="button"
                               onClick={async () => {
-                                await rejectArtistApplication(
-                                  app.id,
-                                  rejectFeedback.trim() || 'Does not meet current upload requirements.'
-                                );
+                                const feedbackReason =
+                                  rejectFeedback.trim() || 'Does not meet current upload requirements.';
+                                await rejectArtistApplication(app.id, feedbackReason);
+                                if (app.userEmail) {
+                                  void sendLowervibeServiceEmail({
+                                    toEmail: app.userEmail,
+                                    template: {
+                                      templateId: 'artist_status',
+                                      recipientName: app.stageName,
+                                      recipientEmail: app.userEmail,
+                                      artistName: app.stageName,
+                                      status: 'rejected',
+                                      reason: feedbackReason,
+                                      ctaUrl: '/artistcreator',
+                                    },
+                                  });
+                                }
                                 setRejectingAppId(null);
                                 setRejectFeedback('');
                                 showToast(`Decline notice sent to ${app.stageName}.`);
@@ -2944,6 +3442,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             type="button"
                             onClick={() => {
                               updatePayoutRequestStatus(req.id, 'paid');
+                              const ownerEmail =
+                                artists.find((a) => a.id === req.artistId)?.contactEmail ||
+                                dbUsers.find((u) => u.id === req.userId || u.artistId === req.artistId)?.email;
+                              if (ownerEmail) {
+                                void sendLowervibeServiceEmail({
+                                  toEmail: ownerEmail,
+                                  template: {
+                                    templateId: 'payout_update',
+                                    recipientName: req.artistName,
+                                    recipientEmail: ownerEmail,
+                                    status: 'paid',
+                                    amountLabel: `MWK ${(req.netAmountMwk || req.grossAmountMwk || 0).toLocaleString()}`,
+                                    payoutToken: req.payoutToken,
+                                    ctaUrl: '/artistcreator?tab=withdrawals',
+                                  },
+                                });
+                              }
                               showToast(`Marked payout for ${req.artistName} as Paid.`);
                             }}
                             className="px-3.5 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
@@ -2976,7 +3491,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         <button
                           type="button"
                           onClick={() => {
-                            updatePayoutRequestStatus(req.id, 'failed', payoutFailReason.trim() || 'Transfer rejected');
+                            const failText = payoutFailReason.trim() || 'Transfer rejected';
+                            updatePayoutRequestStatus(req.id, 'failed', failText);
+                            const ownerEmail =
+                              artists.find((a) => a.id === req.artistId)?.contactEmail ||
+                              dbUsers.find((u) => u.id === req.userId || u.artistId === req.artistId)?.email;
+                            if (ownerEmail) {
+                              void sendLowervibeServiceEmail({
+                                toEmail: ownerEmail,
+                                template: {
+                                  templateId: 'payout_update',
+                                  recipientName: req.artistName,
+                                  recipientEmail: ownerEmail,
+                                  status: 'failed',
+                                  amountLabel: `MWK ${(req.netAmountMwk || req.grossAmountMwk || 0).toLocaleString()}`,
+                                  reason: failText,
+                                  payoutToken: req.payoutToken,
+                                  ctaUrl: '/artistcreator?tab=withdrawals',
+                                },
+                              });
+                            }
                             setPayoutFailId(null);
                             setPayoutFailReason('');
                             showToast('Payout marked failed.');
@@ -3073,15 +3607,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             disabled={isVerifyingRow}
                             onClick={async () => {
                               setVerifyingArtistId(artist.id);
-                              const res = await verifyArtistFromAdmin(artist.id, !isArtVerified);
+                              const nextVerified = !isArtVerified;
+                              const res = await verifyArtistFromAdmin(artist.id, nextVerified);
                               setVerifyingArtistId(null);
                               if (!res.success) {
                                 showToast(res.error || 'Could not update artist verification');
                                 return;
                               }
+                              const artistEmail =
+                                artist.contactEmail ||
+                                dbUsers.find(
+                                  (u) =>
+                                    u.id === artist.ownerId ||
+                                    u.id === artist.ownerUserId ||
+                                    u.artistId === artist.id
+                                )?.email;
+                              if (nextVerified && artistEmail) {
+                                void sendLowervibeServiceEmail({
+                                  toEmail: artistEmail,
+                                  template: {
+                                    templateId: 'artist_verified',
+                                    recipientName: artist.name,
+                                    recipientEmail: artistEmail,
+                                    artistName: artist.name,
+                                    ctaUrl: `/artists/${encodeURIComponent(artist.slug || artist.id)}`,
+                                  },
+                                });
+                              }
                               showToast(
-                                !isArtVerified
-                                  ? `Verified ${artist.name} via Administration`
+                                nextVerified
+                                  ? `Verified ${artist.name}`
                                   : `Verification paused for ${artist.name}`
                               );
                             }}
@@ -3104,6 +3659,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               type="button"
                               onClick={() => {
                                 approveArtistMonetization(artist.id);
+                                const artistEmail =
+                                  artist.contactEmail ||
+                                  dbUsers.find(
+                                    (u) =>
+                                      u.id === artist.ownerId ||
+                                      u.id === artist.ownerUserId ||
+                                      u.artistId === artist.id
+                                  )?.email;
+                                if (artistEmail) {
+                                  void sendLowervibeServiceEmail({
+                                    toEmail: artistEmail,
+                                    template: {
+                                      templateId: 'monetization_status',
+                                      recipientName: artist.name,
+                                      recipientEmail: artistEmail,
+                                      artistName: artist.name,
+                                      status: 'approved',
+                                      ctaUrl: '/artistcreator',
+                                    },
+                                  });
+                                }
                                 showToast(`Approved monetization for ${artist.name}`);
                               }}
                               className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"

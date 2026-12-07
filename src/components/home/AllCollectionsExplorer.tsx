@@ -1,8 +1,8 @@
 import {
   ChevronDown,
-  ChevronUp,
   Disc3,
   Heart,
+  Info,
   Layers,
   ListMusic,
   Moon,
@@ -16,10 +16,16 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { Album, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
+import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
 import { formatNumber, formatTime } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import { SafeImage } from '../SafeImage';
+import {
+  CollectionDetailModal,
+  CollectionDetailTarget,
+} from '../common/CollectionDetailModal';
+import { CollectionOptionsMenu } from '../common/CollectionOptionsMenu';
 import {
   ContributingArtworkStrip,
   PlaylistArtworkCollage,
@@ -32,11 +38,13 @@ interface UnifiedCollectionItem {
   kind: 'playlist' | 'album' | 'mix';
   title: string;
   subtitle: string;
+  reasonPreview: string;
   tracks: Track[];
   fallbackCover?: string;
   likesCount?: number;
   playlistObj?: Playlist;
   albumObj?: Album;
+  mixFocus?: 'morning_freshup' | 'night_session' | 'genre';
   accentIcon?: 'sun' | 'moon' | 'disc' | 'list';
 }
 
@@ -59,12 +67,19 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
     tracks,
     playlists,
     albums,
+    offlineTrackIds,
     currentTrack,
     isPlaying,
     playTrackList,
     togglePlayPause,
+    addToQueue,
+    playNextInQueue,
     toggleLikePlaylist,
     recordPlaylistPlay,
+    deletePublicPlaylist,
+    downloadPlaylistOffline,
+    downloadTrackBatch,
+    removeTracksOfflineBatch,
   } = useAudio();
   const { currentUser } = useAuth();
   const { language, t } = useLanguage();
@@ -73,6 +88,12 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
 
   const [filter, setFilter] = useState<CollectionCategoryFilter>('all');
   const [expandedCollectionId, setExpandedCollectionId] = useState<string | null>(null);
+  const [detailModalState, setDetailModalState] = useState<{
+    target: CollectionDetailTarget;
+    startEditing?: boolean;
+  } | null>(null);
+
+  const offlineSet = useMemo(() => new Set(offlineTrackIds), [offlineTrackIds]);
 
   const publicTracks = useMemo(
     () => tracks.filter((tr) => !tr.isDraft && !tr.isDeranked),
@@ -87,7 +108,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
   const collections = useMemo<UnifiedCollectionItem[]>(() => {
     const items: UnifiedCollectionItem[] = [];
 
-    // 1. Live Public & User Playlists (showing combined song artworks)
+    // 1. Live Public & User Playlists (showing combined song artworks + non-hardcoded reason)
     const publicPlaylistRows = playlists
       .filter((pl) => pl.isPublic !== false && Array.isArray(pl.trackIds) && pl.trackIds.length > 0)
       .map((pl) => {
@@ -106,15 +127,21 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
 
     publicPlaylistRows.forEach(({ pl, resolved }) => {
       const likes = pl.likedByUserIds ? pl.likedByUserIds.length : pl.likes || 0;
+      const analysis = analyzeCollectionForDisplay({
+        kind: 'playlist',
+        title: pl.name,
+        tracks: resolved,
+        playlist: pl,
+        language,
+      });
       items.push({
         id: `pl-${pl.id}`,
         kind: 'playlist',
         title: pl.name,
         subtitle: pl.creatorName
           ? `${isNy ? 'Wopanga' : 'By'} ${pl.creatorName}`
-          : isNy
-          ? 'Mndandanda wa aliyense'
-          : 'Community playlist',
+          : analysis.topGenres[0] || `${resolved.length} ${t('song_plural', 'songs')}`,
+        reasonPreview: analysis.primaryReason,
         tracks: resolved,
         fallbackCover: pl.coverArt,
         likesCount: likes,
@@ -142,11 +169,19 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
             : al.albumType === 'mixtape'
             ? 'Mixtape'
             : 'Album';
+        const analysis = analyzeCollectionForDisplay({
+          kind: 'album',
+          title: al.title,
+          tracks: resolved,
+          album: al,
+          language,
+        });
         items.push({
           id: `alb-${al.id}`,
           kind: 'album',
           title: al.title,
           subtitle: `${al.artistName} · ${typeLabel}`,
+          reasonPreview: analysis.primaryReason,
           tracks: resolved,
           fallbackCover: al.coverArt,
           albumObj: al,
@@ -154,28 +189,48 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         });
       });
 
-    // 3. Curated Session & Genre Explorer Mixes
+    // 3. Curated Session & Genre Explorer Mixes (synthesized strictly from live catalog tracks)
     if (isNightSession && nightTracks.length > 0) {
+      const title = isNy ? 'Nyimbo za Usiku (Night Session)' : 'Night Session Sync';
+      const analysis = analyzeCollectionForDisplay({
+        kind: 'mix',
+        title,
+        tracks: nightTracks,
+        language,
+        mixFocus: 'night_session',
+      });
       items.push({
         id: 'mix-night-session',
         kind: 'mix',
-        title: isNy ? 'Nyimbo za Usiku (Night Session)' : 'Night Session Sync',
-        subtitle: isNy ? 'Nyimbo zofewa usikuuno' : 'Late-night chill & Afro-Soul curation',
+        title,
+        subtitle: analysis.topGenres.join(' · ') || `${nightTracks.length} ${t('song_plural', 'songs')}`,
+        reasonPreview: analysis.primaryReason,
         tracks: nightTracks,
+        mixFocus: 'night_session',
         accentIcon: 'moon',
       });
     } else if (morningTracks.length > 0) {
+      const title = isNy ? 'Morning Freshup & Launch' : 'Morning Freshup & Launch';
+      const analysis = analyzeCollectionForDisplay({
+        kind: 'mix',
+        title,
+        tracks: morningTracks,
+        language,
+        mixFocus: 'morning_freshup',
+      });
       items.push({
         id: 'mix-morning-freshup',
         kind: 'mix',
-        title: isNy ? 'Morning Freshup & Launch' : 'Morning Freshup & Launch',
-        subtitle: isNy ? 'Kuyamba tsiku ndi mphamvu' : 'Fresh morning picks & launch hours',
+        title,
+        subtitle: analysis.topGenres.join(' · ') || `${morningTracks.length} ${t('song_plural', 'songs')}`,
+        reasonPreview: analysis.primaryReason,
         tracks: morningTracks,
+        mixFocus: 'morning_freshup',
         accentIcon: 'sun',
       });
     }
 
-    // Build up to 2 top genre collections from real catalog tracks
+    // Build up to 2 top genre collections dynamically from real catalog tracks
     const genreGroups = new Map<string, Track[]>();
     for (const tr of publicTracks) {
       if (!tr.genre) continue;
@@ -191,20 +246,28 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
       .forEach(([genreName, list]) => {
         const sorted = [...list].sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 10);
         const localizedGenre = translateGenreCategory(genreName, language);
+        const title = isNy ? `Zosankha za ${localizedGenre}` : `${localizedGenre} Collection`;
+        const analysis = analyzeCollectionForDisplay({
+          kind: 'mix',
+          title,
+          tracks: sorted,
+          language,
+          mixFocus: 'genre',
+        });
         items.push({
           id: `mix-genre-${genreName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
           kind: 'mix',
-          title: isNy ? `Zosankha za ${localizedGenre}` : `${localizedGenre} Collection`,
-          subtitle: isNy
-            ? `Nyimbo ${sorted.length} zosakanizika`
-            : `${sorted.length} curated catalog tracks`,
+          title,
+          subtitle: `${analysis.artistNames.length || 1} ${isNy ? 'oimba' : 'artists'} · ${sorted.length} ${t('song_plural', 'songs')}`,
+          reasonPreview: analysis.primaryReason,
           tracks: sorted,
+          mixFocus: 'genre',
           accentIcon: 'list',
         });
       });
 
     return items;
-  }, [albums, isNightSession, isNy, language, morningTracks, nightTracks, playlists, publicTracks, trackById]);
+  }, [albums, isNightSession, isNy, language, morningTracks, nightTracks, playlists, publicTracks, t, trackById]);
 
   const filteredCollections = useMemo(() => {
     if (filter === 'all') return collections;
@@ -219,6 +282,33 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
   );
 
   if (collections.length === 0) return null;
+
+  const openDetails = (col: UnifiedCollectionItem, startEditing = false) => {
+    setDetailModalState({
+      target: {
+        id: col.id,
+        kind: col.kind,
+        title: col.title,
+        tracks: col.tracks,
+        fallbackCover: col.fallbackCover,
+        playlist: col.playlistObj,
+        album: col.albumObj,
+        mixFocus: col.mixFocus,
+      },
+      startEditing,
+    });
+  };
+
+  const handleShareCollection = (col: UnifiedCollectionItem) => {
+    const sharePath = col.albumObj
+      ? `/albums/${encodeURIComponent(col.albumObj.id)}`
+      : col.playlistObj
+      ? `/playlists?id=${encodeURIComponent(col.playlistObj.id)}`
+      : '/discover';
+    const fullUrl = typeof window !== 'undefined' ? `${window.location.origin}${sharePath}` : sharePath;
+    navigator.clipboard?.writeText(fullUrl).catch(() => {});
+    showToast(isNy ? 'Ulalo wakopedwa' : 'Collection link copied', 'success');
+  };
 
   const filterTabs: { id: CollectionCategoryFilter; label: string }[] = [
     { id: 'all', label: isNy ? `Zonse (${collections.length})` : `All (${collections.length})` },
@@ -246,8 +336,8 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
             {isNy
-              ? 'Mindandanda, ma albamu ndi nyimbo zosonkhanitsidwa pamodzi kuti mufufuze zambiri.'
-              : 'Playlists, stacked song artworks, albums, and curated mixes gathered in one place.'}
+              ? 'Mindandanda, ma albamu ndi nyimbo zosonkhanitsidwa pamodzi — dinani kuti muwone cholinga chenicheni.'
+              : 'Playlists, stacked song artworks, and albums — tap any card to view why it exists and stream.'}
           </p>
         </div>
 
@@ -278,19 +368,24 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
       <div className="flex items-stretch gap-4 overflow-x-auto pb-3 scrollbar-none snap-x snap-mandatory">
         {filteredCollections.map((col) => {
           const isExpanded = expandedCollectionId === col.id;
+          const isOwner = Boolean(
+            col.playlistObj && currentUser && col.playlistObj.createdBy === currentUser.id
+          );
           const isLiked = Boolean(
             col.playlistObj && currentUser && col.playlistObj.likedByUserIds?.includes(currentUser.id)
           );
-          const uniqueArtists = Array.from(
-            new Set(col.tracks.map((tr) => tr.artistName).filter(Boolean))
-          ).slice(0, 2);
+          const downloadableIds = col.tracks
+            .filter((tr) => tr.downloadable !== false && Boolean(tr.audioUrl))
+            .map((tr) => tr.id);
+          const isSavedOffline =
+            downloadableIds.length > 0 && downloadableIds.every((id) => offlineSet.has(id));
 
           return (
             <div
               key={col.id}
               onClick={() => {
                 triggerHaptic('tap');
-                setExpandedCollectionId((prev) => (prev === col.id ? null : col.id));
+                openDetails(col);
               }}
               className={`lv-card-interactive group shrink-0 snap-start w-[240px] sm:w-[276px] p-4 rounded-[26px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer flex flex-col justify-between gap-3.5 ${
                 isExpanded
@@ -323,12 +418,86 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                 </PlaylistArtworkCollage>
 
                 <div className="space-y-1.5">
-                  <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
-                    {col.title}
-                  </h3>
-                  <p className="text-xs text-[var(--text-muted)] line-clamp-1">
-                    {col.subtitle}
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
+                        {col.title}
+                      </h3>
+                      <p className="text-xs text-[var(--text-muted)] line-clamp-1">
+                        {col.subtitle}
+                      </p>
+                    </div>
+                    <CollectionOptionsMenu
+                      title={col.title}
+                      isPlaylist={col.kind === 'playlist'}
+                      isLiked={isLiked}
+                      isOwner={isOwner}
+                      isSavedOffline={isSavedOffline}
+                      hasDownloadableTracks={downloadableIds.length > 0}
+                      onViewDetails={() => openDetails(col, false)}
+                      onPlayAll={() => {
+                        playTrackList(col.tracks, 0);
+                        if (col.playlistObj) recordPlaylistPlay(col.playlistObj.id);
+                        showToast(col.title);
+                      }}
+                      onPlayNext={() => {
+                        [...col.tracks].reverse().forEach((tr) => playNextInQueue(tr));
+                        showToast(
+                          isNy
+                            ? `${col.title} iikidwa zotsatira`
+                            : `${col.title} queued to play next`
+                        );
+                      }}
+                      onAddToQueue={() => {
+                        col.tracks.forEach((tr) => addToQueue(tr));
+                        showToast(
+                          isNy
+                            ? `Nyimbo ${col.tracks.length} zaikidwa mu queue`
+                            : `Added ${col.tracks.length} songs to queue`
+                        );
+                      }}
+                      onToggleLike={
+                        col.playlistObj
+                          ? () => toggleLikePlaylist(col.playlistObj!.id)
+                          : undefined
+                      }
+                      onToggleOffline={
+                        downloadableIds.length > 0
+                          ? async () => {
+                              if (isSavedOffline) {
+                                const removed = await removeTracksOfflineBatch(downloadableIds);
+                                if (removed > 0) {
+                                  showToast(
+                                    isNy
+                                      ? 'Zosungidwa zachotsedwa'
+                                      : 'Removed from offline storage'
+                                  );
+                                }
+                              } else if (col.playlistObj) {
+                                await downloadPlaylistOffline(col.playlistObj);
+                              } else {
+                                await downloadTrackBatch(col.tracks, col.title, col.id);
+                              }
+                            }
+                          : undefined
+                      }
+                      onEditDetails={isOwner ? () => openDetails(col, true) : undefined}
+                      onShareLink={() => handleShareCollection(col)}
+                      onDelete={
+                        isOwner && col.playlistObj
+                          ? async () => {
+                              await deletePublicPlaylist(col.playlistObj!.id);
+                              showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-snug">
+                    {col.reasonPreview}
                   </p>
+
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <ContributingArtworkStrip tracks={col.tracks} max={4} />
@@ -349,29 +518,34 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                       <ListMusic className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
                     )}
                   </div>
-                  {uniqueArtists.length > 0 && (
-                    <p className="text-[10px] text-[var(--text-muted)] truncate">
-                      {uniqueArtists.join(' · ')}
-                      {col.tracks.length > uniqueArtists.length ? ' +' : ''}
-                    </p>
-                  )}
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-                <span className="text-[11px] font-semibold text-[var(--accent-text)] inline-flex items-center gap-1">
-                  {isExpanded ? (
-                    <>
-                      <ChevronUp className="w-3.5 h-3.5" />
-                      <span>{isNy ? 'Bisa' : 'Hide songs'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="w-3.5 h-3.5" />
-                      <span>{isNy ? 'Onani nyimbo' : 'Explore songs'}</span>
-                    </>
-                  )}
-                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('tap');
+                    setExpandedCollectionId((prev) => (prev === col.id ? null : col.id));
+                  }}
+                  className="text-[11px] font-semibold text-[var(--accent-text)] inline-flex items-center gap-1 cursor-pointer min-h-[36px]"
+                >
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                      isExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                  <span>
+                    {isExpanded
+                      ? isNy
+                        ? 'Bisa'
+                        : 'Hide preview'
+                      : isNy
+                      ? 'Nyimbo zake'
+                      : 'Quick tracks'}
+                  </span>
+                </button>
 
                 {col.playlistObj ? (
                   <button
@@ -396,7 +570,10 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                     )}
                   </button>
                 ) : (
-                  <Disc3 className="w-4 h-4 text-[var(--text-muted)]" />
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] inline-flex items-center gap-1">
+                    <Info className="w-3.5 h-3.5" />
+                    <span>{isNy ? 'Zambiri' : 'Details'}</span>
+                  </span>
                 )}
               </div>
             </div>
@@ -406,7 +583,10 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
 
       {/* Inline Expandable Track Drawer inside All Collections */}
       {expandedCollection && (
-        <div className="p-4 sm:p-5 rounded-[24px] bg-[var(--surface)] border border-[var(--border-strong)] space-y-4 lv-fade-slide-up">
+        <div
+          key={expandedCollection.id}
+          className="p-4 sm:p-5 rounded-[24px] bg-[var(--surface)] border border-[var(--border-strong)] space-y-4 lv-fade-slide-up"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-14 h-14 shrink-0">
@@ -418,20 +598,25 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                   showStackedDepth={false}
                 />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-0.5">
                 <h3 className="text-sm sm:text-base font-extrabold text-[var(--text)] truncate">
                   {expandedCollection.title}
                 </h3>
-                <p className="text-xs text-[var(--text-muted)] truncate">
-                  {expandedCollection.subtitle} · {expandedCollection.tracks.length}{' '}
-                  {expandedCollection.tracks.length === 1
-                    ? t('song_singular', 'song')
-                    : t('song_plural', 'songs')}
+                <p className="text-xs text-[var(--text-muted)] line-clamp-2">
+                  {expandedCollection.reasonPreview}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openDetails(expandedCollection)}
+                className="px-3.5 py-2 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer min-h-[44px]"
+              >
+                <Info className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                <span>{isNy ? 'Zambiri & Cholinga' : 'Full details'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -471,7 +656,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                       playTrackList(expandedCollection.tracks, idx);
                     }
                   }}
-                  className={`flex items-center justify-between gap-3 p-2.5 rounded-2xl border cursor-pointer transition ${
+                  className={`flex items-center justify-between gap-3 p-2.5 rounded-2xl border cursor-pointer transition-all duration-200 active:scale-[0.985] ${
                     isCurrent
                       ? 'bg-[var(--surface-2)] border-[var(--accent)]/60'
                       : 'bg-[var(--bg)]/40 hover:bg-[var(--surface-2)] border-[var(--border)]'
@@ -533,6 +718,14 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
           </div>
         </div>
       )}
+
+      <CollectionDetailModal
+        target={detailModalState?.target || null}
+        startEditing={Boolean(detailModalState?.startEditing)}
+        onClose={() => setDetailModalState(null)}
+        onSelectArtist={onSelectArtist}
+        onOpenTrackDetails={onOpenTrackDetails}
+      />
     </section>
   );
 };

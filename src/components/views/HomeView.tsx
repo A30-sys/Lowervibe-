@@ -7,6 +7,7 @@ import {
   Disc3,
   HardDrive,
   Heart,
+  Info,
   ListMusic,
   Moon,
   Music2,
@@ -33,6 +34,7 @@ import { useDayNightCadence } from '../../hooks/useDayNightCadence';
 import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
+import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
 import { formatNumber, formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
@@ -42,6 +44,11 @@ import {
   mixTracksForVisit,
   recordLeadTrackIds,
 } from '../../utils/mixEngine';
+import {
+  CollectionDetailModal,
+  CollectionDetailTarget,
+} from '../common/CollectionDetailModal';
+import { CollectionOptionsMenu } from '../common/CollectionOptionsMenu';
 import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
 import {
@@ -302,8 +309,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     playTrack,
     playTrackList,
     togglePlayPause,
+    addToQueue,
+    playNextInQueue,
     toggleLikePlaylist,
     recordPlaylistPlay,
+    deletePublicPlaylist,
+    downloadPlaylistOffline,
+    downloadTrackBatch,
+    removeTracksOfflineBatch,
     selectedCountry,
   } = useAudio();
   const { isOnline } = useOfflineQueue();
@@ -329,6 +342,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
   const [visitSeed, setVisitSeed] = useState<number>(() => getVisitMixSeed());
+  const [collectionModal, setCollectionModal] = useState<{
+    target: CollectionDetailTarget;
+    startEditing?: boolean;
+  } | null>(null);
+
+  const offlineTrackIdSet = useMemo(() => new Set(offlineTrackIds), [offlineTrackIds]);
 
   const publicTracks = useMemo(
     () => tracks.filter((tr) => !tr.isDraft && !tr.isDeranked),
@@ -1542,12 +1561,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   : album.albumType === 'mixtape'
                   ? 'Mixtape'
                   : 'Album';
+              const albumAnalysis = analyzeCollectionForDisplay({
+                kind: 'album',
+                title: album.title,
+                tracks: resolvedTracks,
+                album,
+                language,
+              });
+              const downloadableIds = resolvedTracks
+                .filter((tr) => tr.downloadable !== false && Boolean(tr.audioUrl))
+                .map((tr) => tr.id);
+              const isSavedOffline =
+                downloadableIds.length > 0 && downloadableIds.every((id) => offlineTrackIdSet.has(id));
+              const albumTarget: CollectionDetailTarget = {
+                id: `alb-${album.id}`,
+                kind: 'album',
+                title: album.title,
+                tracks: resolvedTracks,
+                fallbackCover: cover,
+                album,
+              };
+
               return (
                 <div
                   key={album.id}
                   onClick={() => {
-                    playTrackList(resolvedTracks, 0);
-                    showToast(album.title);
+                    triggerHaptic('tap');
+                    setCollectionModal({ target: albumTarget });
                   }}
                   className="lv-card-interactive group shrink-0 snap-start w-[240px] sm:w-[276px] p-4 rounded-[26px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3.5"
                 >
@@ -1564,36 +1604,108 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           containerClassName="w-full h-full"
                           className="group-hover:scale-105 transition-transform duration-300"
                         />
-                        <div className="absolute bottom-3 right-3 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-transform duration-150 group-hover:scale-105">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerHaptic('confirm');
+                            playTrackList(resolvedTracks, 0);
+                            showToast(album.title);
+                          }}
+                          aria-label={`${t('play', 'Play')} ${album.title}`}
+                          className="absolute bottom-3 right-3 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer"
+                        >
                           <Play className="w-5 h-5 fill-current ml-0.5" />
-                        </div>
+                        </button>
                       </div>
                     </div>
 
                     <div className="space-y-1">
-                      <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
-                        {album.title}
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectArtist(album.artistId);
-                        }}
-                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer font-medium"
-                      >
-                        {album.artistName}
-                      </button>
-                      <div className="flex items-center justify-between gap-2 pt-0.5 text-xs font-mono text-[var(--text-muted)]">
-                        <span>{typeLabel}</span>
-                        <span className="tabular-nums">
-                          {resolvedTracks.length}{' '}
-                          {resolvedTracks.length === 1
-                            ? t('song_singular', 'song')
-                            : t('song_plural', 'songs')}
-                        </span>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
+                            {album.title}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectArtist(album.artistId);
+                            }}
+                            className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer font-medium"
+                          >
+                            {album.artistName}
+                          </button>
+                        </div>
+                        <CollectionOptionsMenu
+                          title={album.title}
+                          isSavedOffline={isSavedOffline}
+                          hasDownloadableTracks={downloadableIds.length > 0}
+                          onViewDetails={() => setCollectionModal({ target: albumTarget })}
+                          onPlayAll={() => {
+                            playTrackList(resolvedTracks, 0);
+                            showToast(album.title);
+                          }}
+                          onPlayNext={() => {
+                            [...resolvedTracks].reverse().forEach((tr) => playNextInQueue(tr));
+                            showToast(
+                              isNy
+                                ? `${album.title} iikidwa zotsatira`
+                                : `${album.title} queued to play next`
+                            );
+                          }}
+                          onAddToQueue={() => {
+                            resolvedTracks.forEach((tr) => addToQueue(tr));
+                            showToast(
+                              isNy
+                                ? `Nyimbo ${resolvedTracks.length} zaikidwa mu queue`
+                                : `Added ${resolvedTracks.length} songs to queue`
+                            );
+                          }}
+                          onToggleOffline={
+                            downloadableIds.length > 0
+                              ? async () => {
+                                  if (isSavedOffline) {
+                                    const removed = await removeTracksOfflineBatch(downloadableIds);
+                                    if (removed > 0) {
+                                      showToast(
+                                        isNy
+                                          ? 'Zosungidwa zachotsedwa'
+                                          : 'Removed from offline storage'
+                                      );
+                                    }
+                                  } else {
+                                    await downloadTrackBatch(
+                                      resolvedTracks,
+                                      album.title,
+                                      `alb-${album.id}`
+                                    );
+                                  }
+                                }
+                              : undefined
+                          }
+                          onShareLink={() => {
+                            const url = `${window.location.origin}/albums/${encodeURIComponent(album.id)}`;
+                            navigator.clipboard?.writeText(url).catch(() => {});
+                            showToast(isNy ? 'Ulalo wakopedwa' : 'Album link copied', 'success');
+                          }}
+                        />
                       </div>
+
+                      <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-snug">
+                        {albumAnalysis.primaryReason}
+                      </p>
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--text-muted)]">
+                    <span>{typeLabel}</span>
+                    <span className="tabular-nums">
+                      {resolvedTracks.length}{' '}
+                      {resolvedTracks.length === 1
+                        ? t('song_singular', 'song')
+                        : t('song_plural', 'songs')}
+                    </span>
                   </div>
                 </div>
               );
@@ -1616,20 +1728,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="flex items-stretch gap-4 overflow-x-auto pb-3 scrollbar-none snap-x snap-mandatory">
             {publicPlaylists.map(({ playlist, resolvedTracks }) => {
+              const isOwner = Boolean(currentUser && playlist.createdBy === currentUser.id);
               const isLiked = Boolean(
                 currentUser && playlist.likedByUserIds?.includes(currentUser.id)
               );
               const likeCount = playlist.likedByUserIds
                 ? playlist.likedByUserIds.length
                 : playlist.likes || 0;
+              const playlistAnalysis = analyzeCollectionForDisplay({
+                kind: 'playlist',
+                title: playlist.name,
+                tracks: resolvedTracks,
+                playlist,
+                language,
+              });
+              const downloadableIds = resolvedTracks
+                .filter((tr) => tr.downloadable !== false && Boolean(tr.audioUrl))
+                .map((tr) => tr.id);
+              const isSavedOffline =
+                downloadableIds.length > 0 && downloadableIds.every((id) => offlineTrackIdSet.has(id));
+              const plTarget: CollectionDetailTarget = {
+                id: `pl-${playlist.id}`,
+                kind: 'playlist',
+                title: playlist.name,
+                tracks: resolvedTracks,
+                fallbackCover: playlist.coverArt,
+                playlist,
+              };
 
               return (
                 <div
                   key={playlist.id}
                   onClick={() => {
-                    playTrackList(resolvedTracks, 0);
-                    recordPlaylistPlay(playlist.id);
-                    showToast(playlist.name);
+                    triggerHaptic('tap');
+                    setCollectionModal({ target: plTarget });
                   }}
                   className="lv-card-interactive group shrink-0 snap-start w-[240px] sm:w-[276px] p-4 rounded-[26px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3.5"
                 >
@@ -1641,34 +1773,123 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="aspect-square w-full rounded-2xl shadow-md"
                       showStackedDepth
                     >
-                      <div className="absolute bottom-3 right-3 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-transform duration-150 group-hover:scale-105">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerHaptic('confirm');
+                          playTrackList(resolvedTracks, 0);
+                          recordPlaylistPlay(playlist.id);
+                          showToast(playlist.name);
+                        }}
+                        aria-label={`${t('play', 'Play')} ${playlist.name}`}
+                        className="absolute bottom-3 right-3 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer"
+                      >
                         <Play className="w-5 h-5 fill-current ml-0.5" />
-                      </div>
+                      </button>
                     </PlaylistArtworkCollage>
 
                     <div className="space-y-1.5">
-                      <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
-                        {playlist.name}
-                      </h3>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <ContributingArtworkStrip tracks={resolvedTracks} max={4} />
-                        <p className="text-xs text-[var(--text-muted)] truncate">
-                          {resolvedTracks.length}{' '}
-                          {resolvedTracks.length === 1
-                            ? t('song_singular', 'song')
-                            : t('song_plural', 'songs')}{' '}
-                          · {playlist.creatorName || t('listener', 'Listener')}
-                        </p>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] line-clamp-1">
+                            {playlist.name}
+                          </h3>
+                          <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
+                            <ContributingArtworkStrip tracks={resolvedTracks} max={4} />
+                            <p className="text-xs text-[var(--text-muted)] truncate">
+                              {resolvedTracks.length}{' '}
+                              {resolvedTracks.length === 1
+                                ? t('song_singular', 'song')
+                                : t('song_plural', 'songs')}{' '}
+                              · {playlist.creatorName || t('listener', 'Listener')}
+                            </p>
+                          </div>
+                        </div>
+                        <CollectionOptionsMenu
+                          title={playlist.name}
+                          isPlaylist
+                          isLiked={isLiked}
+                          isOwner={isOwner}
+                          isSavedOffline={isSavedOffline}
+                          hasDownloadableTracks={downloadableIds.length > 0}
+                          onViewDetails={() => setCollectionModal({ target: plTarget })}
+                          onPlayAll={() => {
+                            playTrackList(resolvedTracks, 0);
+                            recordPlaylistPlay(playlist.id);
+                            showToast(playlist.name);
+                          }}
+                          onPlayNext={() => {
+                            [...resolvedTracks].reverse().forEach((tr) => playNextInQueue(tr));
+                            showToast(
+                              isNy
+                                ? `${playlist.name} iikidwa zotsatira`
+                                : `${playlist.name} queued to play next`
+                            );
+                          }}
+                          onAddToQueue={() => {
+                            resolvedTracks.forEach((tr) => addToQueue(tr));
+                            showToast(
+                              isNy
+                                ? `Nyimbo ${resolvedTracks.length} zaikidwa mu queue`
+                                : `Added ${resolvedTracks.length} songs to queue`
+                            );
+                          }}
+                          onToggleLike={() => toggleLikePlaylist(playlist.id)}
+                          onToggleOffline={
+                            downloadableIds.length > 0
+                              ? async () => {
+                                  if (isSavedOffline) {
+                                    const removed = await removeTracksOfflineBatch(downloadableIds);
+                                    if (removed > 0) {
+                                      showToast(
+                                        isNy
+                                          ? 'Zosungidwa zachotsedwa'
+                                          : 'Removed from offline storage'
+                                      );
+                                    }
+                                  } else {
+                                    await downloadPlaylistOffline(playlist);
+                                  }
+                                }
+                              : undefined
+                          }
+                          onEditDetails={
+                            isOwner
+                              ? () => setCollectionModal({ target: plTarget, startEditing: true })
+                              : undefined
+                          }
+                          onShareLink={() => {
+                            const url = `${window.location.origin}/playlists?id=${encodeURIComponent(playlist.id)}`;
+                            navigator.clipboard?.writeText(url).catch(() => {});
+                            showToast(isNy ? 'Ulalo wakopedwa' : 'Playlist link copied', 'success');
+                          }}
+                          onDelete={
+                            isOwner
+                              ? async () => {
+                                  await deletePublicPlaylist(playlist.id);
+                                  showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                                }
+                              : undefined
+                          }
+                        />
                       </div>
+
+                      <p className="text-[11px] text-[var(--text-muted)] line-clamp-2 leading-snug">
+                        {playlistAnalysis.primaryReason}
+                      </p>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-                    <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
-                      {formatNumber(likeCount)}{' '}
-                      {likeCount === 1
-                        ? t('like_singular', 'like')
-                        : t('like_plural', 'likes')}
+                    <span className="text-xs font-mono text-[var(--text-muted)] inline-flex items-center gap-1 tabular-nums">
+                      <Info className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      <span>
+                        {formatNumber(likeCount)}{' '}
+                        {likeCount === 1
+                          ? t('like_singular', 'like')
+                          : t('like_plural', 'likes')}
+                      </span>
                     </span>
                     <button
                       type="button"
@@ -1807,6 +2028,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onSelectCategory={onSelectCategory}
         selectedGenre={selectedGenre}
         onClearGenre={() => setSelectedGenre('All')}
+      />
+
+      <CollectionDetailModal
+        target={collectionModal?.target || null}
+        startEditing={Boolean(collectionModal?.startEditing)}
+        onClose={() => setCollectionModal(null)}
+        onSelectArtist={onSelectArtist}
+        onOpenTrackDetails={onOpenTrackDetails}
       />
     </div>
   );

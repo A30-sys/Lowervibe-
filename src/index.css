@@ -1107,6 +1107,138 @@ html.light .lv-founder-theme {
   will-change: transform, opacity;
 }
 
+/* Interactive Popover, Modal, Bottom Sheet & Drawer Animations */
+@keyframes lv-fade-slide-up-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lv-backdrop-in-kf {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes lv-backdrop-out-kf {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes lv-popover-in-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lv-popover-out-kf {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.95);
+  }
+}
+
+@keyframes lv-sheet-in-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lv-sheet-out-kf {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+}
+
+@keyframes lv-modal-in-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lv-modal-out-kf {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+}
+
+@utility lv-fade-slide-up {
+  animation: lv-fade-slide-up-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility lv-backdrop-in {
+  animation: lv-backdrop-in-kf 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility lv-backdrop-out {
+  animation: lv-backdrop-out-kf 150ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@utility lv-popover-in {
+  animation: lv-popover-in-kf 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility lv-popover-out {
+  animation: lv-popover-out-kf 140ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@utility lv-sheet-in {
+  animation: lv-sheet-in-kf 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility lv-sheet-out {
+  animation: lv-sheet-out-kf 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@utility lv-modal-in {
+  animation: lv-modal-in-kf 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility lv-modal-out {
+  animation: lv-modal-out-kf 160ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 /* Reduced Motion & Battery Saver Overrides */
 html.reduced-motion *,
 html.reduced-motion ::before,

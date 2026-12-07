@@ -68,6 +68,8 @@ import {
   OfflineCacheStats,
   removeTrackOfflineCache,
 } from '../../services/audioStorage';
+import { PRIMARY_ADMIN_EMAIL } from '../../services/authService';
+import { sendLowervibeServiceEmail } from '../../services/emailService';
 import {
   deleteUploadedStoragePaths,
   uploadCompressedAvatar,
@@ -648,11 +650,29 @@ export const AccountView: React.FC = () => {
     e.preventDefault();
     if (!supportSubject.trim() || !supportMessage.trim()) return;
     setIsSendingSupport(true);
+    const cleanSubject = supportSubject.trim();
+    const cleanMessage = supportMessage.trim();
     const res = await submitSupportTicket({
-      subject: supportSubject,
+      subject: cleanSubject,
       category: supportCategory,
-      message: supportMessage,
+      message: cleanMessage,
     });
+    if (res.success && currentUser?.email) {
+      void sendLowervibeServiceEmail({
+        toEmail: PRIMARY_ADMIN_EMAIL,
+        template: {
+          templateId: 'support_contact',
+          recipientName: 'LOWERVIBE Support',
+          recipientEmail: currentUser.email,
+          senderName: currentUser.name,
+          language,
+          subjectLine: `[${supportCategory}] ${cleanSubject}`,
+          supportCategory,
+          messageBody: cleanMessage,
+          ctaUrl: '/admin',
+        },
+      });
+    }
     setIsSendingSupport(false);
     if (res.success) {
       setSupportSubject('');
