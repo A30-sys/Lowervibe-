@@ -3,6 +3,7 @@ import React from 'react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useLongPress } from '../hooks/useLongPress';
 import { Track } from '../types';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import {
@@ -35,6 +36,9 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
   const isCurrent = currentTrack?.id === track.id;
   const isPlayingThis = isCurrent && isPlaying;
   const isLiked = isTrackLikedByUser(track, currentUser);
+  const { isPressing, bind: longPressBind } = useLongPress({
+    onLongPress: () => setActiveDetailTrack(track),
+  });
 
   const handlePlayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -62,8 +66,11 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
 
   return (
     <div
+      {...longPressBind}
       onClick={handlePlayClick}
-      className="group relative rounded-[24px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] p-4 transition-all duration-150 flex flex-col justify-between cursor-pointer"
+      className={`group relative rounded-[24px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] hover:border-[var(--lv-border-strong)] p-4 transition-all duration-150 flex flex-col justify-between cursor-pointer${
+        isPressing ? ' lv-longpress-active' : ''
+      }`}
     >
       {/* Square Cover Artwork */}
       <div className="relative aspect-square w-full rounded-2xl overflow-hidden mb-3.5 bg-[var(--lv-elevated)] border border-[var(--lv-border)] shadow-sm">

@@ -109,7 +109,7 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
             'We collect only what makes LOWERVIBE work: your account, playlists, likes, and play history.',
             'We do not sell your listening history or personal contact details to ad networks.',
             'Offline saved tracks live locally in your browser storage so you can clear them anytime.',
-            'You can download a full JSON copy of your account data or delete your account inside Profile Settings.',
+            'You can download a complete copy of your account data or delete your account inside Profile Settings.',
             'Protected under our data practices aligned with Malawi Electronic Transactions & Cyber Security law and international privacy standards.',
           ]
       : isNy

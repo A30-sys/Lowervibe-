@@ -2980,6 +2980,50 @@ async function startServer() {
     }
   });
 
+  // 3a-1. Automatic Branded Password Reset Notice (rate-limited, neutral non-enumerating response)
+  app.post('/api/auth/send-password-reset-notice', async (req, res) => {
+    try {
+      const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      const cleanEmail = rawEmail.toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        res.status(200).json({ ok: true, skipped: true });
+        return;
+      }
+
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const throttleKey = `pwdreset:${clientIp}:${cleanEmail}`;
+      const lastSent = emailDispatchThrottle.get(throttleKey) || 0;
+      if (Date.now() - lastSent < 20_000) {
+        res.status(200).json({ ok: true, skipped: true });
+        return;
+      }
+      setBoundedMapEntry(emailDispatchThrottle, throttleKey, Date.now(), 2000);
+
+      const language = req.body?.language === 'ny' ? 'ny' : 'en';
+      const origin = getRequestOrigin(req);
+
+      const result = await dispatchLowervibeEmail({
+        to: rawEmail,
+        template: {
+          templateId: 'password_reset',
+          recipientEmail: rawEmail,
+          language,
+          origin,
+          ctaUrl: '/auth?mode=forgot_password',
+        },
+      });
+
+      res.status(200).json({
+        ok: true,
+        mode: result.mode,
+        previewUrl: result.mode === 'ethereal_free' ? result.previewUrl : null,
+      });
+    } catch (err) {
+      console.warn('[LOWERVIBE] Password reset branded notice skipped:', err);
+      res.status(200).json({ ok: true, skipped: true });
+    }
+  });
+
   // 3a-2. Admin Auth Email Templates (Signup & Password Reset) Persistence Endpoints
   app.get('/api/admin/auth-email-templates', async (req, res) => {
     try {

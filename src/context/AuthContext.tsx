@@ -317,7 +317,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [currentUser]);
 
-  // Quota-safe Firestore Applications loader (only when signed in and auth matches)
+  // Live Firestore Applications listener (syncs artist requests in real time without manual refresh)
   useEffect(() => {
     const fbUser = auth.currentUser;
     if (!authReady || !currentUser || !fbUser || fbUser.uid !== currentUser.id) {
@@ -326,24 +326,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     if (isFirestoreQuotaCooldownActive()) return;
     const isVerifiedAdmin = isVerifiedAdminGoogleSession(fbUser);
-    let cancelled = false;
     const appsTarget = isVerifiedAdmin
-      ? query(collection(db, 'applications'), limit(120))
+      ? query(collection(db, 'applications'), limit(150))
       : query(collection(db, 'applications'), where('userId', '==', fbUser.uid), limit(25));
-    getDocs(appsTarget)
-      .then((snapshot) => {
-        if (cancelled) return;
-        const firestoreApps = snapshot.docs.map((docSnap) => ({
-          ...docSnap.data(),
-          id: docSnap.id,
-        } as ArtistApplication));
+    const unsubApps = onSnapshot(
+      appsTarget,
+      (snapshot) => {
+        const firestoreApps = snapshot.docs
+          .map(
+            (docSnap) =>
+              ({
+                ...docSnap.data(),
+                id: docSnap.id,
+              }) as ArtistApplication
+          )
+          .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
         setApplications(firestoreApps);
-      })
-      .catch((err) => {
+      },
+      (err) => {
         if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('applications');
-      });
+      }
+    );
     return () => {
-      cancelled = true;
+      unsubApps();
     };
   }, [authReady, currentUser?.id, emailVerified]);
 
@@ -402,6 +407,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const mergedUser: User = {
                 ...data,
                 id: fbUser.uid,
+                name: data.name || fbUser.displayName || (cleanEmail ? cleanEmail.split('@')[0] : 'Listener'),
+                username: data.username || `user_${fbUser.uid.slice(0, 6).toLowerCase()}`,
                 email: cleanEmail || data.email || '',
                 phoneNumber: fbUser.phoneNumber || data.phoneNumber,
                 emailVerified: Boolean(fbUser.emailVerified),
@@ -478,6 +485,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               fbUser.displayName ||
               (cleanEmail ? cleanEmail.split('@')[0] : '') ||
               (fbUser.phoneNumber ? `Listener ${fbUser.phoneNumber.slice(-4)}` : 'Listener');
+            const nowIso = new Date().toISOString();
             const newUser: User = {
               id: fbUser.uid,
               name,
@@ -497,6 +505,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               playlists: [],
               applicationStatus: 'none',
               sessions: [detectCurrentSessionRecord()],
+              createdAt: nowIso,
+              updatedAt: nowIso,
             };
             await syncUserRecord(newUser);
             setCurrentUser(newUser);
@@ -603,6 +613,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       } else {
         const name = fbUser.displayName || cleanEmail.split('@')[0] || 'Listener';
+        const nowIso = new Date().toISOString();
         userToSet = {
           id: fbUser.uid,
           name,
@@ -619,9 +630,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           followingArtistIds: [],
           playlists: [],
           applicationStatus: 'none',
-          termsAcceptedAt: new Date().toISOString(),
+          termsAcceptedAt: nowIso,
           termsVersion: LEGAL_CONFIG.currentTermsVersion,
           sessions: [session],
+          createdAt: nowIso,
+          updatedAt: nowIso,
         };
       }
 

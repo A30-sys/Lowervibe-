@@ -24,6 +24,7 @@ import {
   normalizeTagLabel,
   trackMatchesTag,
 } from '../../utils/tags';
+import { LongPressDiv } from '../common/LongPressDiv';
 import { SafeImage } from '../SafeImage';
 
 const RECENT_SEARCHES_KEY = 'lowervibe_recent_searches_v1';
@@ -714,7 +715,8 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                       </span>
                     </div>
                   ) : topResult.kind === 'track' ? (
-                    <div
+                    <LongPressDiv
+                      onLongPress={() => setActiveDetailTrack(topResult.item)}
                       onClick={() => {
                         saveSearchTerm(debouncedQuery);
                         if (currentTrack?.id === topResult.item.id) togglePlayPause();
@@ -780,7 +782,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                           <Play className="w-5 h-5 fill-current ml-0.5" />
                         )}
                       </button>
-                    </div>
+                    </LongPressDiv>
                   ) : (
                     <div
                       onClick={() => {
@@ -832,8 +834,9 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                       const active = currentTrack?.id === tItem.id;
                       const subTags = getTrackSubTags(tItem);
                       return (
-                        <div
+                        <LongPressDiv
                           key={tItem.id}
+                          onLongPress={() => setActiveDetailTrack(tItem)}
                           onClick={() => {
                             saveSearchTerm(debouncedQuery);
                             if (active) togglePlayPause();
@@ -918,7 +921,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                               {isNy ? 'Zambiri' : 'Details'}
                             </button>
                           </div>
-                        </div>
+                        </LongPressDiv>
                       );
                     })}
                   </div>

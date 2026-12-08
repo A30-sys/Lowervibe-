@@ -1239,6 +1239,39 @@ html.light .lv-founder-theme {
   animation: lv-modal-out-kf 160ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
+@keyframes lv-review-ring-kf {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes lv-review-bar-kf {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@utility lv-review-ring {
+  animation: lv-review-ring-kf 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@utility lv-review-bar {
+  animation: lv-review-bar-kf 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.lv-longpress-active {
+  transform: scale(0.975);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+}
+
 /* Reduced Motion & Battery Saver Overrides */
 html.reduced-motion *,
 html.reduced-motion ::before,
@@ -1269,7 +1302,9 @@ html.battery-saver .shimmer-placeholder,
 html.battery-saver .lv-artwork-skeleton,
 html.battery-saver .lv-beat-notes,
 html.battery-saver .lv-verified-sheen,
-html.battery-saver .lv-tap-burst {
+html.battery-saver .lv-tap-burst,
+html.battery-saver .lv-review-ring,
+html.battery-saver .lv-review-bar {
   animation: none !important;
 }
 

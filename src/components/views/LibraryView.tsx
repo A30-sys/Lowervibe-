@@ -49,6 +49,7 @@ import {
   CollectionDetailTarget,
 } from '../common/CollectionDetailModal';
 import { CollectionOptionsMenu } from '../common/CollectionOptionsMenu';
+import { LongPressDiv } from '../common/LongPressDiv';
 import {
   ContributingArtworkStrip,
   PlaylistArtworkCollage,
@@ -235,8 +236,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
   const renderTrackRow = (track: Track, extraRight?: React.ReactNode) => {
     const active = currentTrack?.id === track.id;
     return (
-      <div
+      <LongPressDiv
         key={track.id}
+        onLongPress={() => setActiveDetailTrack(track)}
         onClick={() => (active ? togglePlayPause() : playTrack(track))}
         className="p-3.5 flex items-center justify-between gap-3 hover:bg-[var(--surface-2)]/60 transition cursor-pointer"
       >
@@ -278,7 +280,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             {isNy ? 'Zambiri' : 'Info'}
           </button>
         </div>
-      </div>
+      </LongPressDiv>
     );
   };
 
@@ -947,8 +949,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                       playlist: pl,
                     };
                     return (
-                    <div
+                    <LongPressDiv
                       key={pl.id}
+                      onLongPress={() => setCollectionModal({ target: plTarget })}
                       onClick={() => setSelectedPlaylistId(pl.id)}
                       className="lv-card-interactive p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 cursor-pointer transition"
                     >
@@ -1058,7 +1061,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                           </button>
                         )}
                       </div>
-                    </div>
+                    </LongPressDiv>
                   );
                   })}
                 </div>

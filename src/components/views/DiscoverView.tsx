@@ -36,6 +36,7 @@ import { bumpVisitMixSeed, getVisitMixSeed, mixTracksForVisit } from '../../util
 import { getTrackSubTags, trackMatchesTag } from '../../utils/tags';
 import { useDayNightCadence } from '../../hooks/useDayNightCadence';
 import { TrackRowSkeleton } from '../common/LoadingSkeleton';
+import { LongPressDiv } from '../common/LongPressDiv';
 import { AllCollectionsExplorer } from '../home/AllCollectionsExplorer';
 import { SafeImage } from '../SafeImage';
 
@@ -59,6 +60,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     savedTrackIds,
     toggleSaveTrack,
     selectedCountry,
+    setActiveDetailTrack,
   } = useAudio();
 
   const { currentUser, toggleLikeTrack } = useAuth();
@@ -854,8 +856,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     const isAnimating = animatingHeartTrackId === t.id;
 
                     return (
-                      <div
+                      <LongPressDiv
                         key={t.id}
+                        onLongPress={() => setActiveDetailTrack(t)}
                         onClick={() => playTrack(t)}
                         className={`group/row flex items-center justify-between p-2.5 rounded-xl border transition cursor-pointer ${
                           isCurrent
@@ -911,7 +914,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                             <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''} ${isAnimating ? 'animate-heart-pop' : ''}`} />
                           </button>
                         </div>
-                      </div>
+                      </LongPressDiv>
                     );
                   })}
                 </div>
@@ -984,8 +987,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     ));
 
                 return (
-                  <div
+                  <LongPressDiv
                     key={track.id}
+                    onLongPress={() => setActiveDetailTrack(track)}
                     onClick={() => (isCurrent ? togglePlayPause() : playTrack(track))}
                     className={`group relative flex items-center justify-between gap-3 sm:gap-4 p-3 sm:p-3.5 rounded-2xl border transition cursor-pointer ${
                       isCurrent
@@ -1137,7 +1141,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         {isCurrentPlaying ? <Volume2 className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
                       </button>
                     </div>
-                  </div>
+                  </LongPressDiv>
                 );
               })}
             </div>
@@ -1150,8 +1154,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 const isAnimatingHeart = animatingHeartTrackId === track.id;
 
                 return (
-                  <div
+                  <LongPressDiv
                     key={track.id}
+                    onLongPress={() => setActiveDetailTrack(track)}
                     onClick={() => playTrack(track)}
                     className={`group relative p-4 sm:p-5 rounded-[26px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border transition cursor-pointer flex flex-col justify-between ${
                       isCurrent ? 'border-[var(--violet)]' : 'border-[var(--border)] hover:border-[var(--border-strong)]'
@@ -1247,7 +1252,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       </button>
                       <span className="shrink-0">{track.bpm} BPM</span>
                     </div>
-                  </div>
+                  </LongPressDiv>
                 );
               })}
             </div>

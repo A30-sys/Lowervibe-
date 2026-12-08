@@ -4,6 +4,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   Headphones,
@@ -139,6 +140,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const [resendSeconds, setResendSeconds] = useState(60);
   const [otpCode, setOtpCode] = useState('');
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [emailPreviewUrl, setEmailPreviewUrl] = useState<string | null>(null);
 
   const passwordChecks = useMemo(() => {
     const raw = getPasswordChecks(password);
@@ -410,12 +412,17 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         }
       } catch {}
       setOtpCode('');
+      setEmailPreviewUrl(null);
       setResendSeconds(60);
       setScreen('verify_inbox');
       void sendSignupOtpEmail({
         email: cleanEmail,
         recipientName: displayName,
         language,
+      }).then((otpRes) => {
+        if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
+          setEmailPreviewUrl(otpRes.previewUrl);
+        }
       });
       showToast(
         isNy
@@ -497,11 +504,14 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
             recipientName: name.trim() || stageName.trim() || undefined,
             language,
           })
-        : Promise.resolve({ ok: false }),
+        : Promise.resolve(null),
     ]);
     setLoading(false);
-    if (fbRes.success || otpRes.ok) {
+    if (fbRes.success || otpRes?.ok) {
       setResendSeconds(60);
+      if (otpRes?.ok && otpRes.mode === 'ethereal_free' && typeof otpRes.previewUrl === 'string' && otpRes.previewUrl) {
+        setEmailPreviewUrl(otpRes.previewUrl);
+      }
       setInfo(
         isNy
           ? 'Nambala yatsopano ndi ulalo zatumizidwa ku imelo yanu.'
@@ -1426,6 +1436,18 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                     : 'Resend verification code & link'}
                 </span>
               </button>
+
+              {emailPreviewUrl && (
+                <a
+                  href={emailPreviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2 text-xs font-semibold text-[var(--accent-text)] hover:underline flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{isNy ? 'Tsegulani chithunzi cha imelo' : 'Open inbox preview'}</span>
+                </a>
+              )}
             </div>
           </div>
         )}

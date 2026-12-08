@@ -26,6 +26,7 @@ import {
   CollectionDetailTarget,
 } from '../common/CollectionDetailModal';
 import { CollectionOptionsMenu } from '../common/CollectionOptionsMenu';
+import { LongPressDiv } from '../common/LongPressDiv';
 import {
   ContributingArtworkStrip,
   PlaylistArtworkCollage,
@@ -80,6 +81,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
     downloadPlaylistOffline,
     downloadTrackBatch,
     removeTracksOfflineBatch,
+    setActiveDetailTrack,
   } = useAudio();
   const { currentUser } = useAuth();
   const { language, t } = useLanguage();
@@ -381,8 +383,9 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
             downloadableIds.length > 0 && downloadableIds.every((id) => offlineSet.has(id));
 
           return (
-            <div
+            <LongPressDiv
               key={col.id}
+              onLongPress={() => openDetails(col, false)}
               onClick={() => {
                 triggerHaptic('tap');
                 openDetails(col);
@@ -576,7 +579,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                   </span>
                 )}
               </div>
-            </div>
+            </LongPressDiv>
           );
         })}
       </div>
@@ -647,8 +650,9 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
               const isCurrent = currentTrack?.id === track.id;
               const isCurrentPlaying = isCurrent && isPlaying;
               return (
-                <div
+                <LongPressDiv
                   key={`${expandedCollection.id}-${track.id}`}
+                  onLongPress={() => setActiveDetailTrack(track)}
                   onClick={() => {
                     if (isCurrent) {
                       togglePlayPause();
@@ -712,7 +716,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                       <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                     </div>
                   </div>
-                </div>
+                </LongPressDiv>
               );
             })}
           </div>

@@ -141,9 +141,11 @@ export interface ArtistApplication {
   stageName: string;
   legalName: string;
   country: string;
+  city?: string;
   primaryGenre: string;
   bio: string;
   avatarUrl: string;
+  demoUrl?: string;
   sampleTrackTitle?: string;
   sampleTrackUrl?: string;
   rightsConfirmed: boolean;
@@ -349,6 +351,8 @@ export interface User {
   playlists: Playlist[];
   sessions?: ActiveSessionRecord[];
   recentSearches?: string[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ArtistVerificationDetails {

@@ -7,6 +7,7 @@ import { matchesLocationFilter } from '../../data/regions';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { LazySlideImage } from '../common/LazySlideImage';
+import { LongPressDiv } from '../common/LongPressDiv';
 
 interface TopTenShelfProps {
   onSelectArtist: (artistId: string) => void;
@@ -16,8 +17,15 @@ interface TopTenShelfProps {
 type ChartMode = 'local' | 'africa' | 'rising';
 
 export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
-  const { tracks, currentTrack, isPlaying, playTrack, togglePlayPause, selectedCountry } =
-    useAudio();
+  const {
+    tracks,
+    currentTrack,
+    isPlaying,
+    playTrack,
+    togglePlayPause,
+    selectedCountry,
+    setActiveDetailTrack,
+  } = useAudio();
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
   const [chartMode, setChartMode] = useState<ChartMode>('local');
@@ -125,8 +133,9 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
               : 0;
 
           return (
-            <div
+            <LongPressDiv
               key={track.id}
+              onLongPress={() => setActiveDetailTrack(track)}
               onClick={() => handleTrackClick(track)}
               className={`lv-card-interactive group flex items-center gap-3.5 shrink-0 snap-start bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border rounded-[24px] p-3.5 cursor-pointer w-[280px] sm:w-[308px] ${
                 isCurrent
@@ -204,7 +213,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
                   })}
                 </span>
               </div>
-            </div>
+            </LongPressDiv>
           );
         })}
       </div>

@@ -31,6 +31,7 @@ import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { matchesLocationFilter } from '../../data/regions';
 import { useDayNightCadence } from '../../hooks/useDayNightCadence';
+import { useLongPress } from '../../hooks/useLongPress';
 import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
@@ -51,6 +52,7 @@ import {
 import { CollectionOptionsMenu } from '../common/CollectionOptionsMenu';
 import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
+import { LongPressDiv } from '../common/LongPressDiv';
 import {
   ContributingArtworkStrip,
   PlaylistArtworkCollage,
@@ -84,17 +86,24 @@ const ResumeSongCard: React.FC<{
   onSelectArtist,
 }) => {
   const { t } = useLanguage();
+  const { setActiveDetailTrack } = useAudio();
   const { currentTime } = usePlaybackTime();
   const isCurrentPlaying = isCurrent && isPlaying;
   const elapsed = isCurrent ? currentTime : listenedSec;
   const safeDuration = Math.max(1, durationSec);
   const remainingSec = Math.max(0, safeDuration - elapsed);
   const pct = Math.min(100, Math.max(0, (elapsed / safeDuration) * 100));
+  const { isPressing, bind: longPressBind } = useLongPress({
+    onLongPress: () => setActiveDetailTrack(track),
+  });
 
   return (
     <div
+      {...longPressBind}
       onClick={onPlay}
-      className="flex flex-col gap-2.5 p-3 sm:p-3.5 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer"
+      className={`flex flex-col gap-2.5 p-3 sm:p-3.5 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer${
+        isPressing ? ' lv-longpress-active' : ''
+      }`}
     >
       <div className="flex items-center gap-3.5">
         <SafeImage
@@ -192,6 +201,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
   playAllLabel,
   minItems = 3,
 }) => {
+  const { setActiveDetailTrack } = useAudio();
   if (items.length < minItems) return null;
 
   return (
@@ -220,8 +230,9 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
           const isCurrent = currentTrackId === track.id;
           const isCurrentPlaying = isCurrent && isPlaying;
           return (
-            <div
+            <LongPressDiv
               key={track.id}
+              onLongPress={() => setActiveDetailTrack(track)}
               onClick={() => onPlayTrack(track)}
               className={`lv-card-interactive group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] bg-[var(--surface)] hover:bg-[var(--surface-2)] border cursor-pointer space-y-3 ${
                 isCurrent
@@ -280,7 +291,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
                   {track.artistName}
                 </button>
               </div>
-            </div>
+            </LongPressDiv>
           );
         })}
       </div>
@@ -1583,8 +1594,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               };
 
               return (
-                <div
+                <LongPressDiv
                   key={album.id}
+                  onLongPress={() => {
+                    triggerHaptic('confirm');
+                    setCollectionModal({ target: albumTarget });
+                  }}
                   onClick={() => {
                     triggerHaptic('tap');
                     setCollectionModal({ target: albumTarget });
@@ -1707,7 +1722,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         : t('song_plural', 'songs')}
                     </span>
                   </div>
-                </div>
+                </LongPressDiv>
               );
             })}
           </div>
@@ -1757,8 +1772,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               };
 
               return (
-                <div
+                <LongPressDiv
                   key={playlist.id}
+                  onLongPress={() => {
+                    triggerHaptic('confirm');
+                    setCollectionModal({ target: plTarget });
+                  }}
                   onClick={() => {
                     triggerHaptic('tap');
                     setCollectionModal({ target: plTarget });
@@ -1907,7 +1926,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500' : ''}`} />
                     </button>
                   </div>
-                </div>
+                </LongPressDiv>
               );
             })}
           </div>

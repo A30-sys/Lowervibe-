@@ -15,6 +15,7 @@ import {
 } from '../../utils/genreCategories';
 import { getVisitMixSeed, mixTracksForVisit } from '../../utils/mixEngine';
 import { LazySlideImage } from '../common/LazySlideImage';
+import { LongPressDiv } from '../common/LongPressDiv';
 
 interface AllTracksSectionProps {
   onSelectArtist: (artistId: string) => void;
@@ -44,6 +45,7 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
     playTrackList,
     togglePlayPause,
     playNextInQueue,
+    setActiveDetailTrack,
   } = useAudio();
 
   const { currentUser, toggleLikeTrack } = useAuth();
@@ -275,8 +277,9 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                     const isLiked = isTrackLikedByUser(track, currentUser);
 
                     return (
-                      <div
+                      <LongPressDiv
                         key={track.id}
+                        onLongPress={() => setActiveDetailTrack(track)}
                         onClick={() => handlePlay(track, shelfTracks, idx)}
                         className={`group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3 ${
                           isCurrent
@@ -361,7 +364,7 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                             <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500' : ''}`} />
                           </button>
                         </div>
-                      </div>
+                      </LongPressDiv>
                     );
                   })}
                 </div>
@@ -390,8 +393,9 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
               const isAnimatingHeart = animatingHeartTrackId === track.id;
 
               return (
-                <div
+                <LongPressDiv
                   key={track.id}
+                  onLongPress={() => setActiveDetailTrack(track)}
                   onClick={() => handlePlay(track, filteredTracks, idx)}
                   className={`group flex items-center justify-between gap-3 p-3 rounded-[20px] border transition-colors duration-150 cursor-pointer ${
                     isCurrent
@@ -513,7 +517,7 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
                       )}
                     </button>
                   </div>
-                </div>
+                </LongPressDiv>
               );
             })}
           </div>

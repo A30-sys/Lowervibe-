@@ -54,6 +54,7 @@ import { useAudio } from '../../context/AudioContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { useRouter } from '../../context/RouterContext';
+import { useToast } from '../../context/ToastContext';
 import {
   ExtractedAudioMetadata,
   probeAudioUrlMetadata,
@@ -75,6 +76,7 @@ import { PayoutProviderType, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG, LOWERVIBE_ICON_ARTWORK } from '../../utils/artworkFallback';
 import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
+import { triggerHaptic } from '../../utils/haptics';
 import { parseLrc } from '../../utils/lrcParser';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
@@ -99,6 +101,18 @@ function isValidHttpsUrl(val: string): boolean {
   }
 }
 
+function normalizeSafeHttpUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {}
+  return null;
+}
+
 export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }> = ({
   onOpenTrackDetails,
 }) => {
@@ -107,6 +121,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     isAdmin,
     isArtist,
     submitArtistApplication,
+    refreshUserProfile,
     requireReauth,
   } = useAuth();
   const {
@@ -146,6 +161,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     clearTransientBanner,
   } = useNotifications();
   const { navigate, searchParams } = useRouter();
+  const { showToast } = useToast();
   const { language, t: translate } = useLanguage();
   const isNy = language === 'ny';
 
@@ -299,10 +315,15 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
   // Listener -> Artist application inputs
   const [upgradeStageName, setUpgradeStageName] = useState(currentUser?.name || '');
+  const [upgradeLegalName, setUpgradeLegalName] = useState(currentUser?.name || '');
   const [upgradePrimaryGenre, setUpgradePrimaryGenre] = useState('Afro-Fusion');
   const [upgradeCountry, setUpgradeCountry] = useState(currentUser?.country || 'Malawi');
+  const [upgradeCity, setUpgradeCity] = useState('');
+  const [upgradeDemoUrl, setUpgradeDemoUrl] = useState('');
   const [upgradeBio, setUpgradeBio] = useState(currentUser?.bio || '');
+  const [upgradeRightsConfirmed, setUpgradeRightsConfirmed] = useState(false);
   const [isSubmittingApplication, setIsSubmittingApplication] = useState(false);
+  const [isRefreshingApprovalStatus, setIsRefreshingApprovalStatus] = useState(false);
 
   // Strict owner-only creator artist profile resolution matching ownerId (or legacy ownerUserId)
   const currentArtist = useMemo(() => {
@@ -1305,35 +1326,187 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
   if (!isArtist && !isVerifiedStudioOwner) {
     if (currentUser.applicationStatus === 'pending') {
       const app = currentUser.artistApplication;
+      const submittedMs = app?.submittedAt ? new Date(app.submittedAt).getTime() : 0;
+      const elapsedMinutes =
+        submittedMs > 0 && Number.isFinite(submittedMs)
+          ? Math.max(0, Math.floor((Date.now() - submittedMs) / 60000))
+          : null;
+      const submittedRelative =
+        elapsedMinutes === null
+          ? isNy
+            ? 'Posachedwapa'
+            : 'Just submitted'
+          : elapsedMinutes < 1
+          ? isNy
+            ? 'Tsopano lino'
+            : 'Moments ago'
+          : elapsedMinutes < 60
+          ? isNy
+            ? `Mphindi ${elapsedMinutes} zapitazo`
+            : `${elapsedMinutes} min ago`
+          : elapsedMinutes < 1440
+          ? isNy
+            ? `Maola ${Math.floor(elapsedMinutes / 60)} apitawo`
+            : `${Math.floor(elapsedMinutes / 60)} hr ago`
+          : isNy
+          ? `Masiku ${Math.floor(elapsedMinutes / 1440)} apitawo`
+          : `${Math.floor(elapsedMinutes / 1440)}d ago`;
+      const safeDemoLink = normalizeSafeHttpUrl(app?.demoUrl || app?.sampleTrackUrl);
+      const locationSummary = [app?.city, app?.country].filter(Boolean).join(', ');
+
+      const handleCheckApprovalStatus = async () => {
+        if (isRefreshingApprovalStatus) return;
+        triggerHaptic('tap');
+        setIsRefreshingApprovalStatus(true);
+        try {
+          const updated = await refreshUserProfile();
+          if (updated) {
+            showToast(
+              isNy
+                ? 'Akaunti yanu ya woimba yatsitsimutsidwa!'
+                : 'Profile synced! Checking your current studio status.',
+              'success'
+            );
+          } else {
+            showToast(
+              isNy
+                ? 'Pempho lanu likuwunikiridwabe — tidzakudziwitsani pakangovomerezedwa.'
+                : 'Still in review — we will alert you automatically as soon as you are approved.'
+            );
+          }
+        } finally {
+          window.setTimeout(() => setIsRefreshingApprovalStatus(false), 350);
+        }
+      };
+
       return (
-        <div className="max-w-xl mx-auto px-4 py-8 pb-6 animate-fadeIn">
-          <div className="rounded-[28px] bg-[var(--surface)] border border-[var(--border-strong)] p-6 sm:p-8 space-y-6">
-            <div className="text-center space-y-3">
-              <div className="w-16 h-16 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--accent-text)]">
-                <Clock className="w-8 h-8" />
+        <div className="max-w-2xl mx-auto px-4 py-8 pb-10 animate-fadeIn">
+          <div className="rounded-[28px] bg-[var(--surface)] border border-[var(--border-strong)] p-6 sm:p-9 space-y-7 lv-fade-slide-up">
+            {/* Concentric Animated Review Emblem */}
+            <div className="text-center space-y-4">
+              <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+                <span
+                  aria-hidden="true"
+                  className="lv-review-ring absolute inset-0 rounded-3xl border-2 border-[var(--accent)]/45"
+                />
+                <div className="relative w-16 h-16 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-strong)] flex items-center justify-center text-[var(--accent-text)] shadow-sm">
+                  <Mic2 className="w-7 h-7" />
+                </div>
               </div>
-              <div className="space-y-1.5">
+
+              <div className="space-y-2">
                 <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--violet)] block">
                   {translate('studio_pending_badge')}
                 </span>
-                <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-[var(--text)]">
-                  {translate('studio_pending_title')}
+                <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-[var(--text)] [text-wrap:balance]">
+                  {isNy
+                    ? 'Pempho lanu la woimba likuwunikiridwa'
+                    : 'Your artist studio is under review'}
                 </h1>
-                <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                  {translate('studio_pending_sub')}
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-lg mx-auto leading-relaxed">
+                  {isNy
+                    ? 'Gulu lathu likutsimikizira zambiri zanu kuti liteteze ufulu wa nyimbo zenizeni pa LOWERVIBE. Nthawi zambiri zimatenga maola ochepa mpaka 24. Tikadzamaliza, tidzakutumizirani uthenga mu pulogalamu ndi ku imelo yanu nthawi yomweyo — mukudikira, mutha kumvera ndi kusunga nyimbo popanda vuto.'
+                    : 'Our team verifies each creator application to keep original music protected on LOWERVIBE. Reviews usually finish within 24 hours, and you will receive an automatic email and in-app notification the moment your Studio unlocks. While waiting, you can keep listening, liking, and building playlists freely.'}
                 </p>
               </div>
             </div>
 
-            {app && (
-              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">
-                    {isNy ? 'Dzina la Woimba' : 'Artist / Stage name'}
+            {/* Animated 3-Step Studio Review Tracker */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs px-0.5">
+                <span className="font-bold text-[var(--text)]">
+                  {isNy ? 'Zomwe Zikuchitika Tsopano' : 'Review Progress'}
+                </span>
+                <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                  {isNy ? 'Gawo 2 pa 3' : 'Step 2 of 3'} · {submittedRelative}
+                </span>
+              </div>
+
+              <div className="h-1.5 w-full rounded-full bg-[var(--surface-2)] border border-[var(--border)] overflow-hidden relative">
+                <div className="h-full w-2/3 rounded-full bg-[var(--accent)]" />
+                <div
+                  aria-hidden="true"
+                  className="lv-review-bar absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent"
+                />
+              </div>
+
+              <div className="space-y-2.5 text-xs pt-1">
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)]">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-[var(--text)] truncate">
+                        {isNy ? '1. Pempho lalandiridwa' : '1. Creator submission received'}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {isNy ? 'Zambiri zanu zasungidwa bwino' : 'Profile & rights confirmation saved'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono text-[var(--accent-text)] shrink-0">
+                    {isNy ? 'Chatha' : 'Done'}
                   </span>
-                  <span className="font-bold text-[var(--text)]">{app.stageName}</span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
+
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--accent)]/45">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Clock className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-[var(--text)] truncate">
+                        {isNy ? '2. Kuwunikira zambiri za woimba' : '2. Reviewing stage identity & catalog info'}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {isNy
+                          ? 'Tikuyang\'anira zambiri zanu kuti tilimbikitse chitetezo'
+                          : 'Typically reviewed within 24 hours with automatic alerts'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono font-semibold text-[var(--violet)] shrink-0">
+                    {isNy ? 'Mkati' : 'In Review'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--surface-2)]/40 border border-[var(--border)] text-[var(--text-muted)]">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Music className="w-4 h-4 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">
+                        {isNy
+                          ? '3. Kwezani nyimbo ndi kuona ndalama'
+                          : '3. Upload singles, albums & track earnings'}
+                      </p>
+                      <p className="text-[11px] opacity-80 truncate">
+                        {isNy
+                          ? 'Situdiyo idzatsegulidwa yokha mukavomerezedwa'
+                          : 'Full Creator Studio opens automatically once approved'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono shrink-0">
+                    {isNy ? 'Zikubwera' : 'Next'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {app && (
+              <div className="rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] divide-y divide-[var(--border)] px-4 text-xs">
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)]">
+                    {isNy ? 'Dzina la Woimba' : 'Stage / Artist name'}
+                  </span>
+                  <span className="font-bold text-[var(--text)] text-right truncate">{app.stageName}</span>
+                </div>
+                {app.legalName && app.legalName !== app.stageName && (
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <span className="text-[var(--text-muted)]">
+                      {isNy ? 'Dzina lenileni' : 'Legal name'}
+                    </span>
+                    <span className="font-semibold text-[var(--text)] text-right truncate">{app.legalName}</span>
+                  </div>
+                )}
+                <div className="py-2.5 flex items-center justify-between gap-3">
                   <span className="text-[var(--text-muted)]">
                     {isNy ? 'Mtundu waukulu' : 'Primary genre'}
                   </span>
@@ -1341,54 +1514,64 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                     {translateGenreCategory(app.primaryGenre, language)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">{isNy ? 'Dziko' : 'Country'}</span>
-                  <span className="font-semibold text-[var(--text)]">{app.country}</span>
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)]">{isNy ? 'Malo' : 'Location'}</span>
+                  <span className="font-semibold text-[var(--text)] text-right">
+                    {locationSummary || app.country}
+                  </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-muted)]">{isNy ? 'Tsiku' : 'Submitted'}</span>
+                {safeDemoLink && (
+                  <div className="py-2.5 flex items-center justify-between gap-3">
+                    <span className="text-[var(--text-muted)]">{isNy ? 'Ulalo' : 'Demo / Social link'}</span>
+                    <a
+                      href={safeDemoLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[var(--accent-text)] hover:underline inline-flex items-center gap-1 truncate max-w-[220px]"
+                    >
+                      <span className="truncate">{safeDemoLink.replace(/^https?:\/\//, '')}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  </div>
+                )}
+                <div className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-muted)]">{isNy ? 'Adatumiza' : 'Submitted'}</span>
                   <span className="font-mono tabular-nums text-[var(--text)]">
-                    {new Date(app.submittedAt).toLocaleDateString()}
+                    {new Date(app.submittedAt).toLocaleDateString()} ({submittedRelative})
                   </span>
                 </div>
               </div>
             )}
 
-            <div className="space-y-2.5 text-xs">
-              <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--surface-2)]/60 border border-[var(--border)]">
-                <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                <span className="text-[var(--text)] font-medium">
-                  {isNy ? '1. Pempho la woimba lalandiridwa' : '1. Artist submission received'}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--surface-2)]/60 border border-[var(--border)]">
-                <Clock className="w-4 h-4 text-[var(--violet)] shrink-0" />
-                <span className="text-[var(--text)] font-medium">
-                  {isNy ? '2. Tikuyang\'anira zambiri zanu' : '2. Reviewing profile & creator details'}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--surface-2)]/40 border border-[var(--border)] text-[var(--text-muted)]">
-                <Music className="w-4 h-4 shrink-0" />
-                <span>
-                  {isNy
-                    ? '3. Kwezani nyimbo ndi kuona ndalama mukavomerezedwa'
-                    : '3. Upload tracks & track earnings once approved'}
-                </span>
-              </div>
-            </div>
-
             <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
               <button
                 type="button"
+                onClick={handleCheckApprovalStatus}
+                disabled={isRefreshingApprovalStatus}
+                className="flex-1 py-3 px-4 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer min-h-[48px] inline-flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 ${isRefreshingApprovalStatus ? 'animate-spin' : ''}`} />
+                <span>
+                  {isRefreshingApprovalStatus
+                    ? isNy
+                      ? 'Ikuyang\'ana...'
+                      : 'Checking...'
+                    : isNy
+                    ? 'Yang\'anani Pempho Langa'
+                    : 'Check Approval Status'}
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => navigate('/')}
-                className="flex-1 py-3 px-4 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer min-h-[48px]"
+                className="py-3 px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-semibold text-sm cursor-pointer min-h-[48px] transition active:scale-[0.98]"
               >
                 {translate('studio_back_home')}
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/account')}
-                className="flex-1 py-3 px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-semibold text-sm cursor-pointer min-h-[48px]"
+                className="py-3 px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-semibold text-sm cursor-pointer min-h-[48px] transition active:scale-[0.98]"
               >
                 {translate('studio_go_profile')}
               </button>
@@ -1399,128 +1582,324 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     }
 
     const wasRejected = currentUser.applicationStatus === 'rejected';
+    const previewStageName = upgradeStageName.trim() || (isNy ? 'Dzina Lanu la Woimba' : 'Your Stage Name');
+    const previewLocation = [upgradeCity.trim(), upgradeCountry.trim()].filter(Boolean).join(', ');
+    const previewGenre = translateGenreCategory(
+      normalizeGenreCategory(upgradePrimaryGenre) || 'Afro-Fusion',
+      language
+    );
+
     return (
-      <div className="max-w-lg mx-auto px-4 py-8 pb-6 animate-fadeIn">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const cleanStage = upgradeStageName.trim();
-            if (cleanStage.length < 2) {
-              showNotice(
-                isNy
-                  ? 'Lembani dzina lanu la woimba (osachepera zilembo ziwiri).'
-                  : 'Enter your artist or stage name (at least 2 characters).',
-                'err'
-              );
-              return;
-            }
-            setIsSubmittingApplication(true);
-            try {
-              submitArtistApplication({
-                userId: currentUser.id,
-                userEmail: currentUser.email || '',
-                stageName: cleanStage,
-                legalName: currentUser.name || cleanStage,
-                country: upgradeCountry || 'Malawi',
-                primaryGenre: normalizeGenreCategory(upgradePrimaryGenre) || 'Afro-Fusion',
-                bio: upgradeBio.trim(),
-                avatarUrl: currentUser.avatar,
-                rightsConfirmed: true,
-              });
-              showNotice(
-                isNy
-                  ? 'Pempho la woimba latumizidwa! Chonde dikirani kuvomerezedwa.'
-                  : 'Artist application submitted! Please wait for approval.'
-              );
-            } finally {
-              setIsSubmittingApplication(false);
-            }
-          }}
-          className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] p-6 sm:p-8 space-y-5 text-center"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--accent-text)]">
-            <UploadCloud className="w-7 h-7" />
-          </div>
-          <div className="space-y-1">
-            <h1 className="text-2xl font-extrabold font-heading text-[var(--text)]">
-              {wasRejected ? translate('studio_reapply_title') : translate('studio_apply_title')}
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-              {translate('studio_apply_sub')}
-            </p>
-          </div>
+      <div className="max-w-4xl mx-auto px-4 py-8 pb-10 animate-fadeIn">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const cleanStage = upgradeStageName.trim();
+              const cleanLegal = upgradeLegalName.trim() || currentUser.name || cleanStage;
+              const rawDemo = upgradeDemoUrl.trim();
+              const validDemo = rawDemo ? normalizeSafeHttpUrl(rawDemo) : null;
 
-          {wasRejected && currentUser.artistApplication?.adminFeedback && (
-            <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--danger)] text-left text-xs text-[var(--danger)] space-y-1">
-              <div className="font-bold">
-                {isNy ? 'Ndemanga yapita:' : 'Previous review note:'}
-              </div>
-              <div>{currentUser.artistApplication.adminFeedback}</div>
-            </div>
-          )}
+              if (cleanStage.length < 2) {
+                showNotice(
+                  isNy
+                    ? 'Lembani dzina lanu la woimba (osachepera zilembo ziwiri).'
+                    : 'Enter your artist or stage name (at least 2 characters).',
+                  'err'
+                );
+                return;
+              }
+              if (rawDemo && !validDemo) {
+                showNotice(
+                  isNy
+                    ? 'Ulalo wa nyimbo kapena social media uyenera kuyamba ndi https:// kapena http://.'
+                    : 'Enter a valid demo or social link starting with https:// or http://.',
+                  'err'
+                );
+                return;
+              }
+              if (!upgradeRightsConfirmed) {
+                showNotice(
+                  isNy
+                    ? 'Chonde tsimikizirani kuti nyimbo zomwe mudzakweze ndi zanu kapena muli ndi chilolezo.'
+                    : 'Please confirm that your uploads will be original or properly licensed works.',
+                  'err'
+                );
+                return;
+              }
 
-          <div className="space-y-3 text-left">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Dzina la Woimba' : 'Artist / Stage name'}
-              </label>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={100}
-                value={upgradeStageName}
-                onChange={(e) => setUpgradeStageName(e.target.value)}
-                placeholder={isNy ? 'Dzina lanu loimbira' : 'Your artist name'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)]"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Mtundu waukulu' : 'Primary genre'}
-                </label>
-                <GenreSelectOrCustom
-                  value={upgradePrimaryGenre}
-                  onChange={setUpgradePrimaryGenre}
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Dziko' : 'Country'}
-                </label>
-                <RegionSelect
-                  value={upgradeCountry}
-                  onChange={setUpgradeCountry}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)]"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Zambiri za nyimbo zanu (ngati mukufuna)' : 'About your sound (optional)'}
-              </label>
-              <textarea
-                rows={2}
-                maxLength={500}
-                value={upgradeBio}
-                onChange={(e) => setUpgradeBio(e.target.value)}
-                placeholder={isNy ? 'Fotokozani mwachidule za nyimbo zanu...' : 'Share a short intro about your music...'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)]"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmittingApplication}
-            className="w-full py-3.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer disabled:opacity-60 min-h-[48px]"
+              setIsSubmittingApplication(true);
+              try {
+                triggerHaptic('confirm');
+                submitArtistApplication({
+                  userId: currentUser.id,
+                  userEmail: currentUser.email || '',
+                  stageName: cleanStage,
+                  legalName: cleanLegal,
+                  country: upgradeCountry || 'Malawi',
+                  city: upgradeCity.trim() || undefined,
+                  primaryGenre: normalizeGenreCategory(upgradePrimaryGenre) || 'Afro-Fusion',
+                  demoUrl: validDemo || undefined,
+                  sampleTrackUrl: validDemo || undefined,
+                  bio: upgradeBio.trim(),
+                  avatarUrl: currentUser.avatar,
+                  rightsConfirmed: true,
+                });
+                showToast(
+                  isNy
+                    ? 'Pempho la woimba latumizidwa! Chonde dikirani kuvomerezedwa.'
+                    : 'Artist application submitted! You will be alerted as soon as it is approved.',
+                  'success'
+                );
+              } finally {
+                setIsSubmittingApplication(false);
+              }
+            }}
+            className="lg:col-span-7 rounded-[26px] bg-[var(--surface)] border border-[var(--border)] p-6 sm:p-8 space-y-5"
           >
-            {isSubmittingApplication ? translate('studio_submitting') : translate('studio_submit_btn')}
-          </button>
-        </form>
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center text-[var(--accent-text)] shrink-0">
+                <UploadCloud className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h1 className="text-xl sm:text-2xl font-extrabold font-heading text-[var(--text)] [text-wrap:balance]">
+                  {wasRejected ? translate('studio_reapply_title') : translate('studio_apply_title')}
+                </h1>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
+                  {isNy
+                    ? 'Fotokozani zambiri za dzina lanu la woimba, malo ndi mtundu wa nyimbo kuti mutsegule Situdiyo yathunthu.'
+                    : 'Complete your creator profile to publish singles, albums, lyrics, and real-time analytics on LOWERVIBE.'}
+                </p>
+              </div>
+            </div>
+
+            {wasRejected && currentUser.artistApplication?.adminFeedback && (
+              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--danger)]/50 text-xs text-[var(--danger)] space-y-1">
+                <div className="font-bold">
+                  {isNy ? 'Ndemanga yapita:' : 'Previous review note:'}
+                </div>
+                <p className="leading-relaxed">{currentUser.artistApplication.adminFeedback}</p>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Dzina la Woimba / Pasiteji *' : 'Artist / Stage name *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={100}
+                    value={upgradeStageName}
+                    onChange={(e) => setUpgradeStageName(e.target.value)}
+                    placeholder={isNy ? 'Dzina lanu loimbira' : 'e.g. Chikumbutso'}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Dzina lenileni' : 'Legal / Full name'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={upgradeLegalName}
+                    onChange={(e) => setUpgradeLegalName(e.target.value)}
+                    placeholder={currentUser.name || (isNy ? 'Dzina lanu lenileni' : 'For verification & payouts')}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Mtundu waukulu *' : 'Primary genre *'}
+                  </label>
+                  <GenreSelectOrCustom
+                    value={upgradePrimaryGenre}
+                    onChange={setUpgradePrimaryGenre}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Dziko *' : 'Country *'}
+                  </label>
+                  <RegionSelect
+                    value={upgradeCountry}
+                    onChange={setUpgradeCountry}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Mzinda (ngati mukufuna)' : 'City / Music scene'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={upgradeCity}
+                    onChange={(e) => setUpgradeCity(e.target.value)}
+                    placeholder={isNy ? 'mwachitsanzo Blantyre' : 'e.g. Blantyre, Lilongwe'}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Ulalo wa nyimbo kapena social' : 'Demo or social link (optional)'}
+                  </label>
+                  <input
+                    type="url"
+                    maxLength={300}
+                    value={upgradeDemoUrl}
+                    onChange={(e) => setUpgradeDemoUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-[var(--text)]">
+                    {isNy ? 'Zambiri za nyimbo zanu (ngati mukufuna)' : 'About your sound & story (optional)'}
+                  </label>
+                  <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                    {upgradeBio.length}/500
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={upgradeBio}
+                  onChange={(e) => setUpgradeBio(e.target.value)}
+                  placeholder={
+                    isNy
+                      ? 'Fotokozani mwachidule mtundu wa nyimbo zanu ndi zomwe mukugawana...'
+                      : 'Tell listeners and reviewers about your sound, inspirations, or upcoming releases...'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
+                />
+              </div>
+
+              <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer select-none min-h-[48px]">
+                <input
+                  type="checkbox"
+                  checked={upgradeRightsConfirmed}
+                  onChange={(e) => setUpgradeRightsConfirmed(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[var(--accent)] shrink-0 cursor-pointer"
+                />
+                <span className="text-xs text-[var(--text)] leading-relaxed">
+                  {isNy
+                    ? 'Ndikutsimikiza kuti nyimbo ndi zithunzi zomwe ndidzakweze ndi zanga kapena ndili ndi chilolezo chovomerezeka, ndipo ndikutsatira malamulo a ufulu wa LOWERVIBE.'
+                    : 'I confirm that all tracks and artwork I publish are my original creations or fully licensed works, and I accept the LOWERVIBE Creator Standards.'}
+                </span>
+              </label>
+            </div>
+
+            {notice && (
+              <div
+                role="alert"
+                className={`p-3 rounded-xl text-xs font-semibold border ${
+                  notice.type === 'err'
+                    ? 'bg-[var(--danger)]/10 border-[var(--danger)]/40 text-[var(--danger)]'
+                    : 'bg-[var(--accent)]/10 border-[var(--accent)]/40 text-[var(--accent-text)]'
+                }`}
+              >
+                {notice.text}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isSubmittingApplication}
+              className="w-full py-3.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer disabled:opacity-60 min-h-[48px] transition active:scale-[0.98]"
+            >
+              {isSubmittingApplication ? translate('studio_submitting') : translate('studio_submit_btn')}
+            </button>
+          </form>
+
+          {/* Live Artist Card Preview & Review Guide */}
+          <aside className="lg:col-span-5 space-y-4">
+            <div className="rounded-[26px] bg-[var(--surface)] border border-[var(--border)] p-6 space-y-4">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                {isNy ? 'Chithunzi cha Mbiri Yanu' : 'Live Artist Card Preview'}
+              </div>
+
+              <div className="flex items-center gap-3.5">
+                <img
+                  src={currentUser.avatar || DEFAULT_AVATAR_SVG}
+                  alt={previewStageName}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
+                  }}
+                  className="w-16 h-16 rounded-2xl object-cover border border-[var(--border)] bg-[var(--surface-2)] shrink-0"
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="text-base font-extrabold font-heading text-[var(--text)] truncate">
+                      {previewStageName}
+                    </h2>
+                    <VerifiedArtistBadge variant="icon" size="xs" />
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] truncate">
+                    {previewGenre}
+                    {previewLocation ? ` · ${previewLocation}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-[var(--text-dim)] leading-relaxed border-t border-[var(--border)] pt-3 min-h-[44px]">
+                {upgradeBio.trim() ||
+                  (isNy
+                    ? 'Mbiri yanu ya nyimbo idzaoneka pano kwa omvera pamene situdiyo yanu yavomerezedwa.'
+                    : 'Your artist introduction appears here on your public profile once your Studio is approved.')}
+              </p>
+            </div>
+
+            <div className="rounded-[26px] bg-[var(--surface)] border border-[var(--border)] p-6 space-y-3">
+              <h3 className="text-sm font-extrabold font-heading text-[var(--text)]">
+                {isNy ? 'Zomwe Zimachitika Mukatumiza' : 'What Happens After You Apply'}
+              </h3>
+              <ul className="space-y-2.5 text-xs text-[var(--text-muted)]">
+                <li className="flex items-start gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                  <span>
+                    {isNy
+                      ? 'Gulu lathu limayang\'anira dzina ndi zambiri zanu mwachangu (nthawi zambiri pasanathe maola 24).'
+                      : 'Our review team checks your stage identity and rights declaration, usually within 24 hours.'}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <BellRing className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                  <span>
+                    {isNy
+                      ? 'Uthenga wa imelo ndi mu pulogalamu umatumizidwa zokha nthawi yomweyo mwavomerezedwa.'
+                      : 'You receive an automatic email and in-app alert the moment approval goes live.'}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <Music className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                  <span>
+                    {isNy
+                      ? 'Mukudikira, pitirizani kumvera nyimbo ndi kupanga mindandanda popanda choletsa.'
+                      : 'Keep streaming, liking songs, and saving offline playlists freely while in review.'}
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </aside>
+        </div>
       </div>
     );
   }

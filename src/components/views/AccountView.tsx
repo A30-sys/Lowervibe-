@@ -146,7 +146,7 @@ function getHelpTopics(isNy: boolean) {
       },
       {
         q: 'Kodi ndingatulutse kapena kufufuta deta yanga?',
-        a: 'Inde. Pitani ku Chinsinsi & Chitetezo → Tsitsani deta yanga (JSON), kapena fufutani akaunti yanu nthawi iliyonse mu Akaunti.',
+        a: 'Inde. Pitani ku Chinsinsi & Chitetezo → Tsitsani deta yanga, kapena fufutani akaunti yanu nthawi iliyonse mu Akaunti.',
       },
     ];
   }
@@ -197,7 +197,7 @@ function getHelpTopics(isNy: boolean) {
     },
     {
       q: 'Can I export or delete my personal data?',
-      a: 'Yes. Go to Privacy & Safety → Download my data for a JSON export, or delete your account anytime under Account → Danger zone.',
+      a: 'Yes. Go to Privacy & Safety → Download my account data, or delete your account anytime under Account → Danger zone.',
     },
   ];
 }
@@ -1983,7 +1983,7 @@ export const AccountView: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Tsitsani deta yanga (JSON)' : 'Download my data (JSON)'}</span>
+                <span>{isNy ? 'Tsitsani deta yanga' : 'Download my account data'}</span>
               </button>
 
               {!confirmClearHistory ? (

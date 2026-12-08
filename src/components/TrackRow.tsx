@@ -11,6 +11,7 @@ import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
+import { useLongPress } from '../hooks/useLongPress';
 import { Track } from '../types';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import {
@@ -49,6 +50,9 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
   const isPlayingThis = isCurrent && isPlaying;
   const isLiked = isTrackLikedByUser(track, currentUser);
   const isSaved = (savedTrackIds || []).includes(track.id);
+  const { isPressing, bind: longPressBind } = useLongPress({
+    onLongPress: () => setActiveDetailTrack(track),
+  });
 
   const handleArtistClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -80,6 +84,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
     <div
       role="button"
       tabIndex={0}
+      {...longPressBind}
       onClick={() => {
         if (isCurrent) togglePlayPause();
         else playTrack(track);
@@ -95,7 +100,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
         isCurrent
           ? 'bg-[var(--accent)]/10 border-[var(--accent)]/60'
           : 'bg-[var(--surface)] border-[var(--border)] hover:bg-[var(--surface-2)] hover:border-[var(--border-strong)]'
-      }`}
+      }${isPressing ? ' lv-longpress-active' : ''}`}
     >
       {/* Index or Equalizer */}
       <div className="w-6 text-center text-xs font-mono text-[var(--text-muted)] shrink-0 tabular-nums">

@@ -22,7 +22,6 @@ import {
   HelpCircle,
   History,
   Image as ImageIcon,
-  KeyRound,
   Link2,
   Loader2,
   Lock,
@@ -47,9 +46,27 @@ import {
   Users,
   Volume2,
   X,
+  Eye,
+  MapPin,
+  Phone,
+  Globe,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, setDoc, updateDoc } from 'firebase/firestore';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getCountFromServer,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  QueryDocumentSnapshot,
+  setDoc,
+  startAfter,
+  updateDoc,
+} from 'firebase/firestore';
 import { auth, db, formatFirebaseError, isFirestoreQuotaCooldownActive, isQuotaExceededError, markFirestoreQuotaExceeded } from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
@@ -192,6 +209,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
   // Firestore Real-time Users, Reports & Founder Bookings
   const [dbUsers, setDbUsers] = useState<User[]>([]);
+  const [totalFirestoreUsersCount, setTotalFirestoreUsersCount] = useState<number | null>(null);
+  const [usersSyncState, setUsersSyncState] = useState<'idle' | 'syncing' | 'live' | 'error'>('idle');
+  const [usersSyncError, setUsersSyncError] = useState<string | null>(null);
+  const [lastUsersSyncedAt, setLastUsersSyncedAt] = useState<string | null>(null);
+  const [usersReloadTick, setUsersReloadTick] = useState(0);
+  const [hasMoreUsers, setHasMoreUsers] = useState(false);
+  const [isLoadingMoreUsers, setIsLoadingMoreUsers] = useState(false);
+  const usersCursorRef = useRef<QueryDocumentSnapshot | null>(null);
+  const [selectedInspectUser, setSelectedInspectUser] = useState<User | null>(null);
+  const [appStatusFilter, setAppStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [showEmailTemplateCustomizer, setShowEmailTemplateCustomizer] = useState(false);
   const [bookings, setBookings] = useState<FounderBooking[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [selectedUserFilter, setSelectedUserFilter] = useState<'all' | 'listener' | 'artist' | 'admin'>('all');
@@ -877,6 +905,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     const fbUser = auth.currentUser;
     if (!fbUser) {
       setDbUsers([]);
+      setTotalFirestoreUsersCount(null);
+      setUsersSyncState('idle');
       setReports([]);
       return;
     }
@@ -888,36 +918,106 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
     let cancelled = false;
     let unsubGenres = () => {};
+    let unsubUsers = () => {};
+    let unsubReports = () => {};
+    let unsubBookings = () => {};
+
+    const normalizeFirestoreUser = (docSnap: { id: string; data: () => Record<string, any> }): User => {
+      const raw = docSnap.data() || {};
+      const emailVal = typeof raw.email === 'string' ? raw.email : '';
+      const fallbackName = emailVal ? emailVal.split('@')[0] : raw.phoneNumber || 'Listener';
+      return {
+        ...raw,
+        id: docSnap.id,
+        name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : fallbackName,
+        username:
+          typeof raw.username === 'string' && raw.username.trim()
+            ? raw.username
+            : `user_${docSnap.id.slice(0, 6).toLowerCase()}`,
+        email: emailVal,
+        role: raw.role === 'admin' || raw.role === 'artist' ? raw.role : 'listener',
+        avatar: typeof raw.avatar === 'string' && raw.avatar ? raw.avatar : DEFAULT_AVATAR_SVG,
+        likedTrackIds: Array.isArray(raw.likedTrackIds) ? raw.likedTrackIds : [],
+        likedArtistIds: Array.isArray(raw.likedArtistIds) ? raw.likedArtistIds : [],
+        savedTrackIds: Array.isArray(raw.savedTrackIds) ? raw.savedTrackIds : [],
+        followingArtistIds: Array.isArray(raw.followingArtistIds) ? raw.followingArtistIds : [],
+        playlists: Array.isArray(raw.playlists) ? raw.playlists : [],
+      } as User;
+    };
 
     try {
       if (isVerifiedAdminSession) {
-        Promise.allSettled([
-          getDocs(query(collection(db, 'users'), limit(200))),
-          getDocs(query(collection(db, 'reports'), limit(120))),
-          getDocs(query(collection(db, 'bookings'), limit(120))),
-        ]).then(([usersRes, reportsRes, bookingsRes]) => {
-          if (cancelled) return;
-          if (
-            [usersRes, reportsRes, bookingsRes].some(
-              (r) => r.status === 'rejected' && isQuotaExceededError(r.reason)
-            )
-          ) {
-            markFirestoreQuotaExceeded('admin');
+        setUsersSyncState('syncing');
+        setUsersSyncError(null);
+
+        getCountFromServer(collection(db, 'users'))
+          .then((countSnap) => {
+            if (!cancelled) {
+              setTotalFirestoreUsersCount(countSnap.data().count);
+            }
+          })
+          .catch(() => {});
+
+        unsubUsers = onSnapshot(
+          query(collection(db, 'users'), limit(250)),
+          (snap) => {
+            if (cancelled) return;
+            const rows = snap.docs
+              .map((d) => normalizeFirestoreUser(d))
+              .sort((a, b) =>
+                String(b.updatedAt || b.createdAt || '').localeCompare(
+                  String(a.updatedAt || a.createdAt || '')
+                )
+              );
+            usersCursorRef.current = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+            setHasMoreUsers(snap.docs.length >= 250);
+            setDbUsers(rows);
+            setTotalFirestoreUsersCount((prev) =>
+              prev === null || rows.length > prev ? rows.length : prev
+            );
+            setUsersSyncState('live');
+            setUsersSyncError(null);
+            setLastUsersSyncedAt(new Date().toISOString());
+          },
+          (err) => {
+            if (cancelled) return;
+            if (isQuotaExceededError(err)) {
+              markFirestoreQuotaExceeded('admin_users');
+            }
+            setUsersSyncState('error');
+            setUsersSyncError(formatFirebaseError(err, 'Could not sync users from Firestore'));
           }
-          if (usersRes.status === 'fulfilled') {
-            setDbUsers(usersRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as User)));
+        );
+
+        unsubReports = onSnapshot(
+          query(collection(db, 'reports'), limit(120)),
+          (snap) => {
+            if (!cancelled) {
+              setReports(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+            }
+          },
+          (err) => {
+            if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_reports');
           }
-          if (reportsRes.status === 'fulfilled') {
-            setReports(reportsRes.value.docs.map((d) => ({ ...d.data(), id: d.id })));
+        );
+
+        unsubBookings = onSnapshot(
+          query(collection(db, 'bookings'), limit(120)),
+          (snap) => {
+            if (!cancelled) {
+              const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
+              rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+              setBookings(rows);
+            }
+          },
+          (err) => {
+            if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_bookings');
           }
-          if (bookingsRes.status === 'fulfilled') {
-            const rows = bookingsRes.value.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
-            rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-            setBookings(rows);
-          }
-        });
+        );
       } else {
         setDbUsers([]);
+        setTotalFirestoreUsersCount(null);
+        setUsersSyncState('idle');
         setReports([]);
         setBookings([]);
       }
@@ -938,6 +1038,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
       return () => {
         cancelled = true;
+        unsubUsers();
+        unsubReports();
+        unsubBookings();
         unsubGenres();
       };
     } catch (e) {
@@ -945,7 +1048,56 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         console.warn('Admin portal load notice:', e);
       }
     }
-  }, [currentUser?.id, currentUser?.email, emailVerified, isVerifiedAdminSession]);
+  }, [currentUser?.id, currentUser?.email, emailVerified, isVerifiedAdminSession, usersReloadTick]);
+
+  const handleLoadMoreUsers = async () => {
+    if (!usersCursorRef.current || isLoadingMoreUsers || !isVerifiedAdminSession) return;
+    setIsLoadingMoreUsers(true);
+    try {
+      const nextSnap = await getDocs(
+        query(collection(db, 'users'), startAfter(usersCursorRef.current), limit(200))
+      );
+      if (!nextSnap.empty) {
+        usersCursorRef.current = nextSnap.docs[nextSnap.docs.length - 1];
+        setHasMoreUsers(nextSnap.docs.length >= 200);
+        const added: User[] = nextSnap.docs.map((docSnap) => {
+          const raw = docSnap.data() || {};
+          const emailVal = typeof raw.email === 'string' ? raw.email : '';
+          const fallbackName = emailVal ? emailVal.split('@')[0] : raw.phoneNumber || 'Listener';
+          return {
+            ...raw,
+            id: docSnap.id,
+            name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : fallbackName,
+            username:
+              typeof raw.username === 'string' && raw.username.trim()
+                ? raw.username
+                : `user_${docSnap.id.slice(0, 6).toLowerCase()}`,
+            email: emailVal,
+            role: raw.role === 'admin' || raw.role === 'artist' ? raw.role : 'listener',
+            avatar: typeof raw.avatar === 'string' && raw.avatar ? raw.avatar : DEFAULT_AVATAR_SVG,
+            likedTrackIds: Array.isArray(raw.likedTrackIds) ? raw.likedTrackIds : [],
+            likedArtistIds: Array.isArray(raw.likedArtistIds) ? raw.likedArtistIds : [],
+            savedTrackIds: Array.isArray(raw.savedTrackIds) ? raw.savedTrackIds : [],
+            followingArtistIds: Array.isArray(raw.followingArtistIds) ? raw.followingArtistIds : [],
+            playlists: Array.isArray(raw.playlists) ? raw.playlists : [],
+          } as User;
+        });
+        setDbUsers((prev) => {
+          const map = new Map(prev.map((u) => [u.id, u]));
+          added.forEach((u) => map.set(u.id, u));
+          return Array.from(map.values()).sort((a, b) =>
+            String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''))
+          );
+        });
+      } else {
+        setHasMoreUsers(false);
+      }
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Could not load more users'));
+    } finally {
+      setIsLoadingMoreUsers(false);
+    }
+  };
 
   const pendingApplicationsCount = applications.filter((a) => a.status === 'pending').length;
   const pendingMonetizationCount = artists.filter((a) => a.monetizationStatus === 'pending').length;
@@ -976,21 +1128,45 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   );
 
   const filteredCatalog = tracks.filter((t) => {
+    const q = catalogSearch.toLowerCase();
     const matchesSearch =
-      t.title.toLowerCase().includes(catalogSearch.toLowerCase()) ||
-      t.artistName.toLowerCase().includes(catalogSearch.toLowerCase());
+      (t.title || '').toLowerCase().includes(q) ||
+      (t.artistName || '').toLowerCase().includes(q);
     const matchesGenre = selectedGenreFilter === 'all' || t.genre === selectedGenreFilter;
     return matchesSearch && matchesGenre;
   });
 
   const filteredUsers = dbUsers.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
     const matchesSearch =
-      u.name.toLowerCase().includes(userSearch.toLowerCase()) ||
-      u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
-      u.username.toLowerCase().includes(userSearch.toLowerCase());
+      !q ||
+      (u.name || '').toLowerCase().includes(q) ||
+      (u.email || '').toLowerCase().includes(q) ||
+      (u.username || '').toLowerCase().includes(q) ||
+      (u.phoneNumber || '').toLowerCase().includes(q) ||
+      (u.country || '').toLowerCase().includes(q) ||
+      (u.city || '').toLowerCase().includes(q) ||
+      (u.id || '').toLowerCase().includes(q);
     const matchesRole = selectedUserFilter === 'all' || u.role === selectedUserFilter;
     return matchesSearch && matchesRole;
   });
+
+  const filteredApplications = applications.filter((a) =>
+    appStatusFilter === 'all' ? true : a.status === appStatusFilter
+  );
+
+  const getSafeExternalUrl = (raw?: string): string | null => {
+    if (!raw || typeof raw !== 'string') return null;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
 
   const handleResolveReport = async (reportId: string, resolution: 'resolved' | 'dismissed') => {
     try {
@@ -1263,38 +1439,55 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
       {/* Metrics Ribbon */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
-          <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Users</span>
-          <div className="text-xl font-black text-[var(--text)]">{Math.max(dbUsers.length, 1)}</div>
+        <div
+          onClick={() => setActiveTab('users')}
+          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+        >
+          <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Users (Live)</span>
+          <div className="text-xl font-black text-[var(--text)] tabular-nums">
+            {totalFirestoreUsersCount !== null ? totalFirestoreUsersCount : dbUsers.length}
+          </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+        <div
+          onClick={() => setActiveTab('applications')}
+          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+        >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Artist Requests</span>
-          <div className={`text-xl font-black ${pendingApplicationsCount > 0 ? 'text-[var(--accent-text)]' : 'text-[var(--text)]'}`}>
+          <div className={`text-xl font-black tabular-nums ${pendingApplicationsCount > 0 ? 'text-[var(--accent-text)]' : 'text-[var(--text)]'}`}>
             {pendingApplicationsCount}
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+        <div
+          onClick={() => setActiveTab('catalog')}
+          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+        >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Songs</span>
-          <div className="text-xl font-black text-[var(--text)]">{tracks.length}</div>
+          <div className="text-xl font-black text-[var(--text)] tabular-nums">{tracks.length}</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Total Plays</span>
-          <div className="text-xl font-black text-[var(--accent-text)]">{formatNumber(totalStreams)}</div>
+          <div className="text-xl font-black text-[var(--accent-text)] tabular-nums">{formatNumber(totalStreams)}</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+        <div
+          onClick={() => setActiveTab('royalties')}
+          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+        >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Payout Queue</span>
-          <div className={`text-xl font-black ${pendingPayoutsCount > 0 ? 'text-[var(--violet)]' : 'text-[var(--text)]'}`}>
+          <div className={`text-xl font-black tabular-nums ${pendingPayoutsCount > 0 ? 'text-[var(--violet)]' : 'text-[var(--text)]'}`}>
             {pendingPayoutsCount}
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
+        <div
+          onClick={() => setActiveTab('reports')}
+          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+        >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Reports</span>
-          <div className={`text-xl font-black ${pendingReportsCount > 0 ? 'text-[var(--danger)]' : 'text-[var(--text)]'}`}>
+          <div className={`text-xl font-black tabular-nums ${pendingReportsCount > 0 ? 'text-[var(--danger)]' : 'text-[var(--text)]'}`}>
             {pendingReportsCount}
           </div>
         </div>
@@ -1303,8 +1496,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       {/* Tabs Navigation */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none border-b border-[var(--border)]">
         {[
-          { id: 'overview', label: 'Overview', icon: BarChart3 },
-          { id: 'users', label: `Users (${dbUsers.length})`, icon: Users },
+          {
+            id: 'overview',
+            label: 'Overview',
+            icon: BarChart3,
+          },
+          {
+            id: 'users',
+            label: `Users (${totalFirestoreUsersCount !== null ? totalFirestoreUsersCount : dbUsers.length})`,
+            icon: Users,
+          },
           { id: 'applications', label: `Artist Requests (${pendingApplicationsCount})`, icon: FileCheck },
           { id: 'catalog', label: `Songs (${tracks.length})`, icon: Music },
           { id: 'banners', label: `Banners (${banners.filter((b) => b.active).length})`, icon: Bell },
@@ -1783,362 +1984,363 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             const accentPresets = ['#C6FF4A', '#8B6EFF', '#10B981', '#F59E0B', '#EF4444'];
 
             return (
-              <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
+              <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
                     <h3 className="text-base font-bold font-heading text-[var(--text)] flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[var(--accent-text)]" />
-                      <span>Signup &amp; Password Reset Email Templates ($0 Free)</span>
+                      <Mail className="w-4 h-4 text-[var(--accent-text)]" />
+                      <span>Automatic Email Delivery</span>
                     </h3>
-                    <p className="text-xs text-[var(--text-muted)] max-w-2xl">
-                      Customize the professional HTML templates built from scratch for LOWERVIBE user signups and password resets. Changes save directly to your server for $0 delivery.
+                    <p className="text-xs text-[var(--text-muted)] max-w-2xl leading-relaxed">
+                      Every verification code, welcome message, password reset notice, artist review update, and payout update sends automatically when a user needs it — zero manual work required.
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border ${
                         authEmailSmtpConfigured
                           ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
-                          : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--text-muted)]'
+                          : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--accent-text)]'
                       }`}
                     >
                       {isLoadingAuthTemplates
-                        ? 'Checking SMTP...'
+                        ? 'Checking...'
                         : authEmailSmtpConfigured
-                        ? 'SMTP Active'
-                        : 'Free Sandbox / Gmail SMTP Ready'}
+                        ? 'Automatic Delivery Active'
+                        : 'Automatic Mode Ready'}
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuthEmailTemplates((prev) => ({
-                          ...prev,
-                          [activeAuthEmailTab]: {
-                            ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[activeAuthEmailTab],
-                          },
-                        }));
-                        showToast('Reset current tab to default template.');
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+                      onClick={() => setShowEmailTemplateCustomizer((prev) => !prev)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      Reset Default
+                      <span>{showEmailTemplateCustomizer ? 'Hide Wording & Preview' : 'Customize Wording & Colors'}</span>
+                      {showEmailTemplateCustomizer ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
 
-                {/* Template Tabs */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {authTemplateTabs.map((tab) => {
-                    const active = activeAuthEmailTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveAuthEmailTab(tab.id);
-                          setCopiedAuthHtml(false);
-                        }}
-                        className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
-                          active
-                            ? 'bg-[var(--surface-2)] border-[var(--accent)] text-[var(--text)] shadow-sm'
-                            : 'bg-[var(--bg)]/40 border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        <div className="text-xs font-bold flex items-center justify-between gap-2">
-                          <span>{tab.label}</span>
-                          {active && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
-                        </div>
-                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-2">
-                          {tab.desc}
-                        </p>
-                      </button>
-                    );
-                  })}
+                {/* Quick Automatic Triggers Summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-[var(--text)]">Signups &amp; Security Codes</div>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        Sends automatically the instant someone registers or verifies.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-[var(--text)]">Password Resets</div>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        Delivers reset link and LOWERVIBE security confirmation automatically.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-[var(--text)]">Creator &amp; Payout Notices</div>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        Triggers automatically whenever you approve artists or payouts.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Editor + Live Preview Grid */}
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                  {/* Left: Customization Controls */}
-                  <div className="space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
-                      <span className="text-xs font-semibold text-[var(--text)]">Accent Color</span>
-                      <div className="flex items-center gap-2">
-                        {accentPresets.map((hex) => (
-                          <button
-                            key={hex}
-                            type="button"
-                            onClick={() => updateDraftField('accentHex', hex)}
-                            aria-label={`Select accent color ${hex}`}
-                            className={`w-6 h-6 rounded-lg border cursor-pointer transition ${
-                              draft.accentHex.toUpperCase() === hex
-                                ? 'border-white scale-110 ring-2 ring-[var(--accent)]'
-                                : 'border-white/20'
-                            }`}
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                        <input
-                          type="text"
-                          value={draft.accentHex}
-                          onChange={(e) => updateDraftField('accentHex', e.target.value)}
-                          maxLength={7}
-                          aria-label="Custom accent hex color"
-                          className="w-22 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                          Header Label
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.eyebrow}
-                          onChange={(e) => updateDraftField('eyebrow', e.target.value)}
-                          maxLength={60}
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                          Action Button Label
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.ctaLabel}
-                          onChange={(e) => updateDraftField('ctaLabel', e.target.value)}
-                          maxLength={60}
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                        Email Subject Line
-                      </label>
-                      <input
-                        type="text"
-                        value={draft.subject}
-                        onChange={(e) => updateDraftField('subject', e.target.value)}
-                        maxLength={160}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                        Headline {activeAuthEmailTab === 'welcome_listener' ? '(supports {name})' : ''}
-                      </label>
-                      <input
-                        type="text"
-                        value={draft.headline}
-                        onChange={(e) => updateDraftField('headline', e.target.value)}
-                        maxLength={160}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                        Main Email Copy
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={draft.introText}
-                        onChange={(e) => updateDraftField('introText', e.target.value)}
-                        maxLength={900}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                        Security Notice Box
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={draft.securityNote}
-                        onChange={(e) => updateDraftField('securityNote', e.target.value)}
-                        maxLength={400}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                        Footer Text
-                      </label>
-                      <input
-                        type="text"
-                        value={draft.footerNote}
-                        onChange={(e) => updateDraftField('footerNote', e.target.value)}
-                        maxLength={240}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                      />
-                    </div>
-
-                    <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={authEmailFirebaseMode}
-                        onChange={(e) => setAuthEmailFirebaseMode(e.target.checked)}
-                        className="mt-0.5 accent-[var(--accent)]"
-                      />
-                      <span className="space-y-0.5">
-                        <span className="font-bold text-[var(--text)] block">
-                          Firebase Auth Template Export Mode (%LINK%)
-                        </span>
-                        <span className="text-[11px] text-[var(--text-muted)] block">
-                          Replaces action link with %LINK% and account email with %EMAIL% so you can paste the HTML directly into Firebase Console -&gt; Authentication -&gt; Templates for free.
-                        </span>
+                {showEmailTemplateCustomizer && (
+                  <div className="pt-3 border-t border-[var(--border)] space-y-5 lv-fade-slide-up">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-muted)]">
+                        Optional: personalize headlines, colors, or send yourself a sample email.
                       </span>
-                    </label>
-                  </div>
-
-                  {/* Right: Live Preview + Export + Save + Test Dispatch */}
-                  <div className="space-y-3 flex flex-col">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
-                      <span className="truncate">Subject: {renderedAuthEmail.subject}</span>
-                      <span className="shrink-0">
-                        {authEmailFirebaseMode ? 'Firebase %LINK% Ready' : 'Live Production Preview'}
-                      </span>
-                    </div>
-
-                    <iframe
-                      sandbox=""
-                      title={`LOWERVIBE ${activeAuthEmailTab} preview`}
-                      srcDoc={renderedAuthEmail.html}
-                      className="w-full h-[460px] rounded-2xl border border-[var(--border)] bg-[#080908] flex-1"
-                    />
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={isSavingAuthTemplates}
-                        onClick={async () => {
-                          setIsSavingAuthTemplates(true);
-                          const res = await saveAdminAuthEmailTemplates(authEmailTemplates);
-                          setIsSavingAuthTemplates(false);
-                          if (res.ok && res.templates) {
-                            setAuthEmailTemplates(res.templates);
-                            showToast('Signup & password reset templates saved to server.');
-                          } else {
-                            showToast(res.error || 'Could not save email templates.');
-                          }
-                        }}
-                        className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>{isSavingAuthTemplates ? 'Saving...' : 'Save Templates'}</span>
-                      </button>
-
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard?.writeText(renderedAuthEmail.html).catch(() => {});
-                          setCopiedAuthHtml(true);
-                          setTimeout(() => setCopiedAuthHtml(false), 2000);
-                          showToast(
-                            authEmailFirebaseMode
-                              ? 'Copied Firebase HTML (%LINK%) to clipboard!'
-                              : 'Copied standalone HTML email to clipboard!'
-                          );
-                        }}
-                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedAuthHtml ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                        )}
-                        <span>{copiedAuthHtml ? 'Copied HTML' : 'Copy HTML'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const blob = new Blob([renderedAuthEmail.html], { type: 'text/html;charset=utf-8' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `lowervibe-${activeAuthEmailTab}${authEmailFirebaseMode ? '-firebase' : ''}.html`;
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-                          URL.revokeObjectURL(url);
-                          showToast('Downloaded standalone .html email template.');
-                        }}
-                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                        <span>Download .html</span>
-                      </button>
-                    </div>
-
-                    {/* Test Delivery Row */}
-                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]">
-                      <input
-                        type="email"
-                        value={authEmailTestRecipient}
-                        onChange={(e) => setAuthEmailTestRecipient(e.target.value)}
-                        placeholder={PRIMARY_ADMIN_EMAIL}
-                        aria-label="Test email recipient"
-                        className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
-                      />
-                      <button
-                        type="button"
-                        disabled={isSendingTestAuthEmail}
-                        onClick={async () => {
-                          const targetEmail = authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
-                          setIsSendingTestAuthEmail(true);
-                          const res = await sendLowervibeServiceEmail({
-                            toEmail: targetEmail,
-                            template: {
-                              templateId: activeAuthEmailTab,
-                              recipientName: 'LOWERVIBE Member',
-                              recipientEmail: targetEmail,
-                              eyebrow: draft.eyebrow,
-                              subject: draft.subject,
-                              headline: draft.headline,
-                              bodyParagraphs: [draft.introText],
-                              ctaLabel: draft.ctaLabel,
-                              ctaUrl:
-                                activeAuthEmailTab === 'welcome_listener'
-                                  ? '/discover'
-                                  : activeAuthEmailTab === 'password_reset'
-                                  ? '/auth?mode=forgot_password'
-                                  : '/',
-                              securityNote: draft.securityNote,
-                              footerNote: draft.footerNote,
-                              accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
-                              code: activeAuthEmailTab === 'otp_verification' ? '482910' : undefined,
+                          setAuthEmailTemplates((prev) => ({
+                            ...prev,
+                            [activeAuthEmailTab]: {
+                              ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[activeAuthEmailTab],
                             },
-                          });
-                          setIsSendingTestAuthEmail(false);
-                          showToast(
-                            res.ok
-                              ? `Test ${activeAuthEmailTab.replace(/_/g, ' ')} sent via ${res.mode === 'smtp' ? 'SMTP' : 'free preview'} to ${targetEmail}`
-                              : res.error || 'Could not dispatch test email.'
-                          );
+                          }));
+                          showToast('Reset current message to default wording.');
                         }}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
                       >
-                        <Send className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                        <span>{isSendingTestAuthEmail ? 'Sending...' : 'Send Test Email'}</span>
+                        Reset Default Wording
                       </button>
                     </div>
 
-                    <div className="p-3.5 rounded-2xl bg-[var(--bg)]/50 border border-[var(--border)] text-[11px] text-[var(--text-muted)] space-y-1 leading-relaxed">
-                      <div className="font-bold text-[var(--text)]">$0 Free Delivery Setup:</div>
-                      <div>1. Free Gmail SMTP: Set <code className="font-mono text-[var(--accent-text)]">SMTP_HOST=smtp.gmail.com</code>, <code className="font-mono text-[var(--accent-text)]">SMTP_PORT=587</code>, <code className="font-mono text-[var(--accent-text)]">SMTP_USER</code>, and a 16-char Google App Password in <code className="font-mono text-[var(--accent-text)]">SMTP_PASS</code>.</div>
-                      <div>2. Firebase Password Reset &amp; Link: Enable <strong>Firebase Export Mode</strong> above, click <strong>Copy HTML</strong>, and paste into <strong>Firebase Console -&gt; Authentication -&gt; Templates</strong>.</div>
+                    {/* Template Tabs */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {authTemplateTabs.map((tab) => {
+                        const active = activeAuthEmailTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveAuthEmailTab(tab.id);
+                              setCopiedAuthHtml(false);
+                            }}
+                            className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                              active
+                                ? 'bg-[var(--surface-2)] border-[var(--accent)] text-[var(--text)] shadow-sm'
+                                : 'bg-[var(--bg)]/40 border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)]'
+                            }`}
+                          >
+                            <div className="text-xs font-bold flex items-center justify-between gap-2">
+                              <span>{tab.label}</span>
+                              {active && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-2">
+                              {tab.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Editor + Live Preview Grid */}
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                      <div className="space-y-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                          <span className="text-xs font-semibold text-[var(--text)]">Accent Color</span>
+                          <div className="flex items-center gap-2">
+                            {accentPresets.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                onClick={() => updateDraftField('accentHex', hex)}
+                                aria-label={`Select accent color ${hex}`}
+                                className={`w-6 h-6 rounded-lg border cursor-pointer transition ${
+                                  draft.accentHex.toUpperCase() === hex
+                                    ? 'border-white scale-110 ring-2 ring-[var(--accent)]'
+                                    : 'border-white/20'
+                                }`}
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                            <input
+                              type="text"
+                              value={draft.accentHex}
+                              onChange={(e) => updateDraftField('accentHex', e.target.value)}
+                              maxLength={7}
+                              aria-label="Custom accent color"
+                              className="w-22 px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                              Header Label
+                            </label>
+                            <input
+                              type="text"
+                              value={draft.eyebrow}
+                              onChange={(e) => updateDraftField('eyebrow', e.target.value)}
+                              maxLength={60}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                              Action Button Label
+                            </label>
+                            <input
+                              type="text"
+                              value={draft.ctaLabel}
+                              onChange={(e) => updateDraftField('ctaLabel', e.target.value)}
+                              maxLength={60}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                            Email Subject Line
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.subject}
+                            onChange={(e) => updateDraftField('subject', e.target.value)}
+                            maxLength={160}
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                            Headline
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.headline}
+                            onChange={(e) => updateDraftField('headline', e.target.value)}
+                            maxLength={160}
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                            Main Message
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={draft.introText}
+                            onChange={(e) => updateDraftField('introText', e.target.value)}
+                            maxLength={900}
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                            Security Note
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={draft.securityNote}
+                            onChange={(e) => updateDraftField('securityNote', e.target.value)}
+                            maxLength={400}
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                            Footer Signature
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.footerNote}
+                            onChange={(e) => updateDraftField('footerNote', e.target.value)}
+                            maxLength={240}
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-3 flex flex-col">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
+                          <span className="truncate">Subject: {renderedAuthEmail.subject}</span>
+                          <span className="shrink-0">Live Preview</span>
+                        </div>
+
+                        <iframe
+                          sandbox=""
+                          title={`LOWERVIBE ${activeAuthEmailTab} preview`}
+                          srcDoc={renderedAuthEmail.html}
+                          className="w-full h-[420px] rounded-2xl border border-[var(--border)] bg-[#080908] flex-1"
+                        />
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isSavingAuthTemplates}
+                            onClick={async () => {
+                              setIsSavingAuthTemplates(true);
+                              const res = await saveAdminAuthEmailTemplates(authEmailTemplates);
+                              setIsSavingAuthTemplates(false);
+                              if (res.ok && res.templates) {
+                                setAuthEmailTemplates(res.templates);
+                                showToast('Automatic email design saved.');
+                              } else {
+                                showToast(res.error || 'Could not save email design.');
+                              }
+                            }}
+                            className="min-h-[42px] px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>{isSavingAuthTemplates ? 'Saving...' : 'Save Automatic Design'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(renderedAuthEmail.html).catch(() => {});
+                              setCopiedAuthHtml(true);
+                              setTimeout(() => setCopiedAuthHtml(false), 2000);
+                              showToast('Copied email template.');
+                            }}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedAuthHtml ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                            )}
+                            <span>{copiedAuthHtml ? 'Copied' : 'Copy Design'}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]">
+                          <input
+                            type="email"
+                            value={authEmailTestRecipient}
+                            onChange={(e) => setAuthEmailTestRecipient(e.target.value)}
+                            placeholder={PRIMARY_ADMIN_EMAIL}
+                            aria-label="Test email recipient"
+                            className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSendingTestAuthEmail}
+                            onClick={async () => {
+                              const targetEmail = authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
+                              setIsSendingTestAuthEmail(true);
+                              const res = await sendLowervibeServiceEmail({
+                                toEmail: targetEmail,
+                                template: {
+                                  templateId: activeAuthEmailTab,
+                                  recipientName: 'LOWERVIBE Member',
+                                  recipientEmail: targetEmail,
+                                  eyebrow: draft.eyebrow,
+                                  subject: draft.subject,
+                                  headline: draft.headline,
+                                  bodyParagraphs: [draft.introText],
+                                  ctaLabel: draft.ctaLabel,
+                                  ctaUrl:
+                                    activeAuthEmailTab === 'welcome_listener'
+                                      ? '/discover'
+                                      : activeAuthEmailTab === 'password_reset'
+                                      ? '/auth?mode=forgot_password'
+                                      : '/',
+                                  securityNote: draft.securityNote,
+                                  footerNote: draft.footerNote,
+                                  accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
+                                  code: activeAuthEmailTab === 'otp_verification' ? '482910' : undefined,
+                                },
+                              });
+                              setIsSendingTestAuthEmail(false);
+                              showToast(
+                                res.ok
+                                  ? `Sample email sent to ${targetEmail}.`
+                                  : res.error || 'Could not send sample email.'
+                              );
+                            }}
+                            className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <Send className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                            <span>{isSendingTestAuthEmail ? 'Sending...' : 'Send Sample'}</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
             );
           })()}
@@ -2214,15 +2416,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
       )}
 
-      {/* TAB 2: USERS */}
+      {/* TAB 2: USERS (Live Firestore Sync) */}
       {activeTab === 'users' && (
         <div className="space-y-4">
+          {/* Live Firestore Sync Header */}
+          <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-[var(--text)] flex items-center gap-2">
+                <span>Live Firestore User Directory</span>
+                <span className="font-mono text-[11px] text-[var(--accent-text)]">
+                  {totalFirestoreUsersCount !== null
+                    ? `${totalFirestoreUsersCount} total in Firestore`
+                    : `${dbUsers.length} loaded`}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {usersSyncState === 'live'
+                  ? `Synced live with Firestore${
+                      lastUsersSyncedAt
+                        ? ` · updated ${new Date(lastUsersSyncedAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}`
+                        : ''
+                    }`
+                  : usersSyncState === 'syncing'
+                  ? 'Connecting to live Firestore users...'
+                  : 'Sign in with verified Google Admin account to sync all user documents.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setUsersReloadTick((n) => n + 1);
+                showToast('Syncing live user directory from Firestore...');
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${usersSyncState === 'syncing' ? 'animate-spin' : ''}`} />
+              <span>Sync Live Data</span>
+            </button>
+          </div>
+
+          {usersSyncError && (
+            <div className="p-3.5 rounded-2xl bg-[var(--danger)]/10 border border-[var(--danger)]/40 text-xs text-[var(--danger)] flex items-center justify-between gap-2">
+              <span>{usersSyncError}</span>
+              <button
+                type="button"
+                onClick={() => setUsersReloadTick((n) => n + 1)}
+                className="px-3 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-bold cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-3" />
               <input
                 type="text"
-                placeholder="Search users by name, email, or handle..."
+                placeholder="Search by name, email, handle, phone, or country..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 className="w-full pl-9 pr-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
@@ -2234,10 +2488,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               onChange={(e) => setSelectedUserFilter(e.target.value as any)}
               className="px-4 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             >
-              <option value="all">All Roles</option>
-              <option value="listener">Listeners</option>
-              <option value="artist">Artists</option>
-              <option value="admin">Admins</option>
+              <option value="all">All Roles ({dbUsers.length})</option>
+              <option value="listener">Listeners ({dbUsers.filter((u) => u.role === 'listener').length})</option>
+              <option value="artist">Artists ({dbUsers.filter((u) => u.role === 'artist').length})</option>
+              <option value="admin">Admins ({dbUsers.filter((u) => u.role === 'admin').length})</option>
             </select>
           </div>
 
@@ -2247,9 +2501,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 <thead className="bg-[var(--surface-2)] text-[var(--text-muted)] font-mono text-[10px] uppercase border-b border-[var(--border)]">
                   <tr>
                     <th className="p-3.5 pl-4">User</th>
-                    <th className="p-3.5">Role</th>
-                    <th className="p-3.5">Email</th>
-                    <th className="p-3.5">Liked Songs</th>
+                    <th className="p-3.5">Role &amp; Status</th>
+                    <th className="p-3.5">Contact &amp; Location</th>
+                    <th className="p-3.5">Library Activity</th>
                     <th className="p-3.5 text-right pr-4">Actions</th>
                   </tr>
                 </thead>
@@ -2257,85 +2511,181 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   {filteredUsers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="p-8 text-center text-xs text-[var(--text-muted)]">
-                        No users found.
+                        {usersSyncState === 'syncing'
+                          ? 'Loading live user accounts from Firestore...'
+                          : 'No matching users found in Firestore.'}
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map((user) => (
-                      <tr key={user.id} className="hover:bg-[var(--surface-2)] transition">
-                        <td className="p-3.5 pl-4">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={user.avatar || DEFAULT_AVATAR_SVG}
-                              alt={user.name}
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
-                              }}
-                              className="w-9 h-9 rounded-xl object-cover shrink-0 border border-[var(--border)]"
-                            />
-                            <div>
-                              <div className="font-bold text-[var(--text)]">{user.name}</div>
-                              <div className="text-[11px] text-[var(--text-muted)]">@{user.username}</div>
+                    filteredUsers.map((user) => {
+                      const joinedLabel = user.createdAt
+                        ? new Date(user.createdAt).toLocaleDateString()
+                        : user.updatedAt
+                        ? new Date(user.updatedAt).toLocaleDateString()
+                        : '—';
+                      return (
+                        <tr
+                          key={user.id}
+                          onClick={() => setSelectedInspectUser(user)}
+                          className="hover:bg-[var(--surface-2)] transition cursor-pointer"
+                        >
+                          <td className="p-3.5 pl-4">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={user.avatar || DEFAULT_AVATAR_SVG}
+                                alt={user.name || 'User'}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
+                                }}
+                                className="w-9 h-9 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-bold text-[var(--text)] truncate max-w-[180px]">
+                                  {user.name || 'Unnamed User'}
+                                </div>
+                                <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                  @{user.username || 'listener'} · Joined {joinedLabel}
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        </td>
+                          </td>
 
-                        <td className="p-3.5">
-                          <span className="text-xs font-mono font-semibold text-[var(--text)] capitalize">
-                            {user.role}
-                          </span>
-                        </td>
+                          <td className="p-3.5">
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-mono font-semibold text-[var(--text)] capitalize">
+                                {user.role || 'listener'}
+                              </div>
+                              <div
+                                className={`text-[10.5px] font-mono ${
+                                  user.isDeactivated
+                                    ? 'text-[var(--danger)]'
+                                    : user.emailVerified || user.phoneVerified
+                                    ? 'text-[var(--accent-text)]'
+                                    : 'text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {user.isDeactivated
+                                  ? 'Deactivated'
+                                  : user.emailVerified
+                                  ? 'Email verified'
+                                  : user.phoneVerified
+                                  ? 'Phone verified'
+                                  : 'Unverified'}
+                              </div>
+                            </div>
+                          </td>
 
-                        <td className="p-3.5 text-[var(--text-muted)] font-mono text-[11px]">{user.email}</td>
+                          <td className="p-3.5 text-[var(--text-muted)] font-mono text-[11px]">
+                            <div className="truncate max-w-[210px] text-[var(--text)]">
+                              {user.email || user.phoneNumber || '—'}
+                            </div>
+                            <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                              {[user.city, user.country].filter(Boolean).join(', ') || 'Location not set'}
+                            </div>
+                          </td>
 
-                        <td className="p-3.5 font-mono text-[11px] text-[var(--text-muted)]">
-                          {user.likedTrackIds?.length || 0} songs
-                        </td>
+                          <td className="p-3.5 font-mono text-[11px] text-[var(--text-muted)]">
+                            <div>{user.likedTrackIds?.length || 0} likes · {user.followingArtistIds?.length || 0} following</div>
+                            <div className="text-[10.5px]">
+                              {user.playlists?.length || 0} playlists
+                              {user.applicationStatus && user.applicationStatus !== 'none'
+                                ? ` · Artist app: ${user.applicationStatus}`
+                                : ''}
+                            </div>
+                          </td>
 
-                        <td className="p-3.5 text-right pr-4">
-                          {user.email !== PRIMARY_ADMIN_EMAIL && (
+                          <td className="p-3.5 text-right pr-4" onClick={(e) => e.stopPropagation()}>
                             <div className="inline-flex items-center gap-1.5">
-                              {confirmDeactivateUserId === user.id ? (
-                                <>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedInspectUser(user)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)] inline-flex items-center gap-1 cursor-pointer"
+                                title="Inspect real Firestore account details"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                                <span>Inspect</span>
+                              </button>
+
+                              {user.email !== PRIMARY_ADMIN_EMAIL && (
+                                user.isDeactivated ? (
                                   <button
                                     type="button"
                                     onClick={async () => {
-                                      await updateDoc(doc(db, 'users', user.id), { isDeactivated: true });
-                                      setConfirmDeactivateUserId(null);
-                                      showToast(`${user.name} deactivated.`);
+                                      try {
+                                        await updateDoc(doc(db, 'users', user.id), {
+                                          isDeactivated: false,
+                                          updatedAt: new Date().toISOString(),
+                                        });
+                                        showToast(`${user.name || 'User'} reactivated.`);
+                                      } catch (err) {
+                                        showToast(formatFirebaseError(err));
+                                      }
                                     }}
-                                    className="px-2.5 py-1 rounded-lg bg-[var(--danger)] text-white text-[10px] font-bold cursor-pointer"
+                                    className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)]/15 text-[var(--accent-text)] text-[10px] font-bold cursor-pointer"
                                   >
-                                    Confirm
+                                    Reactivate
                                   </button>
+                                ) : confirmDeactivateUserId === user.id ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        try {
+                                          await updateDoc(doc(db, 'users', user.id), {
+                                            isDeactivated: true,
+                                            updatedAt: new Date().toISOString(),
+                                          });
+                                          setConfirmDeactivateUserId(null);
+                                          showToast(`${user.name || 'User'} deactivated.`);
+                                        } catch (err) {
+                                          showToast(formatFirebaseError(err));
+                                        }
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg bg-[var(--danger)] text-white text-[10px] font-bold cursor-pointer"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeactivateUserId(null)}
+                                      className="px-2 py-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-muted)] text-[10px] cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => setConfirmDeactivateUserId(null)}
-                                    className="px-2 py-1 rounded-lg bg-[var(--surface-2)] text-[var(--text-muted)] text-[10px] cursor-pointer"
+                                    onClick={() => setConfirmDeactivateUserId(user.id)}
+                                    className="p-2 rounded-lg bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--danger)] transition cursor-pointer"
+                                    title="Deactivate user"
                                   >
-                                    Cancel
+                                    <Ban className="w-3.5 h-3.5" />
                                   </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeactivateUserId(user.id)}
-                                  className="p-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--danger)] transition cursor-pointer"
-                                  title="Deactivate user"
-                                >
-                                  <Ban className="w-3.5 h-3.5" />
-                                </button>
+                                )
                               )}
                             </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
+            {hasMoreUsers && (
+              <div className="p-3 border-t border-[var(--border)] flex justify-center">
+                <button
+                  type="button"
+                  disabled={isLoadingMoreUsers}
+                  onClick={handleLoadMoreUsers}
+                  className="px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] cursor-pointer disabled:opacity-50"
+                >
+                  {isLoadingMoreUsers ? 'Loading more...' : 'Load More Users from Firestore'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2343,24 +2693,48 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       {/* TAB 3: ARTIST APPLICATIONS */}
       {activeTab === 'applications' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold font-heading text-[var(--text)]">Artist Applications</h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Approve or decline listener requests to open an artist profile.
+                Review live artist applications synced from Firestore and approve or guide creators.
               </p>
             </div>
-            <span className="text-xs font-mono text-[var(--accent-text)]">{pendingApplicationsCount} pending</span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((statusKey) => (
+                <button
+                  key={statusKey}
+                  type="button"
+                  onClick={() => setAppStatusFilter(statusKey)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold capitalize border cursor-pointer transition ${
+                    appStatusFilter === statusKey
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] border-[var(--accent)]'
+                      : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {statusKey} (
+                  {statusKey === 'all'
+                    ? applications.length
+                    : applications.filter((a) => a.status === statusKey).length}
+                  )
+                </button>
+              ))}
+            </div>
           </div>
 
-          {applications.length === 0 ? (
+          {filteredApplications.length === 0 ? (
             <div className="p-10 rounded-3xl bg-[var(--surface)] border border-[var(--border)] text-center space-y-2">
               <FileCheck className="w-8 h-8 text-[var(--accent-text)] mx-auto" />
-              <h3 className="text-sm font-bold text-[var(--text)]">No Applications Yet</h3>
+              <h3 className="text-sm font-bold text-[var(--text)]">
+                {appStatusFilter === 'all' ? 'No Applications Yet' : `No ${appStatusFilter} applications`}
+              </h3>
             </div>
           ) : (
             <div className="space-y-3">
-              {applications.map((app) => (
+              {filteredApplications.map((app) => {
+                const safeDemo = getSafeExternalUrl(app.demoUrl || app.sampleTrackUrl);
+                const locationText = [app.city, app.country].filter(Boolean).join(', ');
+                return (
                 <div key={app.id} className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -2376,28 +2750,54 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-base font-bold text-[var(--text)]">{app.stageName}</span>
-                          <span className="text-[11px] font-mono text-[var(--accent-text)] capitalize">
+                          <span
+                            className={`text-[11px] font-mono capitalize ${
+                              app.status === 'approved'
+                                ? 'text-[var(--accent-text)]'
+                                : app.status === 'rejected'
+                                ? 'text-[var(--danger)]'
+                                : 'text-[var(--violet)]'
+                            }`}
+                          >
                             · {app.status}
                           </span>
                           <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                            · {app.country} · {app.primaryGenre}
+                            · {locationText || app.country} · {app.primaryGenre}
                           </span>
                         </div>
                         <p className="text-xs text-[var(--text-muted)]">
-                          Name: <span className="text-[var(--text)] font-medium">{app.legalName}</span> · Email:{' '}
-                          <span className="text-[var(--text)] font-medium">{app.userEmail}</span>
+                          Legal name: <span className="text-[var(--text)] font-medium">{app.legalName || app.stageName}</span> · Email:{' '}
+                          <span className="text-[var(--text)] font-medium">{app.userEmail || '—'}</span>
                         </p>
                       </div>
                     </div>
 
-                    <div className="text-right text-[10px] font-mono text-[var(--text-muted)]">
-                      Submitted {new Date(app.submittedAt).toLocaleDateString()}
+                    <div className="text-right text-[10px] font-mono text-[var(--text-muted)] space-y-0.5">
+                      <div>Submitted {new Date(app.submittedAt).toLocaleString()}</div>
+                      {app.rightsConfirmed && (
+                        <div className="text-[var(--accent-text)]">Original rights confirmed</div>
+                      )}
                     </div>
                   </div>
 
                   {app.bio && (
-                    <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]">
+                    <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] leading-relaxed">
                       "{app.bio}"
+                    </div>
+                  )}
+
+                  {safeDemo && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-[var(--text-muted)]">Demo / Social:</span>
+                      <a
+                        href={safeDemo}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[var(--accent-text)] hover:underline inline-flex items-center gap-1 truncate max-w-md"
+                      >
+                        <span className="truncate">{safeDemo}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
                     </div>
                   )}
 
@@ -2449,13 +2849,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                       {rejectingAppId === app.id && (
                         <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--danger)]/40 space-y-2.5">
                           <label className="text-[11px] font-mono font-bold text-[var(--danger)] block">
-                            Reason (sent to applicant):
+                            Reason (sent automatically to applicant):
                           </label>
                           <input
                             type="text"
                             value={rejectFeedback}
                             onChange={(e) => setRejectFeedback(e.target.value)}
-                            placeholder="Reason for declining..."
+                            placeholder="Share clear next steps for the artist..."
                             className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none"
                           />
                           <div className="flex justify-end gap-2">
@@ -2493,7 +2893,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     </div>
                   )}
                 </div>
-              ))}
+              )})}
             </div>
           )}
         </div>
@@ -5030,6 +5430,195 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               </div>
             </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REAL FIRESTORE USER INSPECTOR */}
+      {selectedInspectUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm lv-backdrop-in"
+          onClick={() => setSelectedInspectUser(null)}
+        >
+          <div
+            role="dialog"
+            aria-label="Firestore User Details"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-[var(--surface)] border border-[var(--border-strong)] shadow-2xl p-6 space-y-5 lv-modal-in max-h-[88vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <img
+                  src={selectedInspectUser.avatar || DEFAULT_AVATAR_SVG}
+                  alt={selectedInspectUser.name || 'User'}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
+                  }}
+                  className="w-14 h-14 rounded-2xl object-cover border border-[var(--border)] shrink-0"
+                />
+                <div className="min-w-0">
+                  <h3 className="text-lg font-black font-heading text-[var(--text)] truncate">
+                    {selectedInspectUser.name || 'Unnamed User'}
+                  </h3>
+                  <p className="text-xs font-mono text-[var(--text-muted)] truncate">
+                    @{selectedInspectUser.username || 'listener'} · {selectedInspectUser.role || 'listener'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedInspectUser(null)}
+                aria-label="Close user inspector"
+                className="w-9 h-9 rounded-xl bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-0.5">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)]">User ID</div>
+                <div className="font-mono text-[11px] text-[var(--text)] break-all">{selectedInspectUser.id}</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-0.5">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)]">Account Status</div>
+                <div className={`font-bold ${selectedInspectUser.isDeactivated ? 'text-[var(--danger)]' : 'text-[var(--accent-text)]'}`}>
+                  {selectedInspectUser.isDeactivated
+                    ? 'Deactivated'
+                    : selectedInspectUser.emailVerified
+                    ? 'Active & Email Verified'
+                    : selectedInspectUser.phoneVerified
+                    ? 'Active & Phone Verified'
+                    : 'Active (Email Unverified)'}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-0.5">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)]">Email</div>
+                <div className="text-[var(--text)] break-all">{selectedInspectUser.email || 'Not provided'}</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-0.5">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)] flex items-center gap-1">
+                  <Phone className="w-3 h-3" />
+                  <span>Phone Number</span>
+                </div>
+                <div className="text-[var(--text)]">{selectedInspectUser.phoneNumber || 'Not linked'}</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-0.5">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)] flex items-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  <span>Location</span>
+                </div>
+                <div className="text-[var(--text)]">
+                  {[selectedInspectUser.city, selectedInspectUser.country].filter(Boolean).join(', ') || 'Not specified'}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-0.5">
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)] flex items-center gap-1">
+                  <Globe className="w-3 h-3" />
+                  <span>Joined / Last Sync</span>
+                </div>
+                <div className="text-[var(--text)] font-mono text-[11px]">
+                  {selectedInspectUser.createdAt
+                    ? new Date(selectedInspectUser.createdAt).toLocaleDateString()
+                    : '—'}{' '}
+                  ·{' '}
+                  {selectedInspectUser.updatedAt
+                    ? new Date(selectedInspectUser.updatedAt).toLocaleDateString()
+                    : '—'}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] grid grid-cols-4 gap-2 text-center">
+              <div>
+                <div className="text-base font-black text-[var(--text)] tabular-nums">
+                  {selectedInspectUser.likedTrackIds?.length || 0}
+                </div>
+                <div className="text-[10px] font-mono text-[var(--text-muted)]">Likes</div>
+              </div>
+              <div>
+                <div className="text-base font-black text-[var(--text)] tabular-nums">
+                  {selectedInspectUser.savedTrackIds?.length || 0}
+                </div>
+                <div className="text-[10px] font-mono text-[var(--text-muted)]">Saved</div>
+              </div>
+              <div>
+                <div className="text-base font-black text-[var(--text)] tabular-nums">
+                  {selectedInspectUser.followingArtistIds?.length || 0}
+                </div>
+                <div className="text-[10px] font-mono text-[var(--text-muted)]">Following</div>
+              </div>
+              <div>
+                <div className="text-base font-black text-[var(--text)] tabular-nums">
+                  {selectedInspectUser.playlists?.length || 0}
+                </div>
+                <div className="text-[10px] font-mono text-[var(--text-muted)]">Playlists</div>
+              </div>
+            </div>
+
+            {selectedInspectUser.artistId && (
+              <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="text-[var(--text-muted)]">Linked Artist Profile: </span>
+                  <span className="font-bold text-[var(--text)]">{selectedInspectUser.artistId}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = selectedInspectUser.artistId!;
+                    setSelectedInspectUser(null);
+                    navigate(`/artists/${encodeURIComponent(id)}`);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--accent-text)] font-bold cursor-pointer"
+                >
+                  View Artist Page
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+              {selectedInspectUser.email !== PRIMARY_ADMIN_EMAIL ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextDeactivated = !selectedInspectUser.isDeactivated;
+                    try {
+                      await updateDoc(doc(db, 'users', selectedInspectUser.id), {
+                        isDeactivated: nextDeactivated,
+                        updatedAt: new Date().toISOString(),
+                      });
+                      setSelectedInspectUser((prev) =>
+                        prev ? { ...prev, isDeactivated: nextDeactivated } : null
+                      );
+                      showToast(
+                        nextDeactivated
+                          ? `${selectedInspectUser.name || 'User'} deactivated.`
+                          : `${selectedInspectUser.name || 'User'} reactivated.`
+                      );
+                    } catch (err) {
+                      showToast(formatFirebaseError(err));
+                    }
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                    selectedInspectUser.isDeactivated
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                      : 'bg-[var(--danger)]/15 text-[var(--danger)] border border-[var(--danger)]/40'
+                  }`}
+                >
+                  {selectedInspectUser.isDeactivated ? 'Reactivate Account' : 'Deactivate Account'}
+                </button>
+              ) : (
+                <span className="text-xs font-mono text-[var(--accent-text)]">Primary Administrator</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedInspectUser(null)}
+                className="px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold text-[var(--text)] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

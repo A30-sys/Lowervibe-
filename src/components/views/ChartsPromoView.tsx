@@ -36,6 +36,7 @@ import {
   getTrackSubTags,
   normalizeTagLabel,
 } from '../../utils/tags';
+import { LongPressDiv } from '../common/LongPressDiv';
 import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 import { PromoSharePayload } from '../ShareModal';
@@ -59,6 +60,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
     playTrackList,
     togglePlayPause,
     setActiveShareTrack,
+    setActiveDetailTrack,
     isCatalogLoaded,
   } = useAudio();
   const { currentUser, toggleLikeTrack } = useAuth();
@@ -872,8 +874,9 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                 const engagementScore = getTrackEngagementScore(track);
 
                 return (
-                  <div
+                  <LongPressDiv
                     key={track.id}
+                    onLongPress={() => setActiveDetailTrack(track)}
                     className={`flex items-center gap-3 sm:gap-4 p-3 sm:px-4 transition ${
                       isCurrent ? 'bg-[var(--surface-2)]' : 'hover:bg-[var(--surface-2)]/60'
                     }`}
@@ -1025,7 +1028,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                         <Share2 className="w-4 h-4" />
                       </button>
                     </div>
-                  </div>
+                  </LongPressDiv>
                 );
               })}
             </div>

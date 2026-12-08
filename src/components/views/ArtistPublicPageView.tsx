@@ -38,6 +38,11 @@ import { DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallb
 import { triggerHaptic } from '../../utils/haptics';
 import { applyArtistSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
 import { extractArtistTags, getTrackSubTags, trackMatchesTag } from '../../utils/tags';
+import {
+  CollectionDetailModal,
+  CollectionDetailTarget,
+} from '../common/CollectionDetailModal';
+import { LongPressDiv } from '../common/LongPressDiv';
 import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 
@@ -75,6 +80,7 @@ export const ArtistPublicPageView: React.FC = () => {
   const [reportSending, setReportSending] = useState(false);
   const [fetchedArtist, setFetchedArtist] = useState<Artist | null>(null);
   const [isResolvingArtist, setIsResolvingArtist] = useState(false);
+  const [albumDetailTarget, setAlbumDetailTarget] = useState<CollectionDetailTarget | null>(null);
 
   useEffect(() => {
     setSelectedTag('');
@@ -654,8 +660,9 @@ export const ArtistPublicPageView: React.FC = () => {
                   const subTags = getTrackSubTags(track);
 
                   return (
-                    <div
+                    <LongPressDiv
                       key={track.id}
+                      onLongPress={() => setActiveDetailTrack(track)}
                       onClick={() => {
                         triggerHaptic('tap');
                         if (isCurrent) togglePlayPause();
@@ -769,7 +776,7 @@ export const ArtistPublicPageView: React.FC = () => {
                       >
                         {isNy ? 'Zambiri' : 'Details'}
                       </button>
-                    </div>
+                    </LongPressDiv>
                   );
                 })}
               </div>
@@ -898,10 +905,19 @@ export const ArtistPublicPageView: React.FC = () => {
                       : album.albumType === 'mixtape'
                       ? 'Mixtape'
                       : 'Album';
+                  const albumTarget: CollectionDetailTarget = {
+                    id: `alb-${album.id}`,
+                    kind: 'album',
+                    title: album.title,
+                    tracks: resolvedTracks,
+                    fallbackCover: album.coverArt || resolvedTracks[0]?.coverArt,
+                    album,
+                  };
                   return (
-                    <div
+                    <LongPressDiv
                       key={album.id}
-                      className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3"
+                      onLongPress={() => setAlbumDetailTarget(albumTarget)}
+                      className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-4 space-y-3 cursor-pointer"
                     >
                       <div className="flex items-center gap-4">
                         <div className="w-20 h-20 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
@@ -983,7 +999,7 @@ export const ArtistPublicPageView: React.FC = () => {
                           ))}
                         </div>
                       )}
-                    </div>
+                    </LongPressDiv>
                   );
                 })}
               </div>
@@ -1006,8 +1022,9 @@ export const ArtistPublicPageView: React.FC = () => {
                 const isCurrentPlaying = currentTrack?.id === track.id && isPlaying;
                 const subTags = getTrackSubTags(track);
                 return (
-                  <div
+                  <LongPressDiv
                     key={track.id}
+                    onLongPress={() => setActiveDetailTrack(track)}
                     onClick={() => (currentTrack?.id === track.id ? togglePlayPause() : playTrack(track))}
                     className="lv-card-interactive p-3 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer space-y-2.5 group"
                   >
@@ -1066,7 +1083,7 @@ export const ArtistPublicPageView: React.FC = () => {
                         </div>
                       )}
                     </div>
-                  </div>
+                  </LongPressDiv>
                 );
               })}
             </div>
@@ -1089,10 +1106,19 @@ export const ArtistPublicPageView: React.FC = () => {
                   : album.albumType === 'mixtape'
                   ? 'Mixtape'
                   : 'Album';
+              const albumTarget: CollectionDetailTarget = {
+                id: `alb-${album.id}`,
+                kind: 'album',
+                title: album.title,
+                tracks: resolvedTracks,
+                fallbackCover: album.coverArt || resolvedTracks[0]?.coverArt,
+                album,
+              };
               return (
-                <div
+                <LongPressDiv
                   key={album.id}
-                  className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-4"
+                  onLongPress={() => setAlbumDetailTarget(albumTarget)}
+                  className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 space-y-4 cursor-pointer"
                 >
                   <div className="flex items-start gap-4">
                     <div className="w-24 h-24 rounded-xl overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] shrink-0">
@@ -1145,7 +1171,7 @@ export const ArtistPublicPageView: React.FC = () => {
                       </button>
                     ))}
                   </div>
-                </div>
+                </LongPressDiv>
               );
             })}
           </div>
@@ -1340,6 +1366,14 @@ export const ArtistPublicPageView: React.FC = () => {
           </form>
         </div>
       )}
+      <CollectionDetailModal
+        target={albumDetailTarget}
+        onClose={() => setAlbumDetailTarget(null)}
+        onSelectArtist={(targetArtistId) =>
+          navigate(`/artists/${encodeURIComponent(targetArtistId)}`)
+        }
+        onOpenTrackDetails={(tr) => setActiveDetailTrack(tr)}
+      />
     </div>
   );
 };

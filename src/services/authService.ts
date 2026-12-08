@@ -413,6 +413,8 @@ export async function registerUserAccount(
       termsAcceptedAt: nowIso,
       termsVersion: LEGAL_CONFIG.currentTermsVersion,
       sessions: [currentSession],
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
 
     await syncUserRecord(newUser);
@@ -503,6 +505,7 @@ export async function loginUserAccount(
     } else {
       const namePart = fbUser.displayName || cleanEmail.split('@')[0] || 'Listener';
       const display = namePart.charAt(0).toUpperCase() + namePart.slice(1);
+      const nowIso = new Date().toISOString();
       existingUser = {
         id: fbUser.uid,
         name: display,
@@ -519,6 +522,8 @@ export async function loginUserAccount(
         playlists: [],
         applicationStatus: 'none',
         sessions: [currentSession],
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
     }
 
@@ -598,6 +603,11 @@ export async function sendPasswordReset(email: string): Promise<{ success: boole
 
   try {
     await sendPasswordResetEmail(auth, cleanEmail);
+    fetch('/api/auth/send-password-reset-notice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail }),
+    }).catch(() => {});
   } catch (err: any) {
     // Log warning but never expose whether an account exists, except invalid/rate-limit/network
     console.warn('Password reset note:', err);
@@ -607,7 +617,7 @@ export async function sendPasswordReset(email: string): Promise<{ success: boole
   }
   return {
     success: true,
-    message: 'If an account exists for that email, we sent a reset link.',
+    message: 'If an account exists for that email, we automatically sent password reset instructions to your inbox.',
   };
 }
 

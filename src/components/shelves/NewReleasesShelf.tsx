@@ -9,6 +9,7 @@ import { formatTime } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { LazySlideImage } from '../common/LazySlideImage';
 import { ShelfSkeleton } from '../common/LoadingSkeleton';
+import { LongPressDiv } from '../common/LongPressDiv';
 
 interface NewReleasesShelfProps {
   onSelectArtist: (artistId: string) => void;
@@ -19,8 +20,15 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
   onSelectArtist,
   onSelectCategory,
 }) => {
-  const { tracks, isCatalogLoaded, currentTrack, isPlaying, playTrack, togglePlayPause } =
-    useAudio();
+  const {
+    tracks,
+    isCatalogLoaded,
+    currentTrack,
+    isPlaying,
+    playTrack,
+    togglePlayPause,
+    setActiveDetailTrack,
+  } = useAudio();
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
 
@@ -69,8 +77,9 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
           const isCurrentPlaying = isCurrent && isPlaying;
 
           return (
-            <div
+            <LongPressDiv
               key={track.id}
+              onLongPress={() => setActiveDetailTrack(track)}
               onClick={() => handleTrackClick(track)}
               className={`lv-card-interactive group shrink-0 snap-start w-[188px] sm:w-[224px] p-3.5 rounded-[24px] bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border cursor-pointer space-y-3 ${
                 isCurrent
@@ -144,7 +153,7 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
                   <span className="shrink-0">{formatTime(track.durationSeconds)}</span>
                 </div>
               </div>
-            </div>
+            </LongPressDiv>
           );
         })}
       </div>
