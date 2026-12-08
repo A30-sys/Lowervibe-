@@ -119,7 +119,7 @@ interface AuthContextType {
     }
   ) => Promise<{ success: boolean; error?: string; errorCode?: string; user?: User; needsVerification?: boolean }>;
   signInWithGoogle: (termsAccepted?: boolean) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
-  resetPassword: (email: string) => Promise<{ success: boolean; message: string }>;
+  resetPassword: (email: string, language?: 'en' | 'ny') => Promise<{ success: boolean; message: string }>;
   resendVerification: () => Promise<{ success: boolean; error?: string }>;
   refreshEmailVerification: () => Promise<{ verified: boolean; error?: string }>;
   refreshUserProfile: () => Promise<boolean>;
@@ -272,6 +272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [payoutRecords, setPayoutRecords] = useState<PayoutRecord[]>([]);
 
   const pendingActionRef = useRef<(() => void) | null>(null);
+  const registrationInFlightRef = useRef(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authPromptReason, setAuthPromptReason] = useState<string | null>(null);
   const [celebrationModal, setCelebrationModal] = useState<{ isOpen: boolean; artistName: string } | null>(null);
@@ -344,13 +345,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setApplications(firestoreApps);
       },
       (err) => {
-        if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('applications');
+        if (isQuotaExceededError(err)) {
+          markFirestoreQuotaExceeded('applications');
+        } else {
+          console.warn(formatFirebaseError(err, 'Applications listener'));
+        }
       }
     );
     return () => {
       unsubApps();
     };
-  }, [authReady, currentUser?.id, emailVerified]);
+  }, [authReady, currentUser?.id, currentUser?.role, emailVerified]);
 
   // Real Firebase Auth Listener + User Doc + Settings Subcollection Listener
   useEffect(() => {
@@ -404,6 +409,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 claimedHandleRef.current = data.username;
                 claimHandleRecord(data.username, fbUser.uid).catch(() => {});
               }
+              const mergedEmailVerified = Boolean(fbUser.emailVerified || data.emailVerified);
+              const mergedPhoneVerified = Boolean(fbUser.phoneNumber || data.phoneVerified);
+              setEmailVerified(
+                Boolean(
+                  mergedEmailVerified ||
+                    mergedPhoneVerified ||
+                    fbUser.providerData.some((p) => p.providerId === 'phone')
+                )
+              );
               const mergedUser: User = {
                 ...data,
                 id: fbUser.uid,
@@ -411,8 +425,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 username: data.username || `user_${fbUser.uid.slice(0, 6).toLowerCase()}`,
                 email: cleanEmail || data.email || '',
                 phoneNumber: fbUser.phoneNumber || data.phoneNumber,
-                emailVerified: Boolean(fbUser.emailVerified),
-                phoneVerified: Boolean(fbUser.phoneNumber || data.phoneVerified),
+                emailVerified: mergedEmailVerified,
+                phoneVerified: mergedPhoneVerified,
                 isAdmin: isPlatformAdmin,
                 role: isPlatformAdmin ? 'admin' : data.role || 'listener',
                 likedTrackIds: Array.isArray(data.likedTrackIds) ? data.likedTrackIds : [],
@@ -477,39 +491,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           () => {}
         );
 
-        // Bootstrap user doc if first login (e.g. Google or Phone auth)
+        // Bootstrap user doc if first login (e.g. Google or Phone auth); skip while multi-step registration writes full doc
         try {
-          const snap = await getDoc(userRef);
-          if (!snap.exists()) {
-            const name =
-              fbUser.displayName ||
-              (cleanEmail ? cleanEmail.split('@')[0] : '') ||
-              (fbUser.phoneNumber ? `Listener ${fbUser.phoneNumber.slice(-4)}` : 'Listener');
-            const nowIso = new Date().toISOString();
-            const newUser: User = {
-              id: fbUser.uid,
-              name,
-              username: `${name.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'user'}_${fbUser.uid.slice(0, 4).toLowerCase()}`,
-              email: cleanEmail,
-              phoneNumber: fbUser.phoneNumber || undefined,
-              phoneVerified: Boolean(fbUser.phoneNumber),
-              emailVerified: Boolean(fbUser.emailVerified),
-              role: isPlatformAdmin ? 'admin' : 'listener',
-              isAdmin: isPlatformAdmin,
-              avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
-              bio: '',
-              country: 'Malawi',
-              likedTrackIds: [],
-              likedArtistIds: [],
-              followingArtistIds: [],
-              playlists: [],
-              applicationStatus: 'none',
-              sessions: [detectCurrentSessionRecord()],
-              createdAt: nowIso,
-              updatedAt: nowIso,
-            };
-            await syncUserRecord(newUser);
-            setCurrentUser(newUser);
+          if (registrationInFlightRef.current) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1400));
+          }
+          if (!registrationInFlightRef.current && auth.currentUser?.uid === fbUser.uid) {
+            const snap = await getDoc(userRef);
+            if (!snap.exists()) {
+              const rawName =
+                fbUser.displayName ||
+                (cleanEmail ? cleanEmail.split('@')[0] : '') ||
+                (fbUser.phoneNumber ? `Listener ${fbUser.phoneNumber.slice(-4)}` : 'Listener');
+              const name = rawName.trim().slice(0, 100) || 'Listener';
+              const nowIso = new Date().toISOString();
+              const newUser: User = {
+                id: fbUser.uid,
+                name,
+                username: `${name.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'user'}_${fbUser.uid.slice(0, 4).toLowerCase()}`,
+                email: cleanEmail,
+                phoneNumber: fbUser.phoneNumber || undefined,
+                phoneVerified: Boolean(fbUser.phoneNumber),
+                emailVerified: Boolean(fbUser.emailVerified),
+                role: isPlatformAdmin ? 'admin' : 'listener',
+                isAdmin: isPlatformAdmin,
+                avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
+                bio: '',
+                country: 'Malawi',
+                likedTrackIds: [],
+                likedArtistIds: [],
+                followingArtistIds: [],
+                playlists: [],
+                applicationStatus: 'none',
+                sessions: [detectCurrentSessionRecord()],
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              };
+              const syncRes = await syncUserRecord(newUser);
+              if (syncRes.success) {
+                setCurrentUser(newUser);
+              } else {
+                console.warn('Bootstrap user profile save warning:', syncRes.error);
+              }
+            }
           }
         } catch (err) {
           console.warn('Bootstrap user profile note:', err);
@@ -603,7 +627,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...data,
           id: fbUser.uid,
           email: cleanEmail || data.email || '',
-          emailVerified: fbUser.emailVerified,
+          emailVerified: Boolean(fbUser.emailVerified || data.emailVerified),
           isAdmin: isPlatformAdmin,
           role: isPlatformAdmin ? 'admin' : data.role || 'listener',
           sessions: [session, ...otherSessions],
@@ -612,7 +636,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : {}),
         };
       } else {
-        const name = fbUser.displayName || cleanEmail.split('@')[0] || 'Listener';
+        const rawName = fbUser.displayName || cleanEmail.split('@')[0] || 'Listener';
+        const name = rawName.trim().slice(0, 100) || 'Listener';
         const nowIso = new Date().toISOString();
         userToSet = {
           id: fbUser.uid,
@@ -646,8 +671,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
         await updateUserProfileFields(fbUser.uid, patch);
       } else {
-        await syncUserRecord(userToSet);
+        const syncRes = await syncUserRecord(userToSet);
+        if (!syncRes.success) {
+          return { success: false, error: syncRes.error || 'Could not save user profile.' };
+        }
       }
+      setEmailVerified(Boolean(userToSet.emailVerified));
       setCurrentUser(userToSet);
       exitGuestMode();
       executePendingAction();
@@ -700,23 +729,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       application?: Omit<ArtistApplication, 'id' | 'status' | 'submittedAt'>;
     }
   ): Promise<{ success: boolean; error?: string; errorCode?: string; user?: User; needsVerification?: boolean }> => {
-    const res = await registerUserAccount(name, email, password, role, extra);
-    if (res.success && res.user) {
-      setCurrentUser(res.user);
-      exitGuestMode();
-      if (res.user.artistApplication) {
-        setApplications((prev) => [res.user!.artistApplication!, ...prev]);
+    registrationInFlightRef.current = true;
+    try {
+      const res = await registerUserAccount(name, email, password, role, extra);
+      if (res.success && res.user) {
+        setEmailVerified(Boolean(res.user.emailVerified));
+        setCurrentUser(res.user);
+        exitGuestMode();
+        if (res.user.artistApplication) {
+          setApplications((prev) => [res.user!.artistApplication!, ...prev]);
+        }
+        return { success: true, user: res.user, needsVerification: res.needsVerification };
       }
-      return { success: true, user: res.user, needsVerification: res.needsVerification };
+      return {
+        success: false,
+        error: res.error || 'Could not create account.',
+        errorCode: res.errorCode,
+      };
+    } finally {
+      registrationInFlightRef.current = false;
     }
-    return {
-      success: false,
-      error: res.error || 'Could not create account.',
-      errorCode: res.errorCode,
-    };
   };
 
-  const resetPassword = async (email: string) => sendPasswordReset(email);
+  const resetPassword = async (email: string, language: 'en' | 'ny' = 'en') =>
+    sendPasswordReset(email, language);
   const resendVerification = async () => resendVerificationEmail();
   const refreshEmailVerification = async () => {
     const res = await checkEmailVerifiedNow();
@@ -739,13 +775,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const freshData = userSnap.data() as Partial<User>;
         const cleanEmail = (fbUser.email || freshData.email || '').toLowerCase();
         const isPlatformAdmin = isVerifiedAdminGoogleSession(fbUser) && cleanEmail === PRIMARY_ADMIN_EMAIL;
+        const verifiedNow = Boolean(fbUser.emailVerified || freshData.emailVerified);
+        setEmailVerified(Boolean(verifiedNow || fbUser.phoneNumber || freshData.phoneVerified));
         setCurrentUser((prev) => {
           const merged: User = {
             ...(prev || {}),
             ...freshData,
             id: fbUser.uid,
             email: cleanEmail,
-            emailVerified: Boolean(fbUser.emailVerified || freshData.emailVerified),
+            emailVerified: verifiedNow,
             name: freshData.name || prev?.name || fbUser.displayName || 'Listener',
             username: freshData.username || prev?.username || 'listener',
             role: isPlatformAdmin ? 'admin' : freshData.role || prev?.role || 'listener',
@@ -1019,32 +1057,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const app = applications.find((a) => a.id === appId);
     if (!app) return;
 
-    const assignedArtistId = `artist-${(app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, '-') || Date.now()}`;
+    const baseSlug = (app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'creator';
+    let assignedArtistId = `artist-${baseSlug}`.slice(0, 100);
+    const updatedAt = new Date().toISOString();
     const updatedApp: ArtistApplication = {
       ...app,
       status: 'approved',
-      reviewedAt: new Date().toISOString(),
+      reviewedAt: updatedAt,
       reviewedBy: currentUser?.name || 'Administrator',
     };
 
-    setApplications((prev) => prev.map((a) => (a.id === appId ? updatedApp : a)));
-
-    if (currentUser && (currentUser.id === app.userId || currentUser.email.toLowerCase() === app.userEmail.toLowerCase())) {
-      setCurrentUser((prev) =>
-        prev
-          ? {
-              ...prev,
-              role: 'artist',
-              applicationStatus: 'approved',
-              artistId: prev.artistId || assignedArtistId,
-              artistApplication: updatedApp,
-            }
-          : null
-      );
-      setCelebrationModal({ isOpen: true, artistName: app.stageName });
-    }
-
     try {
+      const existingArtistSnap = await getDoc(doc(db, 'artists', assignedArtistId));
+      let artistAlreadyOwnedByUser = false;
+      if (existingArtistSnap.exists()) {
+        const existingArtist = existingArtistSnap.data() as Record<string, unknown>;
+        const existingOwner = String(
+          existingArtist.ownerId || existingArtist.ownerUserId || existingArtist.claimedByUserId || ''
+        );
+        if (existingOwner && existingOwner === app.userId) {
+          artistAlreadyOwnedByUser = true;
+        } else {
+          assignedArtistId = `artist-${baseSlug.slice(0, 60)}-${(app.userId || String(Date.now())).slice(0, 6).toLowerCase()}`;
+        }
+      }
+
       await updateDoc(doc(db, 'applications', appId), {
         status: 'approved',
         reviewedAt: updatedApp.reviewedAt,
@@ -1057,23 +1094,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           applicationStatus: 'approved',
           artistId: assignedArtistId,
           artistApplication: updatedApp,
-          updatedAt: new Date().toISOString(),
+          updatedAt,
         });
       }
 
-      await setDoc(
-        doc(db, 'artists', assignedArtistId),
-        {
+      if (artistAlreadyOwnedByUser) {
+        await updateDoc(doc(db, 'artists', assignedArtistId), {
+          verified: true,
+          isVerified: true,
+          isCertified: true,
+          verifiedAt: updatedAt,
+          verifiedBy: PRIMARY_ADMIN_EMAIL,
+          updatedAt,
+        });
+      } else {
+        await setDoc(doc(db, 'artists', assignedArtistId), {
           id: assignedArtistId,
           ownerId: app.userId,
           ownerUserId: app.userId,
           claimedByUserId: app.userId,
-          name: app.stageName,
+          name: (app.stageName || 'Creator').slice(0, 100),
           handle: `@${(app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-          country: app.country,
-          location: app.country,
+          country: app.country || 'Malawi',
+          location: app.country || 'Malawi',
           genres: [app.primaryGenre || 'Afro-Fusion'],
-          bio: app.bio || '',
+          bio: (app.bio || '').slice(0, 1000),
           avatar: app.avatarUrl || DEFAULT_AVATAR_SVG,
           banner: DEFAULT_BANNER_SVG,
           followersCount: 0,
@@ -1085,12 +1130,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           isMonetized: false,
           monetizationStatus: 'locked',
           earningsBalanceMwk: 0,
-          joinedDate: new Date().toISOString(),
+          joinedDate: updatedAt,
           socials: {},
           contactEmail: app.userEmail?.toLowerCase() || '',
-        },
-        { merge: true }
-      );
+        });
+      }
 
       const notifId = `notif-app-approved-${appId}-${Date.now()}`;
       await setDoc(doc(db, 'notifications', notifId), {
@@ -1101,26 +1145,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         title: 'Creator Studio approved',
         message: `Your artist profile "${app.stageName}" is approved. You can now upload music in Studio.`,
         readBy: [],
-        createdAt: new Date().toISOString(),
+        createdAt: updatedAt,
         createdBy: PRIMARY_ADMIN_EMAIL,
         actionRoute: '/artistcreator',
       });
-    } catch {}
+
+      setApplications((prev) => prev.map((a) => (a.id === appId ? updatedApp : a)));
+      if (currentUser && (currentUser.id === app.userId || currentUser.email.toLowerCase() === app.userEmail.toLowerCase())) {
+        setCurrentUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                role: 'artist',
+                applicationStatus: 'approved',
+                artistId: prev.artistId || assignedArtistId,
+                artistApplication: updatedApp,
+              }
+            : null
+        );
+        setCelebrationModal({ isOpen: true, artistName: app.stageName });
+      }
+      showToast(`Approved artist application for ${app.stageName}.`, 'success');
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Could not approve artist application'), 'error');
+    }
   };
 
   const rejectArtistApplication = async (appId: string, feedback: string) => {
     const app = applications.find((a) => a.id === appId);
     if (!app) return;
 
+    const updatedAt = new Date().toISOString();
     const updatedApp: ArtistApplication = {
       ...app,
       status: 'rejected',
-      reviewedAt: new Date().toISOString(),
+      reviewedAt: updatedAt,
       reviewedBy: currentUser?.name || 'Administrator',
       adminFeedback: feedback,
     };
-
-    setApplications((prev) => prev.map((a) => (a.id === appId ? updatedApp : a)));
 
     try {
       await updateDoc(doc(db, 'applications', appId), {
@@ -1133,6 +1195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await updateDoc(doc(db, 'users', app.userId), {
           applicationStatus: 'rejected',
           artistApplication: updatedApp,
+          updatedAt,
         });
       }
 
@@ -1145,11 +1208,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         title: 'Artist request not approved',
         message: `${app.stageName}: ${feedback}`,
         readBy: [],
-        createdAt: new Date().toISOString(),
+        createdAt: updatedAt,
         createdBy: PRIMARY_ADMIN_EMAIL,
         actionRoute: '/artistcreator',
       });
-    } catch {}
+
+      setApplications((prev) => prev.map((a) => (a.id === appId ? updatedApp : a)));
+      showToast(`Updated artist request for ${app.stageName}.`);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Could not update artist application'), 'error');
+    }
   };
 
   const dismissCelebrationModal = () => setCelebrationModal(null);

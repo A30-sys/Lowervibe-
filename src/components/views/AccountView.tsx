@@ -68,8 +68,13 @@ import {
   OfflineCacheStats,
   removeTrackOfflineCache,
 } from '../../services/audioStorage';
-import { PRIMARY_ADMIN_EMAIL } from '../../services/authService';
-import { sendLowervibeServiceEmail } from '../../services/emailService';
+import { PRIMARY_ADMIN_EMAIL, updateUserProfileFields } from '../../services/authService';
+import {
+  sendLowervibeServiceEmail,
+  sendSignupOtpEmail,
+  sendSignupWelcomeEmail,
+  verifySignupOtpCode,
+} from '../../services/emailService';
 import {
   deleteUploadedStoragePaths,
   uploadCompressedAvatar,
@@ -223,6 +228,7 @@ export const AccountView: React.FC = () => {
     requestLogout,
     resendVerification,
     refreshEmailVerification,
+    refreshUserProfile,
     openAuthGateModal,
   } = useAuth();
 
@@ -296,6 +302,11 @@ export const AccountView: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+
+  // Account-level OTP Email Verification
+  const [accountOtpCode, setAccountOtpCode] = useState('');
+  const [isVerifyingAccountOtp, setIsVerifyingAccountOtp] = useState(false);
+  const [accountOtpPreviewUrl, setAccountOtpPreviewUrl] = useState<string | null>(null);
 
   // Danger zone delete account & clear history inline confirm
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
@@ -833,50 +844,116 @@ export const AccountView: React.FC = () => {
 
       {/* Email Verification Prompt if unverified */}
       {!emailVerified && currentUser.email && (
-        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <Mail className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-xs font-bold text-[var(--text)]">
-                {isNy ? 'Tsimikizirani imelo yanu' : 'Verify your email address'}
-              </p>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {isNy
-                  ? `Tinatumiza ulalo wotsimikizira ku ${maskEmailAddress(currentUser.email)}. Yang'anani ndi mu Spam/Promotions.`
-                  : `We sent a verification link to ${maskEmailAddress(currentUser.email)}. Check Spam/Promotions too.`}
-              </p>
+        <div className="p-4 rounded-2xl bg-[var(--surface)] border border-amber-500/40 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Mail className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-[var(--text)]">
+                  {isNy ? 'Tsimikizirani imelo yanu' : 'Verify your email address'}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {isNy
+                    ? `Tumizani nambala ya manambala 6 kapena ulalo ku ${maskEmailAddress(currentUser.email)}. Yang'anani ndi mu Spam/Promotions.`
+                    : `Enter your 6-digit security code or open the link sent to ${maskEmailAddress(currentUser.email)}.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await refreshEmailVerification();
+                  showNotice(
+                    res.verified
+                      ? isNy ? 'Imelo yatsimikizika!' : 'Email verified!'
+                      : isNy ? 'Sitinatsimikizirebe. Tsegulani ulalo kapena lowetsani nambala.' : 'Not verified yet. Open the link or enter your 6-digit code below.'
+                  );
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
+              >
+                {isNy ? 'Ndatsimikizira' : 'I verified'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const [fbRes, otpRes] = await Promise.all([
+                    resendVerification(),
+                    sendSignupOtpEmail({
+                      email: currentUser.email,
+                      recipientName: currentUser.name,
+                      language: isNy ? 'ny' : 'en',
+                    }),
+                  ]);
+                  if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
+                    setAccountOtpPreviewUrl(otpRes.previewUrl);
+                  }
+                  const sent = fbRes.success || otpRes.ok;
+                  showNotice(
+                    sent
+                      ? isNy ? 'Nambala yatsopano ndi ulalo zatumizidwa.' : 'Verification code & link sent to your email.'
+                      : otpRes.error || fbRes.error || (isNy ? 'Dikirani pang\'ono ndi kuyesanso.' : 'Wait a moment and try again.'),
+                    sent ? 'ok' : 'err'
+                  );
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold cursor-pointer"
+              >
+                {isNy ? 'Tumizani Code' : 'Send Code & Link'}
+              </button>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={accountOtpCode}
+              onChange={(e) => setAccountOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder={isNy ? 'Nambala 6' : '6-digit code'}
+              aria-label="6-digit email verification code"
+              className="w-36 px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono tracking-widest text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+            />
             <button
               type="button"
+              disabled={isVerifyingAccountOtp || accountOtpCode.length !== 6}
               onClick={async () => {
-                const res = await refreshEmailVerification();
-                showNotice(
-                  res.verified
-                    ? isNy ? 'Imelo yatsimikizika!' : 'Email verified!'
-                    : isNy ? 'Sitinatsimikizirebe. Tsegulani ulalo mu imelo yanu.' : 'Not verified yet. Open the link in your inbox.'
-                );
+                setIsVerifyingAccountOtp(true);
+                const verifyRes = await verifySignupOtpCode({
+                  email: currentUser.email,
+                  code: accountOtpCode,
+                });
+                if (!verifyRes.verified) {
+                  setIsVerifyingAccountOtp(false);
+                  showNotice(verifyRes.error || (isNy ? 'Nambala siyolondola.' : 'Invalid or expired code.'), 'err');
+                  return;
+                }
+                await updateUserProfileFields(currentUser.id, { emailVerified: true });
+                await refreshUserProfile().catch(() => false);
+                void sendSignupWelcomeEmail({
+                  recipientName: currentUser.name,
+                  language: isNy ? 'ny' : 'en',
+                });
+                setAccountOtpCode('');
+                setAccountOtpPreviewUrl(null);
+                setIsVerifyingAccountOtp(false);
+                showNotice(isNy ? 'Imelo yatsimikiziridwa!' : 'Email verified!');
               }}
-              className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--accent)]/40 hover:border-[var(--accent)] text-xs font-bold text-[var(--accent-text)] cursor-pointer disabled:opacity-40"
             >
-              {isNy ? 'Ndatsimikizira' : 'I verified'}
+              {isVerifyingAccountOtp ? (isNy ? 'Ikutsimikizira...' : 'Verifying...') : isNy ? 'Tsimikizirani Code' : 'Verify Code'}
             </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await resendVerification();
-                showNotice(
-                  res.success
-                    ? isNy ? 'Imelo yotsimikizira yatumizidwa.' : 'Verification email sent.'
-                    : res.error || (isNy ? 'Dikirani pang\'ono ndi kuyesanso.' : 'Wait a moment and try again.'),
-                  res.success ? 'ok' : 'err'
-                );
-              }}
-              className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold cursor-pointer"
-            >
-              {isNy ? 'Tumizaninso' : 'Resend'}
-            </button>
+            {accountOtpPreviewUrl && (
+              <a
+                href={accountOtpPreviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline ml-auto"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{isNy ? 'Tsegulani chithunzi cha imelo' : 'Open inbox preview'}</span>
+              </a>
+            )}
           </div>
         </div>
       )}

@@ -7,6 +7,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Core Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -31,21 +40,22 @@ service cloud.firestore {
     }
 
     function hasLegacyUserArtistLink(artistId, uid) {
-      return exists(/databases/$(database)/documents/users/$(uid))
+      return isValidId(artistId)
+        && exists(/databases/$(database)/documents/users/$(uid))
         && get(/databases/$(database)/documents/users/$(uid)).data.get('artistId', '') == artistId;
     }
 
     function isArtistOwner(artistId) {
       return isSignedIn() && (
-        resource.data.get('ownerId', '') == request.auth.uid
+        existing().get('ownerId', '') == request.auth.uid
         || (
-          resource.data.get('ownerId', '') == ''
+          existing().get('ownerId', '') == ''
           && (
-            resource.data.get('ownerUserId', '') == request.auth.uid
-            || resource.data.get('claimedByUserId', '') == request.auth.uid
+            existing().get('ownerUserId', '') == request.auth.uid
+            || existing().get('claimedByUserId', '') == request.auth.uid
             || (
-              resource.data.get('ownerUserId', '') == ''
-              && resource.data.get('claimedByUserId', '') == ''
+              existing().get('ownerUserId', '') == ''
+              && existing().get('claimedByUserId', '') == ''
               && hasLegacyUserArtistLink(artistId, request.auth.uid)
             )
           )
@@ -73,13 +83,31 @@ service cloud.firestore {
         );
     }
 
+    // User Validation Blueprints
     function isValidUserCreate(data, userId) {
       return data.id == userId
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('username' in data) || (data.username is string && data.username.size() <= 40))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 60))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
         && (!('gender' in data) || data.gender in ['male', 'female', 'non-binary', 'prefer_not_to_say'])
         && (!('age' in data) || (data.age is number && data.age >= 13 && data.age <= 120))
         && (!('preferredGenres' in data) || (data.preferredGenres is list && data.preferredGenres.size() <= 30 && (data.preferredGenres.size() == 0 || data.preferredGenres[0] is string)))
+        && (!('preferredMoods' in data) || (data.preferredMoods is list && data.preferredMoods.size() <= 20 && (data.preferredMoods.size() == 0 || data.preferredMoods[0] is string)))
+        && (!('likedTrackIds' in data) || (data.likedTrackIds is list && data.likedTrackIds.size() <= 1000))
+        && (!('likedArtistIds' in data) || (data.likedArtistIds is list && data.likedArtistIds.size() <= 500))
+        && (!('followingArtistIds' in data) || (data.followingArtistIds is list && data.followingArtistIds.size() <= 500))
+        && (!('savedTrackIds' in data) || (data.savedTrackIds is list && data.savedTrackIds.size() <= 1000))
+        && (!('playlists' in data) || (data.playlists is list && data.playlists.size() <= 100))
+        && (!('sessions' in data) || (data.sessions is list && data.sessions.size() <= 20))
+        && (!('recentSearches' in data) || (data.recentSearches is list && data.recentSearches.size() <= 30))
+        && (!('applicationStatus' in data) || data.applicationStatus in ['none', 'pending'] || isAdmin())
+        && (!('isDeactivated' in data) || data.isDeactivated == false || isAdmin())
         && (!('role' in data) || data.role == 'listener' || isAdmin())
         && (!('isAdmin' in data) || data.isAdmin == false || isAdmin())
         && (!('artistId' in data) || data.artistId == null || data.artistId == '' || isArtistDocOwnedBy(data.artistId, userId));
@@ -125,13 +153,29 @@ service cloud.firestore {
         && data.get('isAdmin', false) == prev.get('isAdmin', false)
         && data.get('isDeactivated', false) == prev.get('isDeactivated', false)
         && (!('name' in data) || (data.name is string && data.name.size() > 0 && data.name.size() <= 100))
+        && (!('username' in data) || (data.username is string && data.username.size() <= 40))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 60))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
         && (!('gender' in data) || data.gender in ['male', 'female', 'non-binary', 'prefer_not_to_say'])
         && (!('age' in data) || (data.age is number && data.age >= 13 && data.age <= 120))
         && (!('preferredGenres' in data) || (data.preferredGenres is list && data.preferredGenres.size() <= 30 && (data.preferredGenres.size() == 0 || data.preferredGenres[0] is string)))
         && (!('preferredMoods' in data) || (data.preferredMoods is list && data.preferredMoods.size() <= 20 && (data.preferredMoods.size() == 0 || data.preferredMoods[0] is string)))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 4096))
-        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 4096))
+        && (!('likedTrackIds' in data) || (data.likedTrackIds is list && data.likedTrackIds.size() <= 1000))
+        && (!('likedArtistIds' in data) || (data.likedArtistIds is list && data.likedArtistIds.size() <= 500))
+        && (!('followingArtistIds' in data) || (data.followingArtistIds is list && data.followingArtistIds.size() <= 500))
+        && (!('savedTrackIds' in data) || (data.savedTrackIds is list && data.savedTrackIds.size() <= 1000))
+        && (!('playlists' in data) || (data.playlists is list && data.playlists.size() <= 100))
+        && (!('sessions' in data) || (data.sessions is list && data.sessions.size() <= 20))
+        && (!('recentSearches' in data) || (data.recentSearches is list && data.recentSearches.size() <= 30))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
+        && (
+          data.get('applicationStatus', 'none') == prev.get('applicationStatus', 'none')
+          || data.get('applicationStatus', 'none') == 'pending'
+          || isAdmin()
+        )
         && (
           data.get('role', 'listener') == prev.get('role', 'listener')
           || isAdmin()
@@ -145,16 +189,30 @@ service cloud.firestore {
         );
     }
 
+    // Handle Validation Blueprint
+    function isValidHandleWrite(data, handle, uid) {
+      return data.keys().hasAll(['handle', 'userId'])
+        && data.keys().hasOnly(['handle', 'userId', 'updatedAt'])
+        && data.handle == handle
+        && data.handle is string && data.handle.size() >= 3 && data.handle.size() <= 40
+        && data.userId == uid
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    // Artist Validation Blueprints
     function isValidArtistCreate(data, uid) {
       return (data.get('ownerId', '') == uid || data.get('ownerUserId', '') == uid)
         && (!('ownerId' in data) || data.ownerId == uid)
         && (!('ownerUserId' in data) || data.ownerUserId == uid)
         && (!('claimedByUserId' in data) || data.claimedByUserId == uid)
         && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && (!('handle' in data) || (data.handle is string && data.handle.size() <= 40))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
         && (!('city' in data) || (data.city is string && data.city.size() <= 60))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 4096))
-        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 4096))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
+        && (!('genres' in data) || (data.genres is list && data.genres.size() <= 10))
         && (!('isMonetized' in data) || data.isMonetized == false)
         && (!('monetizationStatus' in data) || data.monetizationStatus == 'locked')
         && (!('verified' in data) || data.verified == false);
@@ -229,10 +287,14 @@ service cloud.firestore {
         'updatedAt'
       ])
         && (!('name' in data) || (data.name is string && data.name.size() > 0 && data.name.size() <= 100))
+        && (!('handle' in data) || (data.handle is string && data.handle.size() <= 40))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
         && (!('city' in data) || (data.city is string && data.city.size() <= 60))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 4096))
-        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 4096))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 80))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
+        && (!('genres' in data) || (data.genres is list && data.genres.size() <= 10))
         && (!('monetizationApprovalToken' in data) || (data.monetizationApprovalToken is string && data.monetizationApprovalToken.size() <= 128))
         && (!('monetizationTokenSignature' in data) || (data.monetizationTokenSignature is string && data.monetizationTokenSignature.size() <= 1024))
         && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
@@ -260,11 +322,29 @@ service cloud.firestore {
         && data.get('claimedByUserId', '') == prev.get('claimedByUserId', '');
     }
 
+    function isValidArtistCounterUpdate(data, prev) {
+      return data.diff(prev).affectedKeys().hasOnly([
+        'followersCount',
+        'likesCount',
+        'likedByUserIds',
+        'totalStreams',
+        'regionStats'
+      ])
+        && (!('followersCount' in data) || (data.followersCount is number && data.followersCount >= 0))
+        && (!('likesCount' in data) || (data.likesCount is number && data.likesCount >= 0))
+        && (!('totalStreams' in data) || (data.totalStreams is number && data.totalStreams >= 0))
+        && (!('likedByUserIds' in data) || (data.likedByUserIds is list && data.likedByUserIds.size() <= 5000))
+        && (!('regionStats' in data) || data.regionStats is map);
+    }
+
+    // Track Validation Blueprints
     function isValidTrackCreate(data, uid) {
       return data.uploadedByUserId == uid
         && data.title is string && data.title.size() > 0 && data.title.size() <= 160
-        && data.durationSeconds is number && data.durationSeconds > 0
-        && data.artistId is string
+        && data.durationSeconds is number && data.durationSeconds > 0 && data.durationSeconds <= 36000
+        && data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128
+        && (!('artistName' in data) || (data.artistName is string && data.artistName.size() <= 120))
+        && (!('genre' in data) || (data.genre is string && data.genre.size() <= 80))
         && (isArtistDocOwnedBy(data.artistId, uid) || hasLegacyUserArtistLink(data.artistId, uid) || isAdmin());
     }
 
@@ -306,9 +386,31 @@ service cloud.firestore {
           'releaseDate',
           'updatedAt'
         ])
-        && (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 160));
+        && (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 160))
+        && (!('genre' in data) || (data.genre is string && data.genre.size() <= 80))
+        && (!('lyrics' in data) || (data.lyrics is string && data.lyrics.size() <= 20000));
     }
 
+    function isValidTrackInteractionUpdate(data, prev) {
+      return data.diff(prev).affectedKeys().hasOnly([
+        'plays',
+        'likes',
+        'likedByUserIds',
+        'downloads',
+        'comments',
+        'reactions',
+        'regionStats'
+      ])
+        && (!('plays' in data) || (data.plays is number && data.plays >= 0))
+        && (!('likes' in data) || (data.likes is number && data.likes >= 0))
+        && (!('downloads' in data) || (data.downloads is number && data.downloads >= 0))
+        && (!('likedByUserIds' in data) || (data.likedByUserIds is list && data.likedByUserIds.size() <= 5000))
+        && (!('comments' in data) || (data.comments is list && data.comments.size() <= 500))
+        && (!('reactions' in data) || data.reactions is map)
+        && (!('regionStats' in data) || data.regionStats is map);
+    }
+
+    // Album Validation Blueprints
     function isValidAlbumCreate(data, uid) {
       return data.keys().hasAll([
           'id',
@@ -388,21 +490,332 @@ service cloud.firestore {
         ])
         && (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 160))
         && (!('albumType' in data) || data.albumType in ['album', 'ep', 'mixtape', 'single_collection'])
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
         && (!('trackIds' in data) || (data.trackIds is list && data.trackIds.size() >= 1 && data.trackIds.size() <= 50 && data.trackIds[0] is string));
     }
 
-    // Users Collection: strictly owner or admin read; ONLY the owner can edit personal details
+    // Play Ledger Validation Blueprint
+    function isValidPlayCreate(data, playId) {
+      return data.keys().hasAll(['id', 'trackId', 'artistId', 'userId', 'listenedSeconds', 'windowKey'])
+        && data.keys().hasOnly([
+          'id',
+          'trackId',
+          'artistId',
+          'userId',
+          'country',
+          'listenedSeconds',
+          'windowKey',
+          'isArtistSelfPlay',
+          'qualifiesForPayout',
+          'playedAt'
+        ])
+        && data.id == playId
+        && (data.userId == request.auth.uid || isAdmin())
+        && data.trackId is string && data.trackId.size() > 0 && data.trackId.size() <= 128
+        && data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128
+        && data.listenedSeconds is number && data.listenedSeconds >= 1 && data.listenedSeconds <= 86400
+        && data.windowKey is number
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('isArtistSelfPlay' in data) || data.isArtistSelfPlay is bool)
+        && (!('qualifiesForPayout' in data) || data.qualifiesForPayout is bool)
+        && (!('playedAt' in data) || (data.playedAt is string && data.playedAt.size() <= 40));
+    }
+
+    // Playlist Validation Blueprints
+    function isValidPlaylistCreate(data, playlistId, uid) {
+      return data.keys().hasAll(['id', 'name', 'createdBy', 'isPublic', 'trackIds'])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'description',
+          'coverArt',
+          'trackIds',
+          'createdBy',
+          'creatorName',
+          'isPublic',
+          'followers',
+          'country',
+          'region',
+          'genre',
+          'plays',
+          'likes',
+          'likedByUserIds',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == playlistId
+        && data.createdBy == uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.isPublic is bool
+        && data.trackIds is list && data.trackIds.size() <= 500
+        && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+        && (!('coverArt' in data) || (data.coverArt is string && data.coverArt.size() <= 350000))
+        && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 100))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('region' in data) || (data.region is string && data.region.size() <= 60))
+        && (!('genre' in data) || (data.genre is string && data.genre.size() <= 80))
+        && (!('likedByUserIds' in data) || (data.likedByUserIds is list && data.likedByUserIds.size() <= 5000));
+    }
+
+    function isValidPlaylistOwnerUpdate(data, prev) {
+      return data.createdBy == prev.createdBy
+        && data.diff(prev).affectedKeys().hasOnly([
+          'name',
+          'description',
+          'coverArt',
+          'trackIds',
+          'creatorName',
+          'isPublic',
+          'country',
+          'region',
+          'genre',
+          'updatedAt'
+        ])
+        && (!('name' in data) || (data.name is string && data.name.size() > 0 && data.name.size() <= 120))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+        && (!('coverArt' in data) || (data.coverArt is string && data.coverArt.size() <= 350000))
+        && (!('trackIds' in data) || (data.trackIds is list && data.trackIds.size() <= 500))
+        && (!('isPublic' in data) || data.isPublic is bool);
+    }
+
+    // Application, Claim, Report & Ticket Validation Blueprints
+    function isValidApplicationCreate(data, appId, uid) {
+      return data.keys().hasAll(['id', 'userId', 'userEmail', 'stageName', 'status', 'submittedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'userEmail',
+          'stageName',
+          'legalName',
+          'country',
+          'primaryGenre',
+          'bio',
+          'avatarUrl',
+          'demoLink',
+          'rightsConfirmed',
+          'status',
+          'submittedAt'
+        ])
+        && data.id == appId
+        && data.userId == uid
+        && data.status == 'pending'
+        && data.userEmail is string && data.userEmail.size() > 0 && data.userEmail.size() <= 160
+        && data.stageName is string && data.stageName.size() > 0 && data.stageName.size() <= 100
+        && (!('legalName' in data) || (data.legalName is string && data.legalName.size() <= 120))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('primaryGenre' in data) || (data.primaryGenre is string && data.primaryGenre.size() <= 80))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 8192))
+        && (!('demoLink' in data) || (data.demoLink is string && data.demoLink.size() <= 500))
+        && (!('rightsConfirmed' in data) || data.rightsConfirmed is bool)
+        && data.submittedAt is string && data.submittedAt.size() <= 40;
+    }
+
+    function isValidClaimCreate(data, claimId, uid) {
+      return data.keys().hasAll(['id', 'artistId', 'applicantUserId', 'status', 'submittedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'artistId',
+          'artistName',
+          'applicantUserId',
+          'applicantEmail',
+          'applicantName',
+          'proofUrl',
+          'notes',
+          'status',
+          'submittedAt'
+        ])
+        && data.id == claimId
+        && data.applicantUserId == uid
+        && data.status == 'pending'
+        && data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128
+        && (!('proofUrl' in data) || (data.proofUrl is string && data.proofUrl.size() <= 500))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.submittedAt is string && data.submittedAt.size() <= 40;
+    }
+
+    function isValidReportCreate(data, reportId, uid) {
+      return data.keys().hasAll(['id', 'type', 'reporterUserId', 'reason', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'id',
+          'type',
+          'trackId',
+          'trackTitle',
+          'commentId',
+          'artistId',
+          'artistName',
+          'reporterEmail',
+          'reporterName',
+          'reporterUserId',
+          'reason',
+          'details',
+          'evidenceUrl',
+          'deviceInfo',
+          'status',
+          'createdAt'
+        ])
+        && data.id == reportId
+        && data.reporterUserId == uid
+        && data.status == 'pending'
+        && data.type is string && data.type.size() > 0 && data.type.size() <= 60
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 300
+        && (!('trackTitle' in data) || (data.trackTitle is string && data.trackTitle.size() <= 160))
+        && (!('details' in data) || (data.details is string && data.details.size() <= 2000))
+        && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 500))
+        && (!('reporterEmail' in data) || (data.reporterEmail is string && data.reporterEmail.size() <= 160))
+        && (!('reporterName' in data) || (data.reporterName is string && data.reporterName.size() <= 100))
+        && (!('deviceInfo' in data) || data.deviceInfo is map)
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidTicketCreate(data, ticketId, uid) {
+      return data.keys().hasAll(['id', 'userId', 'subject', 'category', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'userEmail',
+          'userName',
+          'subject',
+          'category',
+          'message',
+          'status',
+          'createdAt'
+        ])
+        && data.id == ticketId
+        && data.userId == uid
+        && data.status == 'open'
+        && data.subject is string && data.subject.size() > 0 && data.subject.size() <= 160
+        && data.category in ['account', 'playback', 'uploads', 'payouts', 'other']
+        && data.message is string && data.message.size() > 0 && data.message.size() <= 3000
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
+        && (!('userName' in data) || (data.userName is string && data.userName.size() <= 100))
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    // Genres, Events, Activities & Notifications Blueprints
+    function isValidGenreWrite(data, genreId) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'description',
+          'trackCount',
+          'playsCount',
+          'likesCount',
+          'isFeatured',
+          'isCustom',
+          'color',
+          'icon',
+          'topRegion',
+          'createdBy',
+          'regionCounts',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == genreId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && (!('color' in data) || (data.color is string && data.color.size() <= 24))
+        && (!('icon' in data) || (data.icon is string && data.icon.size() <= 40))
+        && (!('trackCount' in data) || (data.trackCount is number && data.trackCount >= 0))
+        && (!('playsCount' in data) || (data.playsCount is number && data.playsCount >= 0))
+        && (!('likesCount' in data) || (data.likesCount is number && data.likesCount >= 0))
+        && (!('isFeatured' in data) || data.isFeatured is bool)
+        && (!('isCustom' in data) || data.isCustom is bool)
+        && (!('regionCounts' in data) || data.regionCounts is map);
+    }
+
+    function isValidEventWrite(data, eventId) {
+      return data.keys().hasAll(['id', 'artistId', 'artistOwnerUserId', 'title'])
+        && data.keys().hasOnly([
+          'id',
+          'artistId',
+          'artistName',
+          'artistOwnerUserId',
+          'title',
+          'venue',
+          'city',
+          'eventDate',
+          'ticketUrl',
+          'description',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id == eventId
+        && data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 140
+        && (!('venue' in data) || (data.venue is string && data.venue.size() <= 160))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('ticketUrl' in data) || (data.ticketUrl is string && data.ticketUrl.size() <= 500))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000));
+    }
+
+    function isValidActivityWrite(data, activityId) {
+      return data.keys().hasAll(['id', 'userId', 'trackId'])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'userName',
+          'userAvatar',
+          'trackId',
+          'trackTitle',
+          'artistName',
+          'timeAgoNumber',
+          'createdAt'
+        ])
+        && data.id == activityId
+        && data.trackId is string && data.trackId.size() > 0 && data.trackId.size() <= 128
+        && (!('userName' in data) || (data.userName is string && data.userName.size() <= 100))
+        && (!('trackTitle' in data) || (data.trackTitle is string && data.trackTitle.size() <= 160))
+        && (!('artistName' in data) || (data.artistName is string && data.artistName.size() <= 120));
+    }
+
+    function isValidNotificationCreate(data, notificationId) {
+      return data.keys().hasAll(['id', 'userId', 'type', 'title', 'message', 'createdAt'])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'userEmail',
+          'type',
+          'category',
+          'title',
+          'message',
+          'artworkUrl',
+          'actionLabel',
+          'actionRoute',
+          'readBy',
+          'createdAt',
+          'createdBy',
+          'payoutRequestId',
+          'payoutStatus'
+        ])
+        && data.id == notificationId
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.type is string && data.type.size() > 0 && data.type.size() <= 60
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 140
+        && data.message is string && data.message.size() > 0 && data.message.size() <= 600
+        && (!('category' in data) || data.category in ['essential', 'promotional'])
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 160))
+        && (!('artworkUrl' in data) || (data.artworkUrl is string && data.artworkUrl.size() <= 500))
+        && (!('actionLabel' in data) || (data.actionLabel is string && data.actionLabel.size() <= 40))
+        && (!('actionRoute' in data) || (data.actionRoute is string && data.actionRoute.size() <= 200 && (data.actionRoute == '' || data.actionRoute.matches('^/.*$'))))
+        && (!('readBy' in data) || (data.readBy is list && data.readBy.size() <= 10))
+        && data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    // Users Collection: strictly owner or admin get; list restricted strictly to admin
     match /users/{userId} {
-      allow read: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
-        && isValidUserCreate(request.resource.data, userId);
+        && isValidUserCreate(incoming(), userId);
       allow update: if isValidId(userId) && (
-        (isOwner(userId) && isValidUserOwnerUpdate(request.resource.data, resource.data, userId))
+        (isOwner(userId) && isValidUserOwnerUpdate(incoming(), existing(), userId))
         || (
-          // Admin can only toggle moderation/application flags, never overwrite user personal profile details
+          // Admin can only toggle moderation/application flags, never overwrite personal profile details
           isAdmin()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          && incoming().diff(existing()).affectedKeys().hasOnly([
             'isDeactivated',
             'role',
             'applicationStatus',
@@ -410,55 +823,53 @@ service cloud.firestore {
             'artistApplication',
             'updatedAt'
           ])
+          && (!('isDeactivated' in incoming()) || incoming().isDeactivated is bool)
+          && (!('role' in incoming()) || incoming().role in ['listener', 'artist', 'admin'])
         )
       );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       match /settings/{docId} {
-        allow read, write: if isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isValidId(userId)
+          && isValidId(docId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().keys().size() <= 20;
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
       }
     }
 
-    // Public handle lookup for unique @username enforcement without exposing private user documents
+    // Public handle lookup for unique @username enforcement without exposing handle listing
     match /handles/{handle} {
-      allow read: if true;
+      allow get: if isValidId(handle);
+      allow list: if isAdmin();
       allow create: if isValidId(handle)
         && isSignedIn()
-        && request.resource.data.userId == request.auth.uid;
+        && isValidHandleWrite(incoming(), handle, request.auth.uid);
       allow update: if isValidId(handle)
         && isSignedIn()
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.userId == request.auth.uid;
+        && existing().userId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'updatedAt'])
+        && isValidHandleWrite(incoming(), handle, request.auth.uid);
       allow delete: if isValidId(handle)
-        && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+        && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
 
-    // Artists Collection: public read; ONLY the verified artist owner can edit profile & photo details.
+    // Artists Collection: public catalog read; ONLY verified artist owner or admin updates
     match /artists/{artistId} {
       allow read: if true;
       allow create: if isValidId(artistId) && (
-        (isSignedIn() && isValidArtistCreate(request.resource.data, request.auth.uid))
+        (isSignedIn() && isValidArtistCreate(incoming(), request.auth.uid))
         || isAdmin()
       );
 
       allow update: if isValidId(artistId) && (
-        // 1. Artist owner editing their own profile, bio, socials, avatar, and cover photo
-        (isArtistOwner(artistId) && isValidArtistOwnerUpdate(request.resource.data, resource.data))
+        (isArtistOwner(artistId) && isValidArtistOwnerUpdate(incoming(), existing()))
+        || (isSignedIn() && isValidArtistCounterUpdate(incoming(), existing()))
         || (
-          // 2. Signed-in listeners updating follow/like/stream counters ONLY
-          isSignedIn()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'followersCount',
-            'likesCount',
-            'likedByUserIds',
-            'totalStreams',
-            'regionStats'
-          ])
-        )
-        || (
-          // 3. Admin moderation ONLY (verification, monetization, strikes) — ZERO write access to artist profile fields or existing ownerId
           isAdmin()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          && incoming().diff(existing()).affectedKeys().hasOnly([
             'verified',
             'isVerified',
             'verifiedAt',
@@ -483,12 +894,11 @@ service cloud.firestore {
           ])
         )
         || (
-          // 4. Admin assigning initial ownership ONLY when an artist profile is currently unclaimed
           isAdmin()
-          && resource.data.get('ownerId', '') == ''
-          && resource.data.get('ownerUserId', '') == ''
-          && resource.data.get('claimedByUserId', '') == ''
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          && existing().get('ownerId', '') == ''
+          && existing().get('ownerUserId', '') == ''
+          && existing().get('claimedByUserId', '') == ''
+          && incoming().diff(existing()).affectedKeys().hasOnly([
             'ownerId',
             'ownerUserId',
             'claimedByUserId',
@@ -502,37 +912,23 @@ service cloud.firestore {
       allow delete: if isValidId(artistId) && (isAdmin() || isArtistOwner(artistId));
     }
 
-    // Tracks Catalog: public read; ONLY track owner edits metadata; listeners update counters; admin moderates status
+    // Tracks Catalog: public catalog read; ONLY track owner edits metadata; listeners update counters; admin moderates status
     match /tracks/{trackId} {
       allow read: if true;
       allow create: if isValidId(trackId)
         && isSignedIn()
-        && isValidTrackCreate(request.resource.data, request.auth.uid);
+        && isValidTrackCreate(incoming(), request.auth.uid);
 
       allow update: if isValidId(trackId) && (
-        // 1. Track owner editing their own track details
         (
           isSignedIn()
-          && resource.data.uploadedByUserId == request.auth.uid
-          && isValidTrackOwnerUpdate(request.resource.data, resource.data)
+          && existing().uploadedByUserId == request.auth.uid
+          && isValidTrackOwnerUpdate(incoming(), existing())
         )
+        || (isSignedIn() && isValidTrackInteractionUpdate(incoming(), existing()))
         || (
-          // 2. Listener interactions ONLY (plays, likes, downloads, comments, reactions, regionStats)
-          isSignedIn()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'plays',
-            'likes',
-            'likedByUserIds',
-            'downloads',
-            'comments',
-            'reactions',
-            'regionStats'
-          ])
-        )
-        || (
-          // 3. Admin catalog moderation ONLY
           isAdmin()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          && incoming().diff(existing()).affectedKeys().hasOnly([
             'isCertified',
             'chartRank',
             'isDeranked',
@@ -545,29 +941,31 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if isValidId(trackId) && (isAdmin() || (isSignedIn() && resource.data.uploadedByUserId == request.auth.uid));
+      allow delete: if isValidId(trackId) && (isAdmin() || (isSignedIn() && existing().uploadedByUserId == request.auth.uid));
     }
 
-    // Albums Catalog: public read; ONLY owner edits album metadata/tracklist; admin moderates status
+    // Albums Catalog: public catalog read; ONLY owner edits album metadata/tracklist; admin moderates
     match /albums/{albumId} {
       allow read: if true;
       allow create: if isValidId(albumId)
         && isSignedIn()
-        && request.resource.data.id == albumId
-        && isValidAlbumCreate(request.resource.data, request.auth.uid);
+        && incoming().id == albumId
+        && isValidAlbumCreate(incoming(), request.auth.uid);
       allow update: if isValidId(albumId) && (
         (
           isSignedIn()
-          && resource.data.uploadedByUserId == request.auth.uid
-          && isValidAlbumOwnerUpdate(request.resource.data, resource.data)
+          && existing().uploadedByUserId == request.auth.uid
+          && isValidAlbumOwnerUpdate(incoming(), existing())
         )
         || (
           isSignedIn()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plays', 'likes'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['plays', 'likes'])
+          && (!('plays' in incoming()) || (incoming().plays is number && incoming().plays >= 0))
+          && (!('likes' in incoming()) || (incoming().likes is number && incoming().likes >= 0))
         )
         || isAdmin()
       );
-      allow delete: if isValidId(albumId) && (isAdmin() || (isSignedIn() && resource.data.uploadedByUserId == request.auth.uid));
+      allow delete: if isValidId(albumId) && (isAdmin() || (isSignedIn() && existing().uploadedByUserId == request.auth.uid));
     }
 
     // Persistent Media Assets & Chunks (tracks, cover art, avatars, banners; zero PII)
@@ -575,184 +973,242 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isValidId(assetId)
         && isSignedIn()
-        && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.contentType is string
-        && request.resource.data.sizeBytes is number
-        && request.resource.data.sizeBytes > 0
-        && request.resource.data.sizeBytes <= 104857600
-        && request.resource.data.chunkCount is number
-        && request.resource.data.chunkCount >= 0
-        && request.resource.data.chunkCount <= 200
-        && (!('dataBase64' in request.resource.data) || (request.resource.data.dataBase64 is string && request.resource.data.dataBase64.size() <= 900000));
+        && incoming().ownerId == request.auth.uid
+        && incoming().contentType is string && incoming().contentType.size() <= 120
+        && incoming().sizeBytes is number
+        && incoming().sizeBytes > 0
+        && incoming().sizeBytes <= 104857600
+        && incoming().chunkCount is number
+        && incoming().chunkCount >= 0
+        && incoming().chunkCount <= 200
+        && (!('dataBase64' in incoming()) || (incoming().dataBase64 is string && incoming().dataBase64.size() <= 900000));
       allow update: if isValidId(assetId)
         && isSignedIn()
-        && resource.data.ownerId == request.auth.uid
-        && request.resource.data.ownerId == resource.data.ownerId;
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['contentType', 'sizeBytes', 'chunkCount', 'dataBase64', 'updatedAt'])
+        && (!('dataBase64' in incoming()) || (incoming().dataBase64 is string && incoming().dataBase64.size() <= 900000));
       allow delete: if isValidId(assetId)
-        && (isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid));
+        && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
 
       match /chunks/{chunkId} {
         allow read: if true;
-        allow create, update: if isValidId(chunkId)
+        allow create, update: if isValidId(assetId)
+          && isValidId(chunkId)
           && isSignedIn()
           && (
-            request.resource.data.get('ownerId', '') == request.auth.uid
+            incoming().get('ownerId', '') == request.auth.uid
             || get(/databases/$(database)/documents/mediaAssets/$(assetId)).data.get('ownerId', '') == request.auth.uid
           )
-          && request.resource.data.dataBase64 is string
-          && request.resource.data.dataBase64.size() <= 900000;
-        allow delete: if isAdmin() || (
-          isSignedIn() && (
-            resource.data.get('ownerId', '') == request.auth.uid
-            || get(/databases/$(database)/documents/mediaAssets/$(assetId)).data.get('ownerId', '') == request.auth.uid
+          && incoming().dataBase64 is string
+          && incoming().dataBase64.size() <= 900000;
+        allow delete: if isValidId(assetId) && isValidId(chunkId) && (
+          isAdmin() || (
+            isSignedIn() && (
+              existing().get('ownerId', '') == request.auth.uid
+              || get(/databases/$(database)/documents/mediaAssets/$(assetId)).data.get('ownerId', '') == request.auth.uid
+            )
           )
         );
       }
     }
 
-    // Verified Plays Ledger: immutable after creation, requires >= 1s listen (30s or 50% of track) and matching userId
+    // Verified Plays Ledger: scoped to listener userId, owning artistId, or admin
     match /plays/{playId} {
-      allow read: if isSignedIn();
+      allow get: if isValidId(playId) && (
+        isAdmin()
+        || (
+          isSignedIn()
+          && (
+            existing().userId == request.auth.uid
+            || hasLegacyUserArtistLink(existing().artistId, request.auth.uid)
+          )
+        )
+      );
+      allow list: if isAdmin() || (
+        isSignedIn()
+        && (
+          existing().userId == request.auth.uid
+          || hasLegacyUserArtistLink(existing().artistId, request.auth.uid)
+        )
+      );
       allow create: if isValidId(playId)
         && isSignedIn()
-        && (request.resource.data.userId == request.auth.uid || isAdmin())
-        && request.resource.data.listenedSeconds is number
-        && request.resource.data.listenedSeconds >= 1
-        && request.resource.data.listenedSeconds <= 86400;
-      allow update, delete: if isAdmin();
+        && isValidPlayCreate(incoming(), playId);
+      allow update, delete: if isValidId(playId) && isAdmin();
     }
 
-    // Payout Methods: strictly owner-scoped (artistId must belong to owner; hold timestamps immutable for owners)
+    // Payout Methods: strictly owner-scoped
     match /payoutMethods/{methodId} {
-      allow get: if isValidId(methodId) && ((isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(methodId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
       allow create: if isValidId(methodId)
         && isSignedIn()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.accountHolderName is string
-        && request.resource.data.accountHolderName.size() >= 2
-        && request.resource.data.accountHolderName.size() <= 120
-        && request.resource.data.payoutHoldUntil is string
+        && incoming().userId == request.auth.uid
+        && incoming().accountHolderName is string
+        && incoming().accountHolderName.size() >= 2
+        && incoming().accountHolderName.size() <= 120
+        && incoming().maskedIdentifier is string
+        && incoming().maskedIdentifier.size() <= 120
+        && incoming().payoutHoldUntil is string
+        && incoming().payoutHoldUntil.size() <= 40
         && (
-          !('artistId' in request.resource.data)
-          || request.resource.data.artistId == null
-          || request.resource.data.artistId == ''
-          || isArtistDocOwnedBy(request.resource.data.artistId, request.auth.uid)
-          || hasLegacyUserArtistLink(request.resource.data.artistId, request.auth.uid)
+          !('artistId' in incoming())
+          || incoming().artistId == null
+          || incoming().artistId == ''
+          || isArtistDocOwnedBy(incoming().artistId, request.auth.uid)
+          || hasLegacyUserArtistLink(incoming().artistId, request.auth.uid)
         );
       allow update: if isValidId(methodId) && (
         isAdmin()
         || (
           isSignedIn()
-          && resource.data.userId == request.auth.uid
-          && request.resource.data.userId == resource.data.userId
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isDefault', 'updatedAt'])
-          && request.resource.data.isDefault is bool
+          && existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isDefault', 'updatedAt'])
+          && incoming().isDefault is bool
         )
       );
-      allow delete: if isValidId(methodId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow delete: if isValidId(methodId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
 
     // Payout Requests: strictly owner creates for own artist + own payout method; ONLY admin updates status
     match /payoutRequests/{requestId} {
-      allow get: if isValidId(requestId) && ((isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(requestId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
       allow create: if isValidId(requestId)
         && isSignedIn()
-        && request.resource.data.userId == request.auth.uid
+        && incoming().userId == request.auth.uid
         && (
-          isArtistDocOwnedBy(request.resource.data.artistId, request.auth.uid)
-          || hasLegacyUserArtistLink(request.resource.data.artistId, request.auth.uid)
+          isArtistDocOwnedBy(incoming().artistId, request.auth.uid)
+          || hasLegacyUserArtistLink(incoming().artistId, request.auth.uid)
         )
-        && isValidId(request.resource.data.payoutMethodId)
-        && exists(/databases/$(database)/documents/payoutMethods/$(request.resource.data.payoutMethodId))
-        && get(/databases/$(database)/documents/payoutMethods/$(request.resource.data.payoutMethodId)).data.userId == request.auth.uid
-        && request.resource.data.grossAmountMwk is number
-        && request.resource.data.grossAmountMwk > 0
-        && request.resource.data.netAmountMwk is number
-        && request.resource.data.netAmountMwk > 0
-        && request.resource.data.status in ['awaiting_review', 'processing']
-        && (!('txRef' in request.resource.data) || (request.resource.data.txRef is string && request.resource.data.txRef.size() <= 128))
-        && (!('payoutToken' in request.resource.data) || (request.resource.data.payoutToken is string && request.resource.data.payoutToken.size() <= 128))
-        && (!('payoutTokenSignature' in request.resource.data) || (request.resource.data.payoutTokenSignature is string && request.resource.data.payoutTokenSignature.size() <= 1024))
-        && (!('settlementVerified' in request.resource.data) || request.resource.data.settlementVerified is bool);
-      allow update, delete: if isAdmin();
+        && isValidId(incoming().payoutMethodId)
+        && exists(/databases/$(database)/documents/payoutMethods/$(incoming().payoutMethodId))
+        && get(/databases/$(database)/documents/payoutMethods/$(incoming().payoutMethodId)).data.userId == request.auth.uid
+        && incoming().grossAmountMwk is number
+        && incoming().grossAmountMwk > 0
+        && incoming().netAmountMwk is number
+        && incoming().netAmountMwk > 0
+        && incoming().status in ['awaiting_review', 'processing']
+        && (!('txRef' in incoming()) || (incoming().txRef is string && incoming().txRef.size() <= 128))
+        && (!('payoutToken' in incoming()) || (incoming().payoutToken is string && incoming().payoutToken.size() <= 128))
+        && (!('payoutTokenSignature' in incoming()) || (incoming().payoutTokenSignature is string && incoming().payoutTokenSignature.size() <= 1024))
+        && (!('settlementVerified' in incoming()) || incoming().settlementVerified is bool);
+      allow update, delete: if isValidId(requestId) && isAdmin();
     }
 
     // Playlists: owner edits metadata/tracks; listeners may only like/play public playlists
     match /playlists/{playlistId} {
-      allow read: if resource.data.isPublic == true || isAdmin() || (isSignedIn() && resource.data.createdBy == request.auth.uid);
-      allow create: if isValidId(playlistId) && isSignedIn() && request.resource.data.createdBy == request.auth.uid;
+      allow get: if isValidId(playlistId) && (existing().isPublic == true || isAdmin() || (isSignedIn() && existing().createdBy == request.auth.uid));
+      allow list: if existing().isPublic == true || isAdmin() || (isSignedIn() && existing().createdBy == request.auth.uid);
+      allow create: if isValidId(playlistId) && isSignedIn() && isValidPlaylistCreate(incoming(), playlistId, request.auth.uid);
       allow update: if isValidId(playlistId) && (
-        (isSignedIn() && resource.data.createdBy == request.auth.uid)
-        || (isSignedIn() && resource.data.isPublic == true && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likedByUserIds', 'plays', 'followers']))
+        isAdmin()
+        || (isSignedIn() && existing().createdBy == request.auth.uid && isValidPlaylistOwnerUpdate(incoming(), existing()))
+        || (
+          isSignedIn()
+          && existing().isPublic == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'likedByUserIds', 'plays', 'followers'])
+          && (!('likes' in incoming()) || (incoming().likes is number && incoming().likes >= 0))
+          && (!('plays' in incoming()) || (incoming().plays is number && incoming().plays >= 0))
+          && (!('followers' in incoming()) || (incoming().followers is number && incoming().followers >= 0))
+          && (!('likedByUserIds' in incoming()) || (incoming().likedByUserIds is list && incoming().likedByUserIds.size() <= 5000))
+        )
       );
-      allow delete: if isValidId(playlistId) && (isAdmin() || (isSignedIn() && resource.data.createdBy == request.auth.uid));
+      allow delete: if isValidId(playlistId) && (isAdmin() || (isSignedIn() && existing().createdBy == request.auth.uid));
     }
 
     // Artist Applications
     match /applications/{appId} {
-      allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
-      allow create: if isValidId(appId) && isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAdmin();
+      allow get: if isValidId(appId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(appId) && isSignedIn() && isValidApplicationCreate(incoming(), appId, request.auth.uid);
+      allow update, delete: if isValidId(appId) && isAdmin();
     }
 
     // Artist Claims
     match /claims/{claimId} {
-      allow read: if (isSignedIn() && resource.data.applicantUserId == request.auth.uid) || isAdmin();
-      allow create: if isValidId(claimId) && isSignedIn();
-      allow update, delete: if isAdmin();
+      allow get: if isValidId(claimId) && ((isSignedIn() && existing().applicantUserId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().applicantUserId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(claimId) && isSignedIn() && isValidClaimCreate(incoming(), claimId, request.auth.uid);
+      allow update, delete: if isValidId(claimId) && isAdmin();
     }
 
     // Reports & Support Tickets
     match /reports/{reportId} {
-      allow create: if isValidId(reportId) && isSignedIn();
-      allow read: if (isSignedIn() && resource.data.reporterUserId == request.auth.uid) || isAdmin();
-      allow update, delete: if isAdmin();
+      allow get: if isValidId(reportId) && ((isSignedIn() && existing().reporterUserId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().reporterUserId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(reportId) && isSignedIn() && isValidReportCreate(incoming(), reportId, request.auth.uid);
+      allow update, delete: if isValidId(reportId) && isAdmin();
     }
 
     match /tickets/{ticketId} {
-      allow create: if isValidId(ticketId) && isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
-      allow update, delete: if isAdmin();
+      allow get: if isValidId(ticketId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(ticketId) && isSignedIn() && isValidTicketCreate(incoming(), ticketId, request.auth.uid);
+      allow update, delete: if isValidId(ticketId) && isAdmin();
     }
 
     // Public reference collections & Admin Config
     match /genres/{genreId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow create: if isValidId(genreId) && isSignedIn() && isValidGenreWrite(incoming(), genreId);
+      allow update: if isValidId(genreId) && (
+        isAdmin()
+        || (isSignedIn() && existing().get('createdBy', '') == request.auth.uid && isValidGenreWrite(incoming(), genreId))
+      );
+      allow delete: if isValidId(genreId) && isAdmin();
     }
 
     match /events/{eventId} {
       allow read: if true;
-      allow create: if isValidId(eventId) && isSignedIn();
-      allow update, delete: if isValidId(eventId) && (isAdmin() || (isSignedIn() && resource.data.artistOwnerUserId == request.auth.uid));
+      allow create: if isValidId(eventId) && (
+        isAdmin()
+        || (isSignedIn() && incoming().artistOwnerUserId == request.auth.uid && isValidEventWrite(incoming(), eventId))
+      );
+      allow update: if isValidId(eventId) && (
+        isAdmin()
+        || (
+          isSignedIn()
+          && existing().artistOwnerUserId == request.auth.uid
+          && incoming().artistOwnerUserId == existing().artistOwnerUserId
+          && isValidEventWrite(incoming(), eventId)
+        )
+      );
+      allow delete: if isValidId(eventId) && (isAdmin() || (isSignedIn() && existing().artistOwnerUserId == request.auth.uid));
     }
 
     match /activities/{activityId} {
       allow read: if true;
-      allow create: if isValidId(activityId) && isSignedIn();
-      allow update, delete: if isAdmin();
+      allow create: if isValidId(activityId) && (
+        isAdmin()
+        || (isSignedIn() && incoming().get('userId', '') == request.auth.uid && isValidActivityWrite(incoming(), activityId))
+      );
+      allow update, delete: if isValidId(activityId) && isAdmin();
     }
 
     match /config/{configId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(configId) && isAdmin();
     }
 
     match /admin_config/{configId} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidId(configId) && isAdmin();
     }
 
     match /audit_logs/{logId} {
-      allow read: if isAdmin();
-      allow create: if isAdmin();
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin();
       allow update, delete: if false;
     }
 
     match /admins/{adminId} {
-      allow read, write: if isAdmin();
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list, write: if isAdmin();
     }
 
     match /banners/{bannerId} {
@@ -830,76 +1286,97 @@ service cloud.firestore {
     }
 
     match /bannerVerifications/{verificationId} {
-      allow read: if isAdmin();
+      allow get: if isValidId(verificationId) && isAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(verificationId)
         && isAdmin()
-        && isValidBannerVerificationCreate(request.resource.data, verificationId);
+        && isValidBannerVerificationCreate(incoming(), verificationId);
       allow update, delete: if false;
     }
 
     match /notifications/{notificationId} {
-      allow read: if isSignedIn() && (
+      allow get: if isValidId(notificationId) && isSignedIn() && (
         isAdmin()
-        || resource.data.userId == 'all'
-        || resource.data.userId == request.auth.uid
+        || existing().userId == 'all'
+        || existing().userId == request.auth.uid
         || (
-          'userEmail' in resource.data
+          'userEmail' in existing()
           && 'email' in request.auth.token
-          && resource.data.userEmail == request.auth.token.email
+          && 'email_verified' in request.auth.token
+          && request.auth.token.email_verified == true
+          && existing().userEmail == request.auth.token.email
+        )
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || existing().userId == 'all'
+        || existing().userId == request.auth.uid
+        || (
+          'userEmail' in existing()
+          && 'email' in request.auth.token
+          && 'email_verified' in request.auth.token
+          && request.auth.token.email_verified == true
+          && existing().userEmail == request.auth.token.email
         )
       );
       allow create: if isValidId(notificationId) && isSignedIn() && (
         isAdmin()
-        || request.resource.data.userId == request.auth.uid
-        || request.resource.data.type in ['new_release', 'new_follower', 'playlist_update', 'system']
+        || (
+          (incoming().userId == request.auth.uid || incoming().type in ['new_release', 'new_follower', 'playlist_update'])
+          && isValidNotificationCreate(incoming(), notificationId)
+        )
       );
       allow update: if isValidId(notificationId) && (
         isAdmin()
         || (
           isSignedIn()
           && (
-            resource.data.userId == 'all'
-            || resource.data.userId == request.auth.uid
+            existing().userId == 'all'
+            || existing().userId == request.auth.uid
             || (
-              'userEmail' in resource.data
+              'userEmail' in existing()
               && 'email' in request.auth.token
-              && resource.data.userEmail == request.auth.token.email
+              && 'email_verified' in request.auth.token
+              && request.auth.token.email_verified == true
+              && existing().userEmail == request.auth.token.email
             )
           )
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['readBy'])
+          && incoming().readBy is list
+          && incoming().readBy.size() <= 5000
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isValidId(notificationId) && isAdmin();
     }
 
     // FCM Push Notification Tokens: strictly owner-scoped read/write; admin read/delete
     match /fcmTokens/{tokenId} {
-      allow get: if isValidId(tokenId) && ((isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(tokenId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
       allow create: if isValidId(tokenId)
         && isSignedIn()
-        && request.resource.data.id == tokenId
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.token is string
-        && request.resource.data.token.size() >= 20
-        && request.resource.data.token.size() <= 1024
-        && request.resource.data.enabled is bool
-        && (!('platform' in request.resource.data) || request.resource.data.platform in ['web', 'pwa-main', 'pwa-creator'])
-        && (!('userAgent' in request.resource.data) || (request.resource.data.userAgent is string && request.resource.data.userAgent.size() <= 200))
-        && (!('followingArtistIds' in request.resource.data) || (request.resource.data.followingArtistIds is list && request.resource.data.followingArtistIds.size() <= 500));
+        && incoming().id == tokenId
+        && incoming().userId == request.auth.uid
+        && incoming().token is string
+        && incoming().token.size() >= 20
+        && incoming().token.size() <= 1024
+        && incoming().enabled is bool
+        && (!('platform' in incoming()) || incoming().platform in ['web', 'pwa-main', 'pwa-creator'])
+        && (!('userAgent' in incoming()) || (incoming().userAgent is string && incoming().userAgent.size() <= 200))
+        && (!('followingArtistIds' in incoming()) || (incoming().followingArtistIds is list && incoming().followingArtistIds.size() <= 500));
       allow update: if isValidId(tokenId)
         && isSignedIn()
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.id == tokenId
-        && request.resource.data.userId == resource.data.userId
-        && request.resource.data.token is string
-        && request.resource.data.token.size() >= 20
-        && request.resource.data.token.size() <= 1024
-        && request.resource.data.enabled is bool
-        && (!('platform' in request.resource.data) || request.resource.data.platform in ['web', 'pwa-main', 'pwa-creator'])
-        && (!('userAgent' in request.resource.data) || (request.resource.data.userAgent is string && request.resource.data.userAgent.size() <= 200))
-        && (!('followingArtistIds' in request.resource.data) || (request.resource.data.followingArtistIds is list && request.resource.data.followingArtistIds.size() <= 500));
-      allow delete: if isValidId(tokenId) && ((isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin());
+        && existing().userId == request.auth.uid
+        && incoming().id == tokenId
+        && incoming().userId == existing().userId
+        && incoming().token is string
+        && incoming().token.size() >= 20
+        && incoming().token.size() <= 1024
+        && incoming().enabled is bool
+        && (!('platform' in incoming()) || incoming().platform in ['web', 'pwa-main', 'pwa-creator'])
+        && (!('userAgent' in incoming()) || (incoming().userAgent is string && incoming().userAgent.size() <= 200))
+        && (!('followingArtistIds' in incoming()) || (incoming().followingArtistIds is list && incoming().followingArtistIds.size() <= 500));
+      allow delete: if isValidId(tokenId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
     }
 
     // Founder & Company Bookings (John Innocent George / brownjnr & LOWERVIBE Media House)
@@ -954,9 +1431,10 @@ service cloud.firestore {
     }
 
     match /bookings/{bookingId} {
-      allow create: if isValidId(bookingId) && isValidFounderBookingCreate(request.resource.data, bookingId);
-      allow read: if isAdmin() || (isSignedIn() && 'userId' in resource.data && resource.data.userId == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow create: if isValidId(bookingId) && isValidFounderBookingCreate(incoming(), bookingId);
+      allow get: if isValidId(bookingId) && (isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid);
+      allow update, delete: if isValidId(bookingId) && isAdmin();
     }
   }
 }

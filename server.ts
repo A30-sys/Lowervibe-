@@ -332,6 +332,27 @@ async function firestoreCreateDocRest(
   }
 }
 
+async function firestoreSetDocRest(
+  docPath: string,
+  data: Record<string, unknown>,
+  idToken: string
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${getFirestoreBaseUrl()}/${docPath}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ fields: encodeFirestoreFields(data) }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 async function firestoreIncrementFieldsRest(
   writes: Array<{ collection: string; docId: string; increments: Record<string, number> }>,
   idToken: string
@@ -2345,40 +2366,100 @@ type EmailTransporter = ReturnType<typeof nodemailer.createTransport>;
 let cachedTransporter: EmailTransporter | null = null;
 let cachedMode: 'smtp' | 'ethereal' = 'ethereal';
 
-async function getEmailTransporter(): Promise<{
+const PLACEHOLDER_ENV_TOKENS = new Set([
+  'brownjnr',
+  'placeholder',
+  'changeme',
+  'your_smtp_host',
+  'your-smtp-host',
+  'smtp.example.com',
+  'example.com',
+  'localhost',
+  'none',
+  'null',
+  'undefined',
+  'test',
+]);
+
+function isPlaceholderToken(val: string | undefined): boolean {
+  const clean = (val || '').trim().toLowerCase();
+  return !clean || PLACEHOLDER_ENV_TOKENS.has(clean);
+}
+
+function hasValidSmtpEnv(): boolean {
+  const host = (process.env.SMTP_HOST || '').trim();
+  const user = (process.env.SMTP_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || '').trim();
+  const rawPort = (process.env.SMTP_PORT || '587').trim();
+  if (isPlaceholderToken(host) || isPlaceholderToken(user) || isPlaceholderToken(pass)) {
+    return false;
+  }
+  if (!host.includes('.') || !/^[a-z0-9.-]+$/i.test(host)) {
+    return false;
+  }
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return false;
+  }
+  return true;
+}
+
+function resolveEmailFromAddress(): string {
+  const rawFrom = (process.env.SMTP_FROM || '').trim();
+  if (rawFrom && !isPlaceholderToken(rawFrom) && /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/.test(rawFrom)) {
+    return rawFrom;
+  }
+  return 'LOWERVIBE <no-reply@lowervibe.fm>';
+}
+
+async function createEtherealTransporter(): Promise<{
+  transporter: EmailTransporter;
+  mode: 'ethereal';
+}> {
+  const testAccount = await nodemailer.createTestAccount();
+  const transporter = nodemailer.createTransport({
+    host: testAccount.smtp.host,
+    port: testAccount.smtp.port,
+    secure: testAccount.smtp.secure,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 12000,
+    auth: {
+      user: testAccount.user,
+      pass: testAccount.pass,
+    },
+  });
+  return { transporter, mode: 'ethereal' };
+}
+
+async function getEmailTransporter(forceEthereal: boolean = false): Promise<{
   transporter: EmailTransporter;
   mode: 'smtp' | 'ethereal';
 }> {
-  if (cachedTransporter) {
+  if (!forceEthereal && cachedTransporter) {
     return { transporter: cachedTransporter, mode: cachedMode };
   }
 
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
-  const port = parseInt(process.env.SMTP_PORT || '587', 10);
-
-  if (host && user && pass) {
+  if (!forceEthereal && hasValidSmtpEnv()) {
+    const host = (process.env.SMTP_HOST || '').trim();
+    const user = (process.env.SMTP_USER || '').trim();
+    const pass = (process.env.SMTP_PASS || '').trim();
+    const port = parseInt((process.env.SMTP_PORT || '587').trim(), 10) || 587;
     cachedTransporter = nodemailer.createTransport({
       host,
       port,
       secure: port === 465,
+      connectionTimeout: 6000,
+      greetingTimeout: 6000,
+      socketTimeout: 10000,
       auth: { user, pass },
     });
     cachedMode = 'smtp';
     return { transporter: cachedTransporter, mode: cachedMode };
   }
 
-  const testAccount = await nodemailer.createTestAccount();
-  cachedTransporter = nodemailer.createTransport({
-    host: testAccount.smtp.host,
-    port: testAccount.smtp.port,
-    secure: testAccount.smtp.secure,
-    auth: {
-      user: testAccount.user,
-      pass: testAccount.pass,
-    },
-  });
+  const eth = await createEtherealTransporter();
+  cachedTransporter = eth.transporter;
   cachedMode = 'ethereal';
   return { transporter: cachedTransporter, mode: cachedMode };
 }
@@ -2764,13 +2845,21 @@ async function startServer() {
     'password_reset',
   ]);
 
+  let cachedAuthEmailTemplates: AuthEmailTemplatesConfig | null = null;
+  let cachedAuthTemplatesSyncedAt = 0;
+
   function readAuthEmailTemplatesConfig(): AuthEmailTemplatesConfig {
+    if (cachedAuthEmailTemplates) {
+      return cachedAuthEmailTemplates;
+    }
     try {
       if (!fs.existsSync(AUTH_EMAIL_TEMPLATES_PATH)) {
         return { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS };
       }
       const parsed = JSON.parse(fs.readFileSync(AUTH_EMAIL_TEMPLATES_PATH, 'utf8'));
-      return sanitizeAuthEmailTemplatesConfig(parsed);
+      const clean = sanitizeAuthEmailTemplatesConfig(parsed);
+      cachedAuthEmailTemplates = clean;
+      return clean;
     } catch {
       return { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS };
     }
@@ -2778,6 +2867,8 @@ async function startServer() {
 
   function writeAuthEmailTemplatesConfig(nextConfig: AuthEmailTemplatesConfig): AuthEmailTemplatesConfig {
     const clean = sanitizeAuthEmailTemplatesConfig(nextConfig);
+    cachedAuthEmailTemplates = clean;
+    cachedAuthTemplatesSyncedAt = Date.now();
     try {
       const tmpPath = `${AUTH_EMAIL_TEMPLATES_PATH}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(clean, null, 2));
@@ -2786,6 +2877,27 @@ async function startServer() {
       console.warn('[LOWERVIBE] Failed to persist auth email templates:', err);
     }
     return clean;
+  }
+
+  async function ensureAuthEmailTemplatesLoaded(idToken?: string): Promise<AuthEmailTemplatesConfig> {
+    if (cachedAuthEmailTemplates && Date.now() - cachedAuthTemplatesSyncedAt < 60_000) {
+      return cachedAuthEmailTemplates;
+    }
+    if (fs.existsSync(AUTH_EMAIL_TEMPLATES_PATH) && !idToken) {
+      const diskConfig = readAuthEmailTemplatesConfig();
+      cachedAuthTemplatesSyncedAt = Date.now();
+      return diskConfig;
+    }
+    const remoteDoc = await firestoreGetDocRest('config/auth_email_templates', idToken);
+    cachedAuthTemplatesSyncedAt = Date.now();
+    if (remoteDoc && (remoteDoc.otp_verification || remoteDoc.welcome_listener || remoteDoc.password_reset)) {
+      return writeAuthEmailTemplatesConfig({
+        otp_verification: remoteDoc.otp_verification,
+        welcome_listener: remoteDoc.welcome_listener,
+        password_reset: remoteDoc.password_reset,
+      });
+    }
+    return readAuthEmailTemplatesConfig();
   }
 
   function mergeSavedAuthTemplate(input: LowervibeEmailTemplateInput): LowervibeEmailTemplateInput {
@@ -2813,20 +2925,24 @@ async function startServer() {
       };
     }
 
+    const customBodyParagraphs =
+      Array.isArray(input.bodyParagraphs) && input.bodyParagraphs.length > 0
+        ? input.bodyParagraphs
+        : input.messageBody
+        ? [input.messageBody]
+        : saved.introText !== defaults.introText
+        ? [saved.introText]
+        : undefined;
+
     return {
       ...input,
-      eyebrow: input.eyebrow || saved.eyebrow,
-      subject: input.subject || input.subjectLine || saved.subject,
-      headline: input.headline || saved.headline,
-      bodyParagraphs:
-        Array.isArray(input.bodyParagraphs) && input.bodyParagraphs.length > 0
-          ? input.bodyParagraphs
-          : input.messageBody
-          ? [input.messageBody]
-          : [saved.introText],
-      ctaLabel: input.ctaLabel || saved.ctaLabel,
-      securityNote: input.securityNote || saved.securityNote,
-      footerNote: input.footerNote || saved.footerNote,
+      eyebrow: input.eyebrow || (saved.eyebrow !== defaults.eyebrow ? saved.eyebrow : undefined),
+      subject: input.subject || input.subjectLine || (saved.subject !== defaults.subject ? saved.subject : undefined),
+      headline: input.headline || (saved.headline !== defaults.headline ? saved.headline : undefined),
+      ...(customBodyParagraphs ? { bodyParagraphs: customBodyParagraphs } : {}),
+      ctaLabel: input.ctaLabel || (saved.ctaLabel !== defaults.ctaLabel ? saved.ctaLabel : undefined),
+      securityNote: input.securityNote || (saved.securityNote !== defaults.securityNote ? saved.securityNote : undefined),
+      footerNote: input.footerNote || (saved.footerNote !== defaults.footerNote ? saved.footerNote : undefined),
       accentHex: input.accentHex || saved.accentHex,
     };
   }
@@ -2842,17 +2958,35 @@ async function startServer() {
     previewUrl: string | null;
     rendered: ReturnType<typeof renderLowervibeEmail>;
   }> {
+    await ensureAuthEmailTemplatesLoaded().catch(() => {});
     const mergedTemplate = mergeSavedAuthTemplate(params.template);
     const rendered = renderLowervibeEmail(mergedTemplate);
-    const { transporter, mode } = await getEmailTransporter();
-    const fromAddress = process.env.SMTP_FROM || 'LOWERVIBE <no-reply@lowervibe.fm>';
-    const info = await transporter.sendMail({
+    const fromAddress = resolveEmailFromAddress();
+    const mailPayload = {
       from: fromAddress,
       to: params.to,
       subject: rendered.subject,
       text: rendered.text,
       html: rendered.html,
-    });
+    };
+
+    type SentInfo = Parameters<typeof nodemailer.getTestMessageUrl>[0];
+    let { transporter, mode } = await getEmailTransporter(false);
+    let info: SentInfo;
+    try {
+      info = (await transporter.sendMail(mailPayload)) as SentInfo;
+    } catch (firstErr) {
+      console.warn(`[LOWERVIBE EMAIL:${rendered.templateId}] ${mode} transport error, resetting & switching to Ethereal fallback:`, firstErr);
+      cachedTransporter = null;
+      const fallback = await getEmailTransporter(true);
+      transporter = fallback.transporter;
+      mode = fallback.mode;
+      info = (await transporter.sendMail({
+        ...mailPayload,
+        from: 'LOWERVIBE <no-reply@lowervibe.fm>',
+      })) as SentInfo;
+    }
+
     const rawPreviewUrl = nodemailer.getTestMessageUrl(info);
     const previewUrl = typeof rawPreviewUrl === 'string' ? rawPreviewUrl : null;
     if (previewUrl) {
@@ -2980,13 +3114,18 @@ async function startServer() {
     }
   });
 
-  // 3a-1. Automatic Branded Password Reset Notice (rate-limited, neutral non-enumerating response)
+  // 3a-1. Automatic Branded Password Reset Notice (only dispatches over configured SMTP; Firebase Auth delivers real reset link directly)
   app.post('/api/auth/send-password-reset-notice', async (req, res) => {
     try {
       const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
       const cleanEmail = rawEmail.toLowerCase();
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         res.status(200).json({ ok: true, skipped: true });
+        return;
+      }
+
+      if (!hasValidSmtpEnv()) {
+        res.status(200).json({ ok: true, mode: 'firebase_auth', previewUrl: null });
         return;
       }
 
@@ -3002,7 +3141,7 @@ async function startServer() {
       const language = req.body?.language === 'ny' ? 'ny' : 'en';
       const origin = getRequestOrigin(req);
 
-      const result = await dispatchLowervibeEmail({
+      await dispatchLowervibeEmail({
         to: rawEmail,
         template: {
           templateId: 'password_reset',
@@ -3015,8 +3154,8 @@ async function startServer() {
 
       res.status(200).json({
         ok: true,
-        mode: result.mode,
-        previewUrl: result.mode === 'ethereal_free' ? result.previewUrl : null,
+        mode: 'smtp',
+        previewUrl: null,
       });
     } catch (err) {
       console.warn('[LOWERVIBE] Password reset branded notice skipped:', err);
@@ -3041,16 +3180,14 @@ async function startServer() {
         return;
       }
 
-      const smtpConfigured = Boolean(
-        process.env.SMTP_HOST?.trim() &&
-          process.env.SMTP_USER?.trim() &&
-          process.env.SMTP_PASS?.trim()
-      );
+      const templates = await ensureAuthEmailTemplatesLoaded(authUser.idToken);
+      const smtpConfigured = hasValidSmtpEnv();
       res.status(200).json({
         ok: true,
-        templates: readAuthEmailTemplatesConfig(),
+        templates,
         smtpConfigured,
-        fromAddress: process.env.SMTP_FROM || 'LOWERVIBE <no-reply@lowervibe.fm>',
+        deliveryMode: smtpConfigured ? 'smtp' : 'ethereal_free',
+        fromAddress: resolveEmailFromAddress(),
       });
     } catch (err) {
       res.status(500).json({
@@ -3081,7 +3218,16 @@ async function startServer() {
           ? (req.body as Record<string, unknown>).templates
           : req.body;
       const saved = writeAuthEmailTemplatesConfig(sanitizeAuthEmailTemplatesConfig(rawTemplates));
-      res.status(200).json({ ok: true, templates: saved });
+      const syncedFirestore = await firestoreSetDocRest(
+        'config/auth_email_templates',
+        {
+          ...saved,
+          updatedAt: new Date().toISOString(),
+          updatedBy: authUser.email,
+        },
+        authUser.idToken
+      );
+      res.status(200).json({ ok: true, templates: saved, syncedFirestore });
     } catch (err) {
       res.status(400).json({
         ok: false,
@@ -3091,7 +3237,7 @@ async function startServer() {
   });
 
   // 3b. Unified Reusable Free Email Template Preview Endpoint
-  app.post('/api/email/preview', (req, res) => {
+  app.post('/api/email/preview', async (req, res) => {
     try {
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
       const rawTemplateId = String(body.templateId || 'platform_announcement') as LowervibeEmailTemplateId;
@@ -3099,6 +3245,7 @@ async function startServer() {
         res.status(400).json({ ok: false, error: 'Unsupported email templateId.' });
         return;
       }
+      await ensureAuthEmailTemplatesLoaded().catch(() => {});
       const rendered = renderLowervibeEmail(
         mergeSavedAuthTemplate({
           ...(body as unknown as LowervibeEmailTemplateInput),

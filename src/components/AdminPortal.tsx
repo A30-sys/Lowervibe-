@@ -56,18 +56,28 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getCountFromServer,
   getDoc,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   QueryDocumentSnapshot,
   setDoc,
   startAfter,
   updateDoc,
 } from 'firebase/firestore';
-import { auth, db, formatFirebaseError, isFirestoreQuotaCooldownActive, isQuotaExceededError, markFirestoreQuotaExceeded } from '../services/firebase';
+import {
+  auth,
+  db,
+  formatFirebaseError,
+  isFirestoreQuotaCooldownActive,
+  isQuotaExceededError,
+  markFirestoreQuotaExceeded,
+  resetFirestoreQuotaCooldown,
+} from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
@@ -332,28 +342,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [authEmailFirebaseMode, setAuthEmailFirebaseMode] = useState(false);
   const [authEmailTestRecipient, setAuthEmailTestRecipient] = useState('');
   const [authEmailSmtpConfigured, setAuthEmailSmtpConfigured] = useState<boolean | null>(null);
+  const [authEmailLoadError, setAuthEmailLoadError] = useState<string | null>(null);
+  const [lastSampleEmailResult, setLastSampleEmailResult] = useState<{
+    previewUrl?: string | null;
+    mode?: string;
+    to?: string;
+  } | null>(null);
   const [isLoadingAuthTemplates, setIsLoadingAuthTemplates] = useState(false);
   const [isSavingAuthTemplates, setIsSavingAuthTemplates] = useState(false);
   const [isSendingTestAuthEmail, setIsSendingTestAuthEmail] = useState(false);
   const [copiedAuthHtml, setCopiedAuthHtml] = useState(false);
 
+  const isVerifiedAdminSession = Boolean(
+    isVerifiedAdminGoogleSession(auth.currentUser) && (auth.currentUser?.emailVerified || emailVerified)
+  );
+
   useEffect(() => {
     let active = true;
     const fbUser = auth.currentUser;
-    if (!fbUser || !isVerifiedAdminGoogleSession(fbUser)) return;
+    if (!fbUser || !isVerifiedAdminSession) return;
     setIsLoadingAuthTemplates(true);
+    setAuthEmailLoadError(null);
     void fetchAdminAuthEmailTemplates().then((res) => {
       if (!active) return;
       setIsLoadingAuthTemplates(false);
       if (res.ok) {
         setAuthEmailTemplates(res.templates);
         setAuthEmailSmtpConfigured(res.smtpConfigured);
+        setAuthEmailLoadError(null);
+      } else {
+        setAuthEmailLoadError(res.error || 'Could not load auth email templates.');
       }
     });
     return () => {
       active = false;
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, isVerifiedAdminSession]);
 
   // Inline Reject / Suspend / Ticket Reply state
   const [rejectingAppId, setRejectingAppId] = useState<string | null>(null);
@@ -897,10 +921,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     }
   };
 
-  const isVerifiedAdminSession = Boolean(
-    isVerifiedAdminGoogleSession(auth.currentUser) && (auth.currentUser?.emailVerified || emailVerified)
-  );
-
   useEffect(() => {
     const fbUser = auth.currentUser;
     if (!fbUser) {
@@ -913,6 +933,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
     if (isFirestoreQuotaCooldownActive()) {
       const unsubGenres = subscribeToFirestoreGenres((loaded) => setFirestoreGenres(loaded));
+      if (isVerifiedAdminSession) {
+        setUsersSyncState('error');
+        setUsersSyncError(
+          'Firestore daily quota cooldown is active. Tap Retry or Sync Live Data to attempt a live sync.'
+        );
+      }
       return () => unsubGenres();
     }
 
@@ -956,10 +982,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               setTotalFirestoreUsersCount(countSnap.data().count);
             }
           })
-          .catch(() => {});
+          .catch((err) => {
+            if (isQuotaExceededError(err)) {
+              markFirestoreQuotaExceeded('admin_users_count');
+            }
+          });
 
         unsubUsers = onSnapshot(
-          query(collection(db, 'users'), limit(250)),
+          query(collection(db, 'users'), orderBy(documentId()), limit(250)),
           (snap) => {
             if (cancelled) return;
             const rows = snap.docs
@@ -1024,8 +1054,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
       getDoc(doc(db, 'admin_config', 'setup'))
         .then((snap) => {
-          if (!cancelled && snap.exists()) {
+          if (cancelled) return;
+          if (snap.exists()) {
             setPlatformConfig(snap.data() as AdminConfig);
+          } else if (isVerifiedAdminSession) {
+            const initialConfig: AdminConfig = {
+              id: 'setup',
+              adminEmail: PRIMARY_ADMIN_EMAIL,
+              isInitialized: true,
+              royaltyPerStream: monetizationConfig.ratePerPlayMwk || 4.5,
+              maintenanceMode: false,
+              updatedAt: new Date().toISOString(),
+            };
+            setPlatformConfig(initialConfig);
+            void setDoc(doc(db, 'admin_config', 'setup'), initialConfig, { merge: true }).catch(() => {});
           }
         })
         .catch((err) => {
@@ -1055,7 +1097,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     setIsLoadingMoreUsers(true);
     try {
       const nextSnap = await getDocs(
-        query(collection(db, 'users'), startAfter(usersCursorRef.current), limit(200))
+        query(collection(db, 'users'), orderBy(documentId()), startAfter(usersCursorRef.current), limit(200))
       );
       if (!nextSnap.empty) {
         usersCursorRef.current = nextSnap.docs[nextSnap.docs.length - 1];
@@ -1176,8 +1218,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         resolvedBy: currentUser?.email || PRIMARY_ADMIN_EMAIL,
       });
       showToast(`Report marked as ${resolution}`);
-    } catch {
-      showToast('Could not update report');
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Could not update report'));
     }
   };
 
@@ -1195,8 +1237,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       );
       await updateMonetizationConfig(monConfigForm);
       showToast('Platform settings saved to Firestore.');
-    } catch {
-      showToast('Failed to save settings.');
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to save settings'));
     } finally {
       setIsSavingConfig(false);
     }
@@ -1999,16 +2041,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border ${
-                        authEmailSmtpConfigured
+                        authEmailLoadError
+                          ? 'bg-[var(--danger)]/10 border-[var(--danger)]/35 text-[var(--danger)]'
+                          : authEmailSmtpConfigured
                           ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
                           : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--accent-text)]'
                       }`}
                     >
                       {isLoadingAuthTemplates
                         ? 'Checking...'
+                        : authEmailLoadError
+                        ? 'Template Sync Issue'
                         : authEmailSmtpConfigured
-                        ? 'Automatic Delivery Active'
-                        : 'Automatic Mode Ready'}
+                        ? 'Custom SMTP Active'
+                        : 'Free Auto-Delivery Ready'}
                     </span>
                     <button
                       type="button"
@@ -2090,6 +2136,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             onClick={() => {
                               setActiveAuthEmailTab(tab.id);
                               setCopiedAuthHtml(false);
+                              setLastSampleEmailResult(null);
                             }}
                             className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
                               active
@@ -2301,6 +2348,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             onClick={async () => {
                               const targetEmail = authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
                               setIsSendingTestAuthEmail(true);
+                              setLastSampleEmailResult(null);
                               const res = await sendLowervibeServiceEmail({
                                 toEmail: targetEmail,
                                 template: {
@@ -2325,6 +2373,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                                 },
                               });
                               setIsSendingTestAuthEmail(false);
+                              if (res.ok) {
+                                setLastSampleEmailResult({
+                                  previewUrl: res.previewUrl || null,
+                                  mode: res.mode,
+                                  to: targetEmail,
+                                });
+                              }
                               showToast(
                                 res.ok
                                   ? `Sample email sent to ${targetEmail}.`
@@ -2337,6 +2392,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             <span>{isSendingTestAuthEmail ? 'Sending...' : 'Send Sample'}</span>
                           </button>
                         </div>
+
+                        {lastSampleEmailResult && (
+                          <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-[var(--text-muted)]">
+                              Delivered to <strong className="text-[var(--text)]">{lastSampleEmailResult.to}</strong>{' '}
+                              ({lastSampleEmailResult.mode === 'smtp' ? 'SMTP' : 'Free Auto-Delivery'})
+                            </span>
+                            {lastSampleEmailResult.previewUrl && (
+                              <a
+                                href={lastSampleEmailResult.previewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[var(--accent-text)] font-bold hover:underline"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Open Delivered Email Preview</span>
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2448,6 +2523,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             <button
               type="button"
               onClick={() => {
+                resetFirestoreQuotaCooldown();
                 setUsersReloadTick((n) => n + 1);
                 showToast('Syncing live user directory from Firestore...');
               }}
@@ -2463,7 +2539,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               <span>{usersSyncError}</span>
               <button
                 type="button"
-                onClick={() => setUsersReloadTick((n) => n + 1)}
+                onClick={() => {
+                  resetFirestoreQuotaCooldown();
+                  setUsersReloadTick((n) => n + 1);
+                }}
                 className="px-3 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-bold cursor-pointer shrink-0"
               >
                 Retry

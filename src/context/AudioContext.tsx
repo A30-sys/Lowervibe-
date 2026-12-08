@@ -4933,23 +4933,27 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     details?: string;
     evidenceUrl?: string;
   }): Promise<{ success: boolean; error?: string }> => {
+    const activeUid = auth.currentUser?.uid || currentUser?.id;
+    if (!auth.currentUser || !activeUid) {
+      return { success: false, error: 'Please sign in first to submit a report.' };
+    }
     const reportId = `rep-${Date.now()}`;
     const record: ReportRecord = {
       id: reportId,
       type: input.type || 'track_report',
       trackId: input.trackId || '',
-      trackTitle: input.trackTitle || input.artistName || 'Platform Report',
-      ...(input.commentId ? { commentId: input.commentId } : {}),
-      ...(input.artistId ? { artistId: input.artistId } : {}),
-      ...(input.artistName ? { artistName: input.artistName } : {}),
-      reporterEmail: currentUser?.email || 'anonymous@lowervibe.mw',
-      reporterName: currentUser?.name || 'User',
-      reporterUserId: currentUser?.id,
-      reason: input.reason,
-      details: input.details,
-      evidenceUrl: input.evidenceUrl,
+      trackTitle: (input.trackTitle || input.artistName || 'Platform Report').slice(0, 160),
+      ...(input.commentId ? { commentId: input.commentId.slice(0, 128) } : {}),
+      ...(input.artistId ? { artistId: input.artistId.slice(0, 128) } : {}),
+      ...(input.artistName ? { artistName: input.artistName.slice(0, 120) } : {}),
+      reporterEmail: (auth.currentUser.email || currentUser?.email || '').slice(0, 160),
+      reporterName: (currentUser?.name || auth.currentUser.displayName || 'User').slice(0, 100),
+      reporterUserId: activeUid,
+      reason: input.reason.trim().slice(0, 300),
+      details: input.details ? input.details.trim().slice(0, 2000) : undefined,
+      evidenceUrl: input.evidenceUrl ? input.evidenceUrl.trim().slice(0, 500) : undefined,
       deviceInfo: {
-        os: typeof navigator !== 'undefined' ? navigator.platform || 'Unknown' : 'Unknown',
+        os: typeof navigator !== 'undefined' ? (navigator.platform || 'Unknown').slice(0, 60) : 'Unknown',
         browser: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 80) : 'Unknown',
         appVersion: '2.0.0',
       },

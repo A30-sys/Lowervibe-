@@ -15,7 +15,6 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { doc, setDoc } from 'firebase/firestore';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
@@ -28,7 +27,8 @@ import {
   sendSignupWelcomeEmail,
   verifySignupOtpCode,
 } from '../../services/emailService';
-import { auth, db } from '../../services/firebase';
+import { updateUserProfileFields } from '../../services/authService';
+import { auth } from '../../services/firebase';
 import { DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
@@ -99,6 +99,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     resetPassword,
     resendVerification,
     refreshEmailVerification,
+    refreshUserProfile,
     enterGuestMode,
   } = useAuth();
   const { artists, tracks, setSelectedCountry } = useAudio();
@@ -422,6 +423,8 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
       }).then((otpRes) => {
         if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
           setEmailPreviewUrl(otpRes.previewUrl);
+        } else if (!otpRes.ok && otpRes.error) {
+          setError(otpRes.error);
         }
       });
       showToast(
@@ -455,11 +458,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     }
 
     if (auth.currentUser) {
-      await setDoc(
-        doc(db, 'users', auth.currentUser.uid),
-        { emailVerified: true, updatedAt: new Date().toISOString() },
-        { merge: true }
-      ).catch(() => {});
+      await updateUserProfileFields(auth.currentUser.uid, {
+        emailVerified: true,
+      });
+      await refreshUserProfile().catch(() => false);
       void sendSignupWelcomeEmail({
         recipientName: name.trim() || stageName.trim() || auth.currentUser.displayName || undefined,
         language,
@@ -526,13 +528,18 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     e.preventDefault();
     setError('');
     setInfo('');
+    setEmailPreviewUrl(null);
     if (!email.trim() || !email.includes('@')) {
       setError(isNy ? 'Lembani imelo yolondola.' : 'Enter a valid email address.');
       return;
     }
     setLoading(true);
-    const res = await resetPassword(email.trim());
+    const res = await resetPassword(email.trim(), language);
     setLoading(false);
+    if (!res.success) {
+      setError(res.message);
+      return;
+    }
     setInfo(res.message);
   };
 
@@ -749,6 +756,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   onClick={() => {
                     setError('');
                     setInfo('');
+                    setEmailPreviewUrl(null);
                     setScreen('forgot_password');
                   }}
                   className="text-xs font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
@@ -1493,6 +1501,20 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 ? 'Tumizani ulalo'
                 : 'Send reset link'}
             </button>
+
+            {info && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setInfo('');
+                  setScreen('email_signin');
+                }}
+                className="w-full py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] transition cursor-pointer"
+              >
+                {isNy ? 'Bwererani ku kulowa' : 'Back to sign in'}
+              </button>
+            )}
           </form>
         )}
       </div>

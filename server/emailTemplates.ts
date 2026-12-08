@@ -673,29 +673,32 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
   const safeSecondaryUrl = input.secondaryCtaUrl ? sanitizeEmailActionUrl(input.secondaryCtaUrl, origin) : null;
   const safeArtwork = sanitizeOptionalArtworkUrl(input.artworkUrl, origin);
 
+  const applyTokens = (str: string): string => (str ? str.replace(/\{name\}/g, name) : '');
+
   return {
     isNy,
     origin,
-    eyebrow,
-    subject,
-    preheader,
-    headline,
-    bodyParagraphs,
-    ctaLabel,
+    eyebrow: applyTokens(eyebrow),
+    subject: applyTokens(subject),
+    preheader: applyTokens(preheader),
+    headline: applyTokens(headline),
+    bodyParagraphs: bodyParagraphs.map(applyTokens),
+    ctaLabel: applyTokens(ctaLabel),
     safeCtaUrl,
-    secondaryCtaLabel: input.secondaryCtaLabel || '',
+    secondaryCtaLabel: applyTokens(input.secondaryCtaLabel || ''),
     safeSecondaryUrl,
     safeArtwork,
     metaRows,
     highlights,
-    securityNote,
+    securityNote: applyTokens(securityNote),
     accentHex,
     accentContrast,
-    footerNote:
+    footerNote: applyTokens(
       input.footerNote ||
-      (isNy
-        ? 'LOWERVIBE Media House · Nsanje Boma, TA Ngabu, M1 Road, Malawi. Imelo yaulere yotumizidwa kuchokera ku dongosolo la LOWERVIBE.'
-        : 'LOWERVIBE Media House · Nsanje Boma, TA Ngabu, M1 Road, Malawi · Independent Music Platform'),
+        (isNy
+          ? 'LOWERVIBE Media House · Nsanje Boma, TA Ngabu, M1 Road, Malawi. Imelo yaulere yotumizidwa kuchokera ku dongosolo la LOWERVIBE.'
+          : 'LOWERVIBE Media House · Nsanje Boma, TA Ngabu, M1 Road, Malawi · Independent Music Platform')
+    ),
   };
 }
 

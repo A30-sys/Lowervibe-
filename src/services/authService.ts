@@ -187,8 +187,12 @@ export async function syncUserRecord(user: User): Promise<{ success: boolean; er
         error: 'Permission denied: you can only edit your own profile.',
       };
     }
+    const cleanName = (user.name || 'Listener').trim().slice(0, 100) || 'Listener';
+    const cleanBio = typeof user.bio === 'string' ? user.bio.slice(0, 500) : '';
     const cleanPayload = stripUndefinedFields({
       ...user,
+      name: cleanName,
+      bio: cleanBio,
       updatedAt: new Date().toISOString(),
     });
     const res = await durableSetDoc('users', user.id, cleanPayload, {
@@ -217,8 +221,23 @@ export async function updateUserProfileFields(
         error: 'Permission denied: you can only edit your own profile.',
       };
     }
+    const {
+      id: _ignoreId,
+      email: _ignoreEmail,
+      createdAt: _ignoreCreatedAt,
+      isAdmin: _ignoreIsAdmin,
+      role: _ignoreRole,
+      isDeactivated: _ignoreDeactivated,
+      ...allowedUpdates
+    } = updates;
+    if (typeof allowedUpdates.name === 'string') {
+      allowedUpdates.name = allowedUpdates.name.trim().slice(0, 100) || 'Listener';
+    }
+    if (typeof allowedUpdates.bio === 'string') {
+      allowedUpdates.bio = allowedUpdates.bio.slice(0, 500);
+    }
     const cleanUpdates = stripUndefinedFields({
-      ...updates,
+      ...allowedUpdates,
       updatedAt: new Date().toISOString(),
     });
     const res = await durableUpdateDoc('users', userId, cleanUpdates, {
@@ -391,14 +410,14 @@ export async function registerUserAccount(
 
     const newUser: User = {
       id: fbUser.uid,
-      name: cleanName,
+      name: cleanName.slice(0, 100),
       username: finalHandle,
       email: cleanEmail,
       emailVerified: fbUser.emailVerified,
       role: assignedRole,
       isAdmin: isPlatformAdmin,
       avatar: extra?.avatar || DEFAULT_AVATAR_SVG,
-      bio: extra?.bio || '',
+      bio: (extra?.bio || '').slice(0, 500),
       country: extra?.country || 'Malawi',
       ...(extra?.gender ? { gender: extra.gender } : {}),
       ...(typeof extra?.age === 'number' && extra.age >= 13 && extra.age <= 120 ? { age: Math.floor(extra.age) } : {}),
@@ -417,12 +436,26 @@ export async function registerUserAccount(
       updatedAt: nowIso,
     };
 
-    await syncUserRecord(newUser);
+    const userSyncRes = await syncUserRecord(newUser);
+    if (!userSyncRes.success) {
+      return {
+        success: false,
+        error: userSyncRes.error || 'Unable to save your account profile to Firestore.',
+      };
+    }
     if (submittedApp) {
-      await durableSetDoc('applications', submittedApp.id, submittedApp as unknown as Record<string, unknown>, {
-        merge: true,
-        mirrorBackup: true,
-      });
+      const appRes = await durableSetDoc(
+        'applications',
+        submittedApp.id,
+        submittedApp as unknown as Record<string, unknown>,
+        {
+          merge: true,
+          mirrorBackup: true,
+        }
+      );
+      if (!appRes.ok && !appRes.queued) {
+        console.warn('Artist application Firestore save note:', appRes.error);
+      }
     }
     await claimHandleRecord(finalHandle, fbUser.uid);
     if (cleanFavoriteArtistIds.length > 0) {
@@ -490,28 +523,30 @@ export async function loginUserAccount(
     const currentSession = detectCurrentSessionRecord();
 
     let existingUser: User;
+    let effectiveEmailVerified = Boolean(fbUser.emailVerified);
     if (snap.exists()) {
       const data = snap.data() as User;
+      effectiveEmailVerified = Boolean(fbUser.emailVerified || data.emailVerified);
       const otherSessions = (data.sessions || []).filter((s) => s.id !== currentSession.id).slice(0, 6);
       existingUser = {
         ...data,
         id: fbUser.uid,
         email: cleanEmail,
-        emailVerified: fbUser.emailVerified,
+        emailVerified: effectiveEmailVerified,
         role: isPlatformAdmin ? 'admin' : data.role || 'listener',
         isAdmin: isPlatformAdmin,
         sessions: [currentSession, ...otherSessions],
       };
     } else {
       const namePart = fbUser.displayName || cleanEmail.split('@')[0] || 'Listener';
-      const display = namePart.charAt(0).toUpperCase() + namePart.slice(1);
+      const display = (namePart.charAt(0).toUpperCase() + namePart.slice(1)).slice(0, 100);
       const nowIso = new Date().toISOString();
       existingUser = {
         id: fbUser.uid,
         name: display,
         username: `${namePart.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'user'}_${fbUser.uid.slice(0, 4).toLowerCase()}`,
         email: cleanEmail,
-        emailVerified: fbUser.emailVerified,
+        emailVerified: effectiveEmailVerified,
         role: isPlatformAdmin ? 'admin' : 'listener',
         isAdmin: isPlatformAdmin,
         avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
@@ -529,17 +564,20 @@ export async function loginUserAccount(
 
     if (snap.exists()) {
       await updateUserProfileFields(fbUser.uid, {
-        emailVerified: fbUser.emailVerified,
+        emailVerified: effectiveEmailVerified,
         sessions: existingUser.sessions,
       });
     } else {
-      await syncUserRecord(existingUser);
+      const syncRes = await syncUserRecord(existingUser);
+      if (!syncRes.success) {
+        console.warn('Firestore user creation after sign-in note:', syncRes.error);
+      }
     }
 
     return {
       success: true,
       user: existingUser,
-      needsVerification: !fbUser.emailVerified,
+      needsVerification: !effectiveEmailVerified,
       isFirebaseUser: true,
     };
   } catch (err) {
@@ -577,11 +615,9 @@ export async function checkEmailVerifiedNow(): Promise<{ verified: boolean; erro
     await auth.currentUser.reload();
     const verified = Boolean(auth.currentUser.emailVerified);
     if (verified) {
-      await setDoc(
-        doc(db, 'users', auth.currentUser.uid),
-        { emailVerified: true, updatedAt: new Date().toISOString() },
-        { merge: true }
-      );
+      await updateUserProfileFields(auth.currentUser.uid, {
+        emailVerified: true,
+      });
     }
     return { verified };
   } catch (err) {
@@ -592,7 +628,10 @@ export async function checkEmailVerifiedNow(): Promise<{ verified: boolean; erro
 /**
  * Send password reset email with neutral non-enumerating confirmation copy
  */
-export async function sendPasswordReset(email: string): Promise<{ success: boolean; message: string }> {
+export async function sendPasswordReset(
+  email: string,
+  language: 'en' | 'ny' = 'en'
+): Promise<{ success: boolean; message: string }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
     return { success: false, message: 'Please enter a valid email address.' };
@@ -603,13 +642,13 @@ export async function sendPasswordReset(email: string): Promise<{ success: boole
 
   try {
     await sendPasswordResetEmail(auth, cleanEmail);
-    fetch('/api/auth/send-password-reset-notice', {
+    void fetch('/api/auth/send-password-reset-notice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail }),
-    }).catch(() => {});
+      body: JSON.stringify({ email: cleanEmail, language }),
+    }).catch(() => null);
   } catch (err: any) {
-    // Log warning but never expose whether an account exists, except invalid/rate-limit/network
+    // Log warning but never expose whether an account exists, except rate-limit/network
     console.warn('Password reset note:', err);
     if (err?.code === 'auth/too-many-requests' || err?.code === 'auth/network-request-failed') {
       return { success: false, message: mapFirebaseAuthError(err) };
@@ -617,7 +656,10 @@ export async function sendPasswordReset(email: string): Promise<{ success: boole
   }
   return {
     success: true,
-    message: 'If an account exists for that email, we automatically sent password reset instructions to your inbox.',
+    message:
+      language === 'ny'
+        ? 'Ngati akaunti ilipo pa imeloyi, tatumiza malangizo obwezeretsa mawu achinsinsi ku imelo yanu.'
+        : 'If an account exists for that email, we automatically sent password reset instructions to your inbox.',
   };
 }
 
