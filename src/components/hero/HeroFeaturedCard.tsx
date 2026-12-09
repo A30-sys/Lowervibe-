@@ -1,20 +1,20 @@
-import { Heart, Pause, Play, Share2 } from 'lucide-react';
-import React, { useMemo } from 'react';
+import { Heart, Pause, Play, RefreshCw, Share2 } from 'lucide-react';
+import React, { useEffect, useMemo } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
-import { matchesLocationFilter } from '../../data/regions';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { formatTime, getTrackLikeCount, isTrackLikedByUser } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
+import { pickFeaturedTrackForVisit, recordFeaturedTrackId } from '../../utils/mixEngine';
 import { getTrackSubTags } from '../../utils/tags';
 import { LazySlideImage } from '../common/LazySlideImage';
 
 interface HeroFeaturedCardProps {
   onOpenArtist: (artistId: string) => void;
-  onOpenTrackDetails: () => void;
+  onOpenTrackDetails: (track?: import('../../types').Track) => void;
   onSelectCategory?: (category: string) => void;
 }
 
@@ -31,8 +31,9 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
     playTrack,
     togglePlayPause,
     setActiveShareTrack,
-    featuredVibe,
     selectedCountry,
+    visitSeed,
+    refreshVisitMix,
   } = useAudio();
   const { currentUser, toggleLikeTrack } = useAuth();
   const { language, t } = useLanguage();
@@ -40,64 +41,37 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
   const { showToast } = useToast();
 
   const { featuredTrack, spotlightLabel } = useMemo(() => {
-    const playableTracks = tracks.filter((tr) => !tr.isDraft && !tr.isDeranked);
-    if (playableTracks.length === 0) {
-      return { featuredTrack: null, spotlightLabel: t('featured_pick', 'Featured Pick') };
-    }
-
     const activeLocation =
       selectedCountry && selectedCountry !== 'Global'
         ? selectedCountry
         : currentUser?.country || '';
 
-    const artistById = new Map(artists.map((a) => [a.id, a]));
-    const trackMatchesLocation = (t: (typeof playableTracks)[number]) => {
-      if (!activeLocation || activeLocation === 'Global') return false;
-      if (matchesLocationFilter(t.region, activeLocation)) return true;
-      const artist = artistById.get(t.artistId);
-      if (!artist) return false;
-      return (
-        matchesLocationFilter(artist.country, activeLocation) ||
-        matchesLocationFilter(artist.location, activeLocation)
-      );
-    };
+    const { track, matchedLocation } = pickFeaturedTrackForVisit(tracks, visitSeed, {
+      locationFilter: activeLocation,
+      artists,
+      preferAudioReady: true,
+    });
 
-    const scoreTrack = (t: (typeof playableTracks)[number]) =>
-      (t.plays || 0) + getTrackLikeCount(t) * 2;
-
-    // 1. Curated featured track matching user/artist location
-    const curatedTrack = featuredVibe?.trackId
-      ? playableTracks.find((t) => t.id === featuredVibe.trackId) || null
-      : null;
-
-    if (curatedTrack && (!activeLocation || activeLocation === 'Global' || trackMatchesLocation(curatedTrack))) {
-      return {
-        featuredTrack: curatedTrack,
-        spotlightLabel: activeLocation && activeLocation !== 'Global'
-          ? `${t('featured_pick', 'Featured Pick')} · ${activeLocation}`
-          : t('featured_pick', 'Featured Pick'),
-      };
+    if (!track) {
+      return { featuredTrack: null, spotlightLabel: t('featured_pick', 'Featured Pick') };
     }
 
-    // 2. Location-matched top pick for artist/listener location
-    if (activeLocation && activeLocation !== 'Global') {
-      const localMatches = playableTracks.filter(trackMatchesLocation);
-      if (localMatches.length > 0) {
-        const localBest = [...localMatches].sort((a, b) => scoreTrack(b) - scoreTrack(a))[0];
-        return {
-          featuredTrack: localBest,
-          spotlightLabel: `${t('featured_pick', 'Featured Pick')} · ${activeLocation}`,
-        };
-      }
-    }
+    const locationTag =
+      matchedLocation && activeLocation && activeLocation !== 'Global'
+        ? ` · ${activeLocation}`
+        : '';
 
-    // 3. Fallback single spotlight across catalog: Most Trending
-    const mostTrending = [...playableTracks].sort((a, b) => scoreTrack(b) - scoreTrack(a))[0];
     return {
-      featuredTrack: mostTrending,
-      spotlightLabel: t('trending', 'Most Trending'),
+      featuredTrack: track,
+      spotlightLabel: `${t('featured_pick', 'Featured Pick')}${locationTag}`,
     };
-  }, [tracks, artists, featuredVibe?.trackId, selectedCountry, currentUser?.country, t]);
+  }, [tracks, artists, visitSeed, selectedCountry, currentUser?.country, t]);
+
+  useEffect(() => {
+    if (featuredTrack?.id) {
+      recordFeaturedTrackId(featuredTrack.id);
+    }
+  }, [featuredTrack?.id, visitSeed]);
 
   if (!featuredTrack) return null;
 
@@ -124,7 +98,10 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
   };
 
   return (
-    <section className="relative rounded-[28px] overflow-hidden border border-[var(--lv-border)] bg-[var(--lv-surface)] shadow-xl transition-colors duration-200">
+    <section
+      key={featuredTrack.id}
+      className="relative rounded-[28px] overflow-hidden border border-[var(--lv-border)] bg-[var(--lv-surface)] shadow-xl transition-all duration-300 lv-fade-slide-up"
+    >
       <div className="p-5 sm:p-8 flex flex-col md:flex-row items-center gap-6 md:gap-8">
         {/* Hero Cover Art (clean artwork only — no overlaid badges or logos) */}
         <div
@@ -143,19 +120,32 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
 
         {/* Metadata & Primary CTA */}
         <div className="flex-1 min-w-0 space-y-4 text-center md:text-left w-full">
-          <button
-            type="button"
-            onClick={() => navigate('/charts')}
-            className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--lv-violet)] hover:underline inline-block cursor-pointer"
-          >
-            {spotlightLabel} →
-          </button>
+          <div className="flex items-center justify-center md:justify-start gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => navigate('/charts')}
+              className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--lv-violet)] hover:underline inline-block cursor-pointer"
+            >
+              {spotlightLabel} →
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                refreshVisitMix();
+              }}
+              aria-label={language === 'ny' ? 'Sinthani nyimbo yosankhidwa' : 'Sync another featured song'}
+              title={language === 'ny' ? 'Sinthani nyimbo yosankhidwa' : 'Sync another featured song'}
+              className="p-1.5 rounded-lg text-[var(--lv-muted)] hover:text-[var(--lv-accent-text)] hover:bg-[var(--lv-elevated)] transition cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           <div className="space-y-1.5">
             <h1 className="text-2xl sm:text-4xl font-extrabold font-heading tracking-tight text-[var(--lv-text)] leading-tight line-clamp-2">
               <button
                 type="button"
-                onClick={onOpenTrackDetails}
+                onClick={() => onOpenTrackDetails(featuredTrack)}
                 className="text-left hover:text-[var(--lv-accent-text)] transition cursor-pointer"
               >
                 {featuredTrack.title}
@@ -279,7 +269,7 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
 
             <button
               type="button"
-              onClick={onOpenTrackDetails}
+              onClick={() => onOpenTrackDetails(featuredTrack)}
               className="px-4 rounded-2xl bg-[var(--lv-elevated)] hover:opacity-90 border border-[var(--lv-border)] text-[var(--lv-text)] text-xs font-semibold transition active:scale-95 min-h-[48px] cursor-pointer"
             >
               {t('track_details', 'Details')}

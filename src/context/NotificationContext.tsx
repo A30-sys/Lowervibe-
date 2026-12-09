@@ -43,13 +43,14 @@ import {
 } from '../utils/notificationSound';
 import {
   FcmRegistrationStatus,
-  hasConfiguredVapidKey,
+  isWebPushSupported,
   registerFcmPushToken,
   subscribeForegroundFcmMessages,
   syncRegisteredFcmTokenMetadata,
   unregisterFcmPushToken,
 } from '../services/fcmService';
 import { useAuth } from './AuthContext';
+import { useLanguage } from './LanguageContext';
 import { useRouter } from './RouterContext';
 import { useToast } from './ToastContext';
 
@@ -212,15 +213,16 @@ function getDefaultRouteForNotification(type: NotificationType): string {
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser, userSettings, isArtist, isAdmin, authReady } = useAuth();
+  const { language } = useLanguage();
   const { navigate } = useRouter();
   const { showToast } = useToast();
 
   const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(
     () => auth.currentUser?.uid || null
   );
-  const hasVapidKey = hasConfiguredVapidKey();
+  const hasVapidKey = isWebPushSupported();
   const [fcmStatus, setFcmStatus] = useState<FcmRegistrationStatus>(() => {
-    if (!hasVapidKey) return 'missing_vapid';
+    if (!hasVapidKey) return 'unsupported';
     if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return 'denied';
     return 'idle';
   });
@@ -361,39 +363,29 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   const enablePushNotifications = useCallback(async () => {
-    if (!currentUser || !auth.currentUser || auth.currentUser.uid !== currentUser.id) {
-      return {
-        ok: false,
-        status: 'idle' as FcmRegistrationStatus,
-        error: 'Sign in to connect lock-screen push notifications.',
-      };
-    }
     setFcmStatus('registering');
     setFcmError(null);
     const res = await registerFcmPushToken({
-      userId: currentUser.id,
-      followingArtistIds: currentUser.followingArtistIds || [],
+      userId: currentUser?.id,
+      followingArtistIds: currentUser?.followingArtistIds || [],
       notifications: userSettings.notifications,
+      language: language === 'ny' ? 'ny' : 'en',
       requestPermission: true,
     });
     setFcmStatus(res.status);
     setFcmError(res.error || null);
     return { ok: res.ok, status: res.status, error: res.error };
-  }, [currentUser, userSettings.notifications]);
+  }, [currentUser?.id, currentUser?.followingArtistIds, userSettings.notifications, language]);
 
   const disablePushNotifications = useCallback(async () => {
     await unregisterFcmPushToken(currentUser?.id);
-    setFcmStatus(hasVapidKey ? 'idle' : 'missing_vapid');
+    setFcmStatus(hasVapidKey ? 'idle' : 'unsupported');
     setFcmError(null);
   }, [currentUser?.id, hasVapidKey]);
 
-  // Silently register FCM push token when user has already granted OS permission
+  // Silently register background Web Push whenever OS permission is granted (works for both signed-in listeners and guests)
   useEffect(() => {
-    const fbUser = auth.currentUser;
-    if (!authReady || !currentUser || !fbUser || fbUser.uid !== currentUser.id) {
-      return;
-    }
-    if (typeof Notification === 'undefined') {
+    if (!hasVapidKey || typeof Notification === 'undefined') {
       setFcmStatus('unsupported');
       return;
     }
@@ -401,23 +393,20 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setFcmStatus('denied');
       return;
     }
-    if (!hasVapidKey) {
-      setFcmStatus('missing_vapid');
-      return;
-    }
     const anyPushEnabled =
       userSettings.notifications.newReleasesPush !== false ||
       userSettings.notifications.payoutUpdatesPush !== false ||
-      Boolean(userSettings.notifications.productNewsPush) ||
+      userSettings.notifications.productNewsPush !== false ||
       Boolean(userSettings.notifications.likesFollowsPush) ||
-      Boolean(userSettings.notifications.playlistUpdatesPush);
+      userSettings.notifications.playlistUpdatesPush !== false;
 
     if (Notification.permission === 'granted' && anyPushEnabled) {
       let cancelled = false;
       void registerFcmPushToken({
-        userId: currentUser.id,
-        followingArtistIds: currentUser.followingArtistIds || [],
+        userId: currentUser?.id,
+        followingArtistIds: currentUser?.followingArtistIds || [],
         notifications: userSettings.notifications,
+        language: language === 'ny' ? 'ny' : 'en',
         requestPermission: false,
       }).then((res) => {
         if (!cancelled) {
@@ -431,15 +420,16 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, [authReady, firebaseAuthUid, currentUser?.id, hasVapidKey]);
 
-  // Keep followed artists and push notification preferences synchronized on the active FCM token
+  // Keep followed artists, language, and push notification preferences synchronized on the active subscription
   useEffect(() => {
-    if (fcmStatus !== 'registered' || !currentUser?.id) return;
+    if (fcmStatus !== 'registered') return;
     void syncRegisteredFcmTokenMetadata({
-      userId: currentUser.id,
-      followingArtistIds: currentUser.followingArtistIds || [],
+      userId: currentUser?.id,
+      followingArtistIds: currentUser?.followingArtistIds || [],
       notifications: userSettings.notifications,
+      language: language === 'ny' ? 'ny' : 'en',
     });
-  }, [fcmStatus, currentUser?.id, currentUser?.followingArtistIds, userSettings.notifications]);
+  }, [fcmStatus, currentUser?.id, currentUser?.followingArtistIds, userSettings.notifications, language]);
 
   // Listen for foreground FCM Web Push messages when app is open
   useEffect(() => {

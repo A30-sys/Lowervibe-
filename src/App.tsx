@@ -44,6 +44,10 @@ import {
   trackPageView,
 } from './services/analyticsService';
 import { isVerifiedAdminGoogleSession, PRIMARY_ADMIN_EMAIL } from './services/authService';
+import {
+  isFirestoreInternalAssertionError,
+  recoverFromFirestoreInternalAssertion,
+} from './services/firebase';
 import { Track } from './types';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { usePinnedPlayerSession } from './utils/playerSessionStore';
@@ -573,10 +577,21 @@ function AppContent() {
     };
 
     const onError = (event: ErrorEvent) => {
+      const candidate = event?.error ?? event?.message;
+      if (isFirestoreInternalAssertionError(candidate)) {
+        event.preventDefault();
+        recoverFromFirestoreInternalAssertion();
+        return;
+      }
       if (event?.message) pushRuntimeError(event.message, event.filename || 'window.error');
     };
     const onRejection = (event: PromiseRejectionEvent) => {
       if (event?.reason instanceof Error && event.reason.name === 'AbortError') return;
+      if (isFirestoreInternalAssertionError(event?.reason)) {
+        event.preventDefault();
+        recoverFromFirestoreInternalAssertion();
+        return;
+      }
       const reason =
         event?.reason instanceof Error
           ? event.reason.message

@@ -1,7 +1,6 @@
 import {
   AlertCircle,
   ArrowRight,
-  BellRing,
   Check,
   CheckCircle2,
   Disc3,
@@ -40,8 +39,6 @@ import { formatNumber, formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import {
-  bumpVisitMixSeed,
-  getVisitMixSeed,
   mixTracksForVisit,
   recordLeadTrackIds,
 } from '../../utils/mixEngine';
@@ -329,6 +326,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     downloadTrackBatch,
     removeTracksOfflineBatch,
     selectedCountry,
+    visitSeed: audioVisitSeed,
+    refreshVisitMix,
   } = useAudio();
   const { isOnline } = useOfflineQueue();
   const { currentUser, toggleFollowArtist } = useAuth();
@@ -344,15 +343,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     activeSessionTracks,
     morningFreshupTracks,
     nightSessionTracks,
-    notificationPermission,
     isCadenceSyncing,
     runMorningFreshupSync,
     runNightSessionSync,
-    enableLockscreenAlerts,
   } = useDayNightCadence();
   const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
-  const [visitSeed, setVisitSeed] = useState<number>(() => getVisitMixSeed());
+  const visitSeed = audioVisitSeed;
+  const setVisitSeed = () => refreshVisitMix();
   const [collectionModal, setCollectionModal] = useState<{
     target: CollectionDetailTarget;
     startEditing?: boolean;
@@ -421,7 +419,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (isSyncing) return;
     triggerHaptic('tap');
     const result = await syncWholePlatform({ reason: 'button' });
-    setVisitSeed(bumpVisitMixSeed());
+    refreshVisitMix();
     if (result.offline) {
       showToast(
         language === 'ny'
@@ -1063,163 +1061,173 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </div>
 
-      {/* Day / Night Cadence Strip: Morning Wake + Launch Hours / Night Session Only */}
-      {activeSessionTracks.length > 0 && (
-        <section className="p-4 sm:p-5 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] transition">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0">
-                <PlaylistArtworkCollage
-                  tracks={activeSessionTracks.slice(0, 4)}
-                  alt={isNightSession ? 'Night Session' : 'Morning Freshup'}
-                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl"
-                  showStackedDepth={false}
-                />
-              </div>
+      {/* Day / Night Cadence Strip: Clickable Morning & Night Sync Card */}
+      {activeSessionTracks.length > 0 && (() => {
+        const isSessionTrackActive = Boolean(
+          currentTrack && activeSessionTracks.some((tr) => tr.id === currentTrack.id)
+        );
+        const isSessionPlaying = isSessionTrackActive && isPlaying;
+        const handleCardActivate = () => {
+          triggerHaptic('confirm');
+          if (isSessionTrackActive) {
+            togglePlayPause();
+            return;
+          }
+          playTrackList(activeSessionTracks, 0);
+          showToast(
+            isNightSession
+              ? isNy
+                ? 'Night Session ikuyimba'
+                : 'Playing Night Session'
+              : isNy
+              ? 'Morning Freshup ikuyimba'
+              : 'Playing Morning Freshup'
+          );
+        };
 
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-text)]">
-                  {isNightSession ? (
-                    <Moon className="w-3.5 h-3.5 shrink-0" />
-                  ) : isEarlyMorningWake ? (
-                    <Sunrise className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Sun className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {isNightSession
-                      ? isNy
-                        ? 'Night Session · 20:00 – 05:00'
-                        : 'Night Session Sync · 20:00 – 05:00'
-                      : isLaunchHours
-                      ? isNy
-                        ? 'Morning Freshup · Launch Hours'
-                        : 'Morning Freshup · Launch Hours'
-                      : phase === 'morning_launch'
-                      ? isNy
-                        ? 'Morning Wake · 05:00 – 12:00'
-                        : 'Morning Wake · Launch Hours'
-                      : isNy
-                      ? 'M\'mawa Mpaka Usiku · Tsiku Lonse'
-                      : 'Morning to Night Flow'}
-                  </span>
+        return (
+          <section
+            role="button"
+            tabIndex={0}
+            aria-label={
+              isNightSession
+                ? isNy
+                  ? 'Night Session · dinani kuti muyimbe'
+                  : 'Night Session Sync · click to play'
+                : isNy
+                ? 'Morning Freshup · dinani kuti muyimbe'
+                : 'Morning Freshup Sync · click to play'
+            }
+            onClick={handleCardActivate}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleCardActivate();
+              }
+            }}
+            className={`group p-4 sm:p-5 rounded-[24px] border transition-all duration-200 cursor-pointer active:scale-[0.995] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              isSessionPlaying
+                ? 'bg-[var(--surface-2)] border-[var(--accent)]/60 shadow-md'
+                : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--accent)]/45 hover:bg-[var(--surface-2)]/75'
+            }`}
+          >
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
+                  <PlaylistArtworkCollage
+                    tracks={activeSessionTracks.slice(0, 4)}
+                    alt={isNightSession ? 'Night Session' : 'Morning Freshup'}
+                    className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl"
+                    showStackedDepth={false}
+                  />
                 </div>
 
-                <h2 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] truncate">
-                  {isNightSession
-                    ? isNy
-                      ? 'Nyimbo za Usiku Wabata'
-                      : 'Night Session Curated Mix'
-                    : isNy
-                    ? 'Kuyambitsa Tsiku ndi Mphamvu'
-                    : 'Morning Freshup & Launch Hours'}
-                </h2>
-                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
-                  {isNightSession
-                    ? isNy
-                      ? 'Nyimbo zofewa usiku mpaka m\'mawa kukapanga freshup.'
-                      : 'Tuned for tonight until Morning Freshup launches at 05:00.'
-                    : isNy
-                    ? 'Nyimbo zatsopano zokukumbutsani kumvera LOWERVIBE ngakhale foni ili yoloka.'
-                    : 'Automatic morning-to-night reminders keep delivering even while your phone is locked.'}
-                </p>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-text)]">
+                    {isNightSession ? (
+                      <Moon className="w-3.5 h-3.5 shrink-0" />
+                    ) : isEarlyMorningWake ? (
+                      <Sunrise className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Sun className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {isNightSession
+                        ? isNy
+                          ? 'Night Session · 20:00 – 05:00'
+                          : 'Night Session Sync · 20:00 – 05:00'
+                        : isLaunchHours
+                        ? isNy
+                          ? 'Morning Freshup · Launch Hours'
+                          : 'Morning Freshup · Launch Hours'
+                        : phase === 'morning_launch'
+                        ? isNy
+                          ? 'Morning Wake · 05:00 – 12:00'
+                          : 'Morning Wake · Launch Hours'
+                        : isNy
+                        ? "M'mawa Mpaka Usiku · Tsiku Lonse"
+                        : 'Morning to Night Flow'}
+                    </span>
+                  </div>
+
+                  <h2 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] truncate group-hover:text-[var(--accent-text)] transition-colors">
+                    {isNightSession
+                      ? isNy
+                        ? 'Nyimbo za Usiku Wabata'
+                        : 'Night Session Curated Mix'
+                      : isNy
+                      ? 'Kuyambitsa Tsiku ndi Mphamvu'
+                      : 'Morning Freshup & Launch Hours'}
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)] line-clamp-1">
+                    {isNightSession
+                      ? isNy
+                        ? "Nyimbo zofewa usiku mpaka m'mawa kukapanga freshup — dinani kuti muyimbe."
+                        : 'Tuned for tonight until Morning Freshup at 05:00 — tap anywhere to play.'
+                      : isNy
+                      ? 'Nyimbo zatsopano zolimbikitsa tsiku lonse — dinani kuti muyimbe.'
+                      : 'Fresh morning-to-night rotation synced for your visit — tap anywhere to play.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCardActivate();
+                  }}
+                  className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap"
+                >
+                  {isSessionPlaying ? (
+                    <Pause className="w-3.5 h-3.5 fill-current" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                  )}
+                  <span>
+                    {isSessionPlaying
+                      ? t('pause', 'Pause')
+                      : isNightSession
+                      ? isNy
+                        ? 'Yambani Night Session'
+                        : 'Play Night Session'
+                      : isNy
+                      ? 'Yambani Freshup'
+                      : 'Play Freshup'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isCadenceSyncing}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic('tap');
+                    if (isNightSession) {
+                      void runNightSessionSync({ manual: true, notify: true });
+                    } else {
+                      void runMorningFreshupSync({ manual: true, notifyWake: true });
+                    }
+                  }}
+                  className="px-3.5 py-2.5 rounded-2xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-text)] ${isCadenceSyncing ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isNightSession
+                      ? isNy
+                        ? 'Sync Usiku'
+                        : 'Sync Night'
+                      : isNy
+                      ? 'Freshup Tsopano'
+                      : 'Freshup Now'}
+                  </span>
+                </button>
               </div>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('confirm');
-                  playTrackList(activeSessionTracks, 0);
-                  showToast(
-                    isNightSession
-                      ? isNy
-                        ? 'Night Session ikuyimba'
-                        : 'Playing Night Session'
-                      : isNy
-                      ? 'Morning Freshup ikuyimba'
-                      : 'Playing Morning Freshup'
-                  );
-                }}
-                className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>
-                  {isNightSession
-                    ? isNy
-                      ? 'Yambani Night Session'
-                      : 'Play Night Session'
-                    : isNy
-                    ? 'Yambani Freshup'
-                    : 'Play Freshup'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isCadenceSyncing}
-                onClick={() => {
-                  triggerHaptic('tap');
-                  if (isNightSession) {
-                    void runNightSessionSync({ manual: true, notify: true });
-                  } else {
-                    void runMorningFreshupSync({ manual: true, notifyWake: true });
-                  }
-                }}
-                className="px-3.5 py-2.5 rounded-2xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-text)] ${isCadenceSyncing ? 'animate-spin' : ''}`} />
-                <span>
-                  {isNightSession
-                    ? isNy
-                      ? 'Sync Usiku'
-                      : 'Sync Night'
-                    : isNy
-                    ? 'Freshup Tsopano'
-                    : 'Freshup Now'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('tap');
-                  void enableLockscreenAlerts().then(({ granted }) => {
-                    showToast(
-                      granted
-                        ? isNy
-                          ? 'Zokumbutsa za m\'mawa mpaka usiku zayambitsidwa (ngakhale foni itatsekedwa).'
-                          : 'Morning-to-night lock-screen alerts enabled.'
-                        : isNy
-                        ? 'Lolani mauthenga pa chipangizo chanu kuti muzilandira foni itatsekedwa.'
-                        : 'Allow notifications in browser settings for lock-screen delivery.',
-                      granted ? 'success' : 'info'
-                    );
-                  });
-                }}
-                title={isNy ? 'Zokumbutsa za M\'mawa mpaka Usiku' : 'Morning-to-Night Lock-Screen Alerts'}
-                className={`px-3.5 py-2.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap ${
-                  notificationPermission === 'granted'
-                    ? 'bg-[var(--surface-2)] border-[var(--accent)]/40 text-[var(--accent-text)]'
-                    : 'bg-[var(--surface-2)] hover:bg-[var(--bg)] border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)]'
-                }`}
-              >
-                <BellRing className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {notificationPermission === 'granted'
-                    ? isNy
-                      ? 'Zokumbutsa Zikugwira'
-                      : 'Lock-Screen Active'
-                    : isNy
-                    ? 'Yambitsani Lock Alerts'
-                    : 'Enable Lock Alerts'}
-                </span>
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
+          </section>
+        );
+      })()}
 
       {/* Offline Downloaded Songs Shelf (surfaces immediately when offline) */}
       {!isOnline && offlineDownloadedTracks.length > 0 && (
@@ -1304,7 +1312,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setVisitSeed(bumpVisitMixSeed());
+                  refreshVisitMix();
                 }}
                 className="px-3 py-2 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 transition active:scale-95 cursor-pointer min-h-[44px] whitespace-nowrap"
                 title={t('mix_again', 'Remix')}
@@ -1408,7 +1416,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Single Top Spotlight (Location-based Featured Pick or Most Trending) */}
       <HeroFeaturedCard
         onOpenArtist={onSelectArtist}
-        onOpenTrackDetails={() => onOpenTrackDetails()}
+        onOpenTrackDetails={(track) => onOpenTrackDetails(track)}
         onSelectCategory={onSelectCategory}
       />
 

@@ -1821,7 +1821,7 @@ export const AccountView: React.FC = () => {
               <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="text-xs font-semibold text-[var(--text)]">
-                    {t('fcm_push_title', 'Lock-Screen Push Notifications (FCM)')}{' '}
+                    {t('fcm_push_title', 'Background & Lock-Screen Reminders')}{' '}
                     <span
                       className={
                         fcmStatus === 'registered'
@@ -1838,24 +1838,17 @@ export const AccountView: React.FC = () => {
                         ? t('fcm_push_syncing', 'Connecting...')
                         : fcmStatus === 'denied'
                         ? t('fcm_push_blocked', 'Blocked in browser')
-                        : fcmStatus === 'missing_vapid'
-                        ? isNy ? 'Ikufuna VAPID Key' : 'VAPID Key Needed'
                         : fcmStatus === 'unsupported'
                         ? isNy ? 'Sichigwira pa browser iyi' : 'Not supported'
                         : isNy ? 'Sizinayatsidwe' : 'Not enabled'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    {!hasVapidKey
-                      ? t(
-                          'fcm_push_missing_vapid',
-                          'Add VITE_FIREBASE_VAPID_KEY in .env to enable native closed-app lock-screen release and creator alerts.'
-                        )
-                      : fcmError
+                    {fcmError
                       ? fcmError
                       : isNy
-                      ? 'Landirani mauthenga pa lock screen yanu ngakhale pulogalamu itatsekedwa.'
-                      : 'Receive native lock-screen alerts when followed artists drop releases or studio status updates — even when LOWERVIBE is closed.'}
+                      ? 'Landirani zikumbutso za m’mawa mpaka usiku ndi nyimbo zatsopano pa lock screen yanu nthawi zonse pamene muli ndi intaneti — ngakhale pulogalamu ndi Chrome zitatsekedwa.'
+                      : 'Receive morning-to-night music reminders and new release alerts anytime you have internet — even when LOWERVIBE and Chrome are completely closed.'}
                   </p>
                 </div>
 

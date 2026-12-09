@@ -6,6 +6,7 @@ import fs from 'fs';
 import nodemailer from 'nodemailer';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import * as webpush from 'web-push';
 import {
   DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS,
   renderLowervibeEmail,
@@ -57,6 +58,8 @@ const ANALYTICS_LEDGER_PATH = path.join(LEDGER_DIR, 'analytics_events.json');
 const PLAYS_LEDGER_PATH = path.join(LEDGER_DIR, 'plays_ledger.json');
 const TRACK_SEO_CACHE_PATH = path.join(LEDGER_DIR, 'public_track_seo_cache.json');
 const AUTH_EMAIL_TEMPLATES_PATH = path.join(LEDGER_DIR, 'auth_email_templates.json');
+const VAPID_KEYS_PATH = path.join(LEDGER_DIR, 'vapid_keys.json');
+const PUSH_SUBSCRIPTIONS_PATH = path.join(LEDGER_DIR, 'push_subscriptions.json');
 const SIGNING_KEY_PATH = path.join(LEDGER_DIR, '.server_signing_key');
 
 const PRIMARY_ADMIN_EMAIL = 'odulamw@gmail.com';
@@ -761,6 +764,7 @@ function stripExistingSeoTags(html: string): string {
   return html
     .replace(/<title>[\s\S]*?<\/title>/i, '')
     .replace(/<link\s+rel="canonical"[^>]*>/gi, '')
+    .replace(/<link\s+rel="alternate"\s+hreflang="[^"]*"[^>]*>/gi, '')
     .replace(/<meta\s+name="description"[^>]*>/gi, '')
     .replace(/<meta\s+name="keywords"[^>]*>/gi, '')
     .replace(/<meta\s+name="author"[^>]*>/gi, '')
@@ -770,6 +774,53 @@ function stripExistingSeoTags(html: string): string {
     .replace(/<meta\s+property="music:[^"]+"[^>]*>/gi, '')
     .replace(/<meta\s+name="twitter:[^"]+"[^>]*>/gi, '')
     .replace(/<script\s+id="lv-structured-data"[\s\S]*?<\/script>/gi, '');
+}
+
+function buildHreflangTags(canonicalUrl: string): string[] {
+  const safeHref = escapeHtmlAttr(canonicalUrl);
+  return [
+    `<link rel="alternate" hreflang="en" href="${safeHref}" />`,
+    `<link rel="alternate" hreflang="ny" href="${safeHref}" />`,
+    `<link rel="alternate" hreflang="x-default" href="${safeHref}" />`,
+  ];
+}
+
+function injectCrawlableRootSnapshot(
+  html: string,
+  snapshot: {
+    heading: string;
+    summary: string;
+    imageUrl?: string;
+    imageAlt?: string;
+    links?: Array<{ href: string; label: string }>;
+  }
+): string {
+  const navLinks = (snapshot.links || [])
+    .filter((item) => item.href && item.label)
+    .map(
+      (item) =>
+        `<li><a href="${escapeHtmlAttr(item.href)}">${escapeHtmlAttr(item.label)}</a></li>`
+    )
+    .join('');
+
+  const imageMarkup = snapshot.imageUrl
+    ? `<figure><img src="${escapeHtmlAttr(snapshot.imageUrl)}" alt="${escapeHtmlAttr(
+        snapshot.imageAlt || snapshot.heading
+      )}" width="320" height="320" /></figure>`
+    : '';
+
+  const semanticBody = [
+    `<main style="max-width:760px;margin:48px auto;padding:24px;font-family:system-ui,-apple-system,sans-serif;line-height:1.6">`,
+    `<h1>${escapeHtmlAttr(snapshot.heading)}</h1>`,
+    `<p>${escapeHtmlAttr(snapshot.summary)}</p>`,
+    imageMarkup,
+    navLinks ? `<nav aria-label="LOWERVIBE Navigation"><ul>${navLinks}</ul></nav>` : '',
+    `</main>`,
+  ]
+    .filter(Boolean)
+    .join('');
+
+  return html.replace(/<div\s+id="root"><\/div>/i, `<div id="root">${semanticBody}</div>`);
 }
 
 function extractFounderSocialSameAs(founderDoc: Record<string, any> | null | undefined): string[] {
@@ -950,12 +1001,14 @@ function injectFounderOrAboutSeoHtml(
   const headInject = [
     `<title>${escapeHtmlAttr(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...buildHreflangTags(canonicalUrl),
     `<meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />`,
     `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
     `<meta name="keywords" content="${escapeHtmlAttr(keywords)}" />`,
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="${isFounder ? 'profile' : 'website'}" />`,
     `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -978,8 +1031,21 @@ function injectFounderOrAboutSeoHtml(
     .filter(Boolean)
     .join('\n    ');
 
-  const stripped = stripExistingSeoTags(html);
-  return stripped.replace('</head>', `    ${headInject}\n  </head>`);
+  const stripped = stripExistingSeoTags(html).replace('</head>', `    ${headInject}\n  </head>`);
+  return injectCrawlableRootSnapshot(stripped, {
+    heading: isFounder ? 'John Innocent George (brownjnr)' : 'About LOWERVIBE Media House',
+    summary: bioText,
+    imageUrl: image,
+    imageAlt,
+    links: [
+      { href: `${origin}/`, label: 'LOWERVIBE Home' },
+      { href: `${origin}/charts`, label: 'Top Charts' },
+      { href: `${origin}/discover`, label: 'Discover African Music' },
+      { href: `${origin}/artists`, label: 'Independent Artists' },
+      { href: `${origin}/about`, label: 'About LOWERVIBE' },
+      { href: `${origin}/brownjnr`, label: 'Founder: John Innocent George (brownjnr)' },
+    ],
+  });
 }
 
 function injectArtistSeoHtml(
@@ -996,13 +1062,28 @@ function injectArtistSeoHtml(
     const defaultImg = `${origin}/icons/pwa-512x512.png`;
     const withoutCanonical = html
       .replace(/<link\s+rel="canonical"[^>]*>/gi, '')
+      .replace(/<link\s+rel="alternate"\s+hreflang="[^"]*"[^>]*>/gi, '')
       .replace(/<meta\s+property="og:url"[^>]*>/gi, '')
       .replace(/<meta\s+property="og:image"[^>]*>/i, `<meta property="og:image" content="${escapeHtmlAttr(defaultImg)}" />`)
       .replace(/<meta\s+name="twitter:image"[^>]*>/i, `<meta name="twitter:image" content="${escapeHtmlAttr(defaultImg)}" />`);
-    return withoutCanonical.replace(
+    const withHead = withoutCanonical.replace(
       '</head>',
-      `    <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n    <meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />\n  </head>`
+      `    <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />\n    ${buildHreflangTags(
+        canonicalUrl
+      ).join('\n    ')}\n    <meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />\n  </head>`
     );
+    return injectCrawlableRootSnapshot(withHead, {
+      heading: 'LOWERVIBE Independent Music',
+      summary: 'Explore independent artists, songs, and albums streaming on LOWERVIBE Media House.',
+      imageUrl: defaultImg,
+      imageAlt: 'LOWERVIBE Music',
+      links: [
+        { href: `${origin}/`, label: 'Home' },
+        { href: `${origin}/charts`, label: 'Charts' },
+        { href: `${origin}/artists`, label: 'Artists Directory' },
+        { href: `${origin}/discover`, label: 'Discover' },
+      ],
+    });
   }
 
   const safeName = String(artist.name || 'Independent Artist').trim();
@@ -1069,9 +1150,11 @@ function injectArtistSeoHtml(
   const headInject = [
     `<title>${escapeHtmlAttr(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...buildHreflangTags(canonicalUrl),
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="profile" />`,
     `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1092,8 +1175,19 @@ function injectArtistSeoHtml(
     `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`,
   ].join('\n    ');
 
-  const stripped = stripExistingSeoTags(html);
-  return stripped.replace('</head>', `    ${headInject}\n  </head>`);
+  const stripped = stripExistingSeoTags(html).replace('</head>', `    ${headInject}\n  </head>`);
+  return injectCrawlableRootSnapshot(stripped, {
+    heading: safeName,
+    summary: description,
+    imageUrl: image,
+    imageAlt,
+    links: [
+      { href: `${origin}/`, label: 'LOWERVIBE Home' },
+      { href: `${origin}/artists`, label: 'All Artists' },
+      { href: `${origin}/charts`, label: 'Top Charts' },
+      { href: `${origin}/discover`, label: 'Discover' },
+    ],
+  });
 }
 
 const seoTrackCache = new Map<
@@ -1524,10 +1618,12 @@ function injectChartsSeoHtml(
   const headInject = [
     `<title>${escapeHtmlAttr(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...buildHreflangTags(canonicalUrl),
     `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1547,8 +1643,21 @@ function injectChartsSeoHtml(
     `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`,
   ].join('\n    ');
 
-  const stripped = stripExistingSeoTags(html);
-  return stripped.replace('</head>', `    ${headInject}\n  </head>`);
+  const stripped = stripExistingSeoTags(html).replace('</head>', `    ${headInject}\n  </head>`);
+  return injectCrawlableRootSnapshot(stripped, {
+    heading: `LOWERVIBE — ${chartLabel}`,
+    summary: description,
+    imageUrl: image,
+    imageAlt,
+    links: [
+      { href: `${origin}/`, label: 'LOWERVIBE Home' },
+      { href: `${origin}/discover`, label: 'Discover' },
+      { href: `${origin}/artists`, label: 'Artists' },
+      ...(topTrack?.id
+        ? [{ href: `${origin}/tracks/${encodeURIComponent(String(topTrack.id))}`, label: `#1: ${safeTrack}` }]
+        : []),
+    ],
+  });
 }
 
 function injectTrackSeoHtml(
@@ -1597,9 +1706,11 @@ function injectTrackSeoHtml(
     const fallbackTags = [
       `<title>${escapeHtmlAttr(fallbackTitle)}</title>`,
       `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+      ...buildHreflangTags(canonicalUrl),
       `<meta name="description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
       `<meta property="og:type" content="music.song" />`,
       `<meta property="og:locale" content="en_US" />`,
+      `<meta property="og:locale:alternate" content="ny_MW" />`,
       `<meta property="og:site_name" content="LOWERVIBE" />`,
       `<meta property="og:title" content="${escapeHtmlAttr(fallbackTitle)}" />`,
       `<meta property="og:description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
@@ -1614,7 +1725,18 @@ function injectTrackSeoHtml(
       `<meta name="twitter:image" content="${escapeHtmlAttr(fallbackImg)}" />`,
       `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(fallbackStructured)}</script>`,
     ].join('\n    ');
-    return stripExistingSeoTags(html).replace('</head>', `    ${fallbackTags}\n  </head>`);
+    const withHead = stripExistingSeoTags(html).replace('</head>', `    ${fallbackTags}\n  </head>`);
+    return injectCrawlableRootSnapshot(withHead, {
+      heading: 'Song Details on LOWERVIBE',
+      summary: fallbackDesc,
+      imageUrl: fallbackImg,
+      imageAlt: 'LOWERVIBE Song Artwork',
+      links: [
+        { href: `${origin}/`, label: 'LOWERVIBE Home' },
+        { href: `${origin}/charts`, label: 'Top Charts' },
+        { href: `${origin}/discover`, label: 'Discover' },
+      ],
+    });
   }
 
   const safeTrack = String(track.title || 'Track').trim();
@@ -1680,9 +1802,11 @@ function injectTrackSeoHtml(
   const headTags: string[] = [
     `<title>${escapeHtmlAttr(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...buildHreflangTags(canonicalUrl),
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="music.song" />`,
     `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1716,8 +1840,19 @@ function injectTrackSeoHtml(
     `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`
   );
 
-  const stripped = stripExistingSeoTags(html);
-  return stripped.replace('</head>', `    ${headTags.join('\n    ')}\n  </head>`);
+  const stripped = stripExistingSeoTags(html).replace('</head>', `    ${headTags.join('\n    ')}\n  </head>`);
+  return injectCrawlableRootSnapshot(stripped, {
+    heading: `${safeTrack} — ${safeArtist}`,
+    summary: description,
+    imageUrl: image,
+    imageAlt,
+    links: [
+      { href: `${origin}/`, label: 'LOWERVIBE Home' },
+      ...(artistUrl ? [{ href: artistUrl, label: `More from ${safeArtist}` }] : []),
+      { href: `${origin}/charts`, label: 'Top Charts' },
+      { href: `${origin}/discover`, label: 'Discover African Music' },
+    ],
+  });
 }
 
 const seoAlbumCache = new Map<
@@ -1926,10 +2061,12 @@ function injectAlbumSeoHtml(
   const headTags: string[] = [
     `<title>${escapeHtmlAttr(title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...buildHreflangTags(canonicalUrl),
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta name="keywords" content="${escapeHtmlAttr(keywords)}" />`,
     `<meta property="og:type" content="music.album" />`,
     `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1959,14 +2096,28 @@ function injectAlbumSeoHtml(
     `<script id="lv-structured-data" type="application/ld+json">${escapeJsonLd(structuredData)}</script>`
   );
 
-  const stripped = stripExistingSeoTags(html);
-  return stripped.replace('</head>', `    ${headTags.join('\n    ')}\n  </head>`);
+  const stripped = stripExistingSeoTags(html).replace('</head>', `    ${headTags.join('\n    ')}\n  </head>`);
+  return injectCrawlableRootSnapshot(stripped, {
+    heading: `${safeTitle} (${typeLabel}) by ${safeArtist}`,
+    summary: description,
+    imageUrl: image,
+    imageAlt,
+    links: [
+      { href: `${origin}/`, label: 'LOWERVIBE Home' },
+      ...(artistUrl ? [{ href: artistUrl, label: safeArtist }] : []),
+      ...albumTracks.slice(0, 8).map((tr) => ({
+        href: `${origin}/tracks/${encodeURIComponent(String(tr.id))}`,
+        label: String(tr.title || 'Track'),
+      })),
+    ],
+  });
 }
 
 type PublicSeoRouteKey =
   | 'home'
   | 'discover'
   | 'artists'
+  | 'search'
   | 'studio'
   | 'terms'
   | 'privacy'
@@ -2011,6 +2162,15 @@ function injectGeneralRouteSeoHtml(
       keywords:
         'African independent artists, Malawi musicians, LOWERVIBE artists directory, follow African creators',
     },
+    search: {
+      path: '/search',
+      label: 'Search Music',
+      title: 'Search Songs, Artists & Genres — LOWERVIBE',
+      description:
+        'Search across independent African tracks, artists, albums, genres, and curated playlists on LOWERVIBE for instant high-quality streaming.',
+      keywords:
+        'Search African music, search Malawi songs, find independent artists, LOWERVIBE search',
+    },
     studio: {
       path: '/artistcreator',
       label: 'Creator Studio',
@@ -2047,7 +2207,13 @@ function injectGeneralRouteSeoHtml(
   };
 
   const entry = routeMap[routeKey];
+  const searchQueryParam =
+    routeKey === 'search' && typeof req.query?.q === 'string' ? req.query.q.trim() : '';
   const canonicalUrl = `${origin}${entry.path}`;
+  const robotsContent =
+    routeKey === 'search' && searchQueryParam
+      ? 'noindex, follow'
+      : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 
   const graphNodes: Array<Record<string, unknown>> = [
     {
@@ -2096,7 +2262,37 @@ function injectGeneralRouteSeoHtml(
     },
   ];
 
-  if (routeKey !== 'home') {
+  if (routeKey === 'home') {
+    graphNodes.push({
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'What is LOWERVIBE Music?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'LOWERVIBE is an independent African music streaming and creator platform connecting listeners to Malawian, Afro-Fusion, Amapiano, Hip-Hop, and diaspora releases with offline saving and synced lyrics.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'How can independent artists upload music on LOWERVIBE?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Musicians can apply in LOWERVIBE Creator Studio to publish singles, EPs, and full albums, sync LRC lyrics, view listener analytics, and receive monetization payouts.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can I listen to LOWERVIBE songs offline?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Listeners can save tracks, albums, and playlists for offline playback directly inside the LOWERVIBE web app and installable PWA on mobile or desktop.',
+          },
+        },
+      ],
+    });
+  } else {
     graphNodes.push({
       '@type': 'BreadcrumbList',
       itemListElement: [
@@ -2109,12 +2305,14 @@ function injectGeneralRouteSeoHtml(
   const headInject = [
     `<title>${escapeHtmlAttr(entry.title)}</title>`,
     `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`,
+    ...buildHreflangTags(canonicalUrl),
     `<meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />`,
-    `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />`,
+    `<meta name="robots" content="${robotsContent}" />`,
     `<meta name="keywords" content="${escapeHtmlAttr(entry.keywords)}" />`,
     `<meta name="description" content="${escapeHtmlAttr(entry.description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(entry.title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(entry.description)}" />`,
@@ -2137,8 +2335,23 @@ function injectGeneralRouteSeoHtml(
     .filter(Boolean)
     .join('\n    ');
 
-  const stripped = stripExistingSeoTags(html);
-  return stripped.replace('</head>', `    ${headInject}\n  </head>`);
+  const stripped = stripExistingSeoTags(html).replace('</head>', `    ${headInject}\n  </head>`);
+  return injectCrawlableRootSnapshot(stripped, {
+    heading: routeKey === 'home' ? 'LOWERVIBE — Stream Trending African Independent Music' : entry.title,
+    summary: entry.description,
+    imageUrl: logoImg,
+    imageAlt: 'LOWERVIBE Logo',
+    links: [
+      { href: `${origin}/`, label: 'Home' },
+      { href: `${origin}/charts`, label: 'Top Charts' },
+      { href: `${origin}/discover`, label: 'Discover Genres' },
+      { href: `${origin}/artists`, label: 'Artists Directory' },
+      { href: `${origin}/search`, label: 'Search Music' },
+      { href: `${origin}/artistcreator`, label: 'Creator Studio' },
+      { href: `${origin}/about`, label: 'About LOWERVIBE' },
+      { href: `${origin}/brownjnr`, label: 'Founder: John Innocent George (brownjnr)' },
+    ],
+  });
 }
 
 let sitemapCache: { expiresAt: number; xml: string; origin: string } | null = null;
@@ -2150,21 +2363,37 @@ async function buildDynamicSitemapXml(origin: string): Promise<string> {
 
   const today = new Date().toISOString().split('T')[0];
   const seenLocs = new Set<string>();
-  const urls: Array<{ loc: string; changefreq: string; priority: string; lastmod?: string }> = [];
+  const urls: Array<{
+    loc: string;
+    changefreq: string;
+    priority: string;
+    lastmod?: string;
+    imageUrl?: string;
+    imageTitle?: string;
+  }> = [];
 
-  const pushUrl = (entry: { loc: string; changefreq: string; priority: string; lastmod?: string }) => {
+  const pushUrl = (entry: {
+    loc: string;
+    changefreq: string;
+    priority: string;
+    lastmod?: string;
+    imageUrl?: string;
+    imageTitle?: string;
+  }) => {
     if (seenLocs.has(entry.loc)) return;
     seenLocs.add(entry.loc);
     urls.push(entry);
   };
 
+  const defaultLogoUrl = `${origin}/icons/pwa-512x512.png`;
   [
-    { loc: `${origin}/`, changefreq: 'daily', priority: '1.0', lastmod: today },
-    { loc: `${origin}/charts`, changefreq: 'daily', priority: '0.95', lastmod: today },
-    { loc: `${origin}/discover`, changefreq: 'daily', priority: '0.9', lastmod: today },
-    { loc: `${origin}/artists`, changefreq: 'daily', priority: '0.9', lastmod: today },
+    { loc: `${origin}/`, changefreq: 'daily', priority: '1.0', lastmod: today, imageUrl: defaultLogoUrl, imageTitle: 'LOWERVIBE — Independent African Music' },
+    { loc: `${origin}/charts`, changefreq: 'daily', priority: '0.95', lastmod: today, imageUrl: `${origin}/og/charts/cover`, imageTitle: 'LOWERVIBE Top Charts' },
+    { loc: `${origin}/discover`, changefreq: 'daily', priority: '0.9', lastmod: today, imageUrl: defaultLogoUrl, imageTitle: 'Discover African Music on LOWERVIBE' },
+    { loc: `${origin}/artists`, changefreq: 'daily', priority: '0.9', lastmod: today, imageUrl: defaultLogoUrl, imageTitle: 'LOWERVIBE Independent Artists Directory' },
+    { loc: `${origin}/search`, changefreq: 'daily', priority: '0.8', lastmod: today },
     { loc: `${origin}/brownjnr`, changefreq: 'weekly', priority: '0.9', lastmod: today },
-    { loc: `${origin}/about`, changefreq: 'weekly', priority: '0.9', lastmod: today },
+    { loc: `${origin}/about`, changefreq: 'weekly', priority: '0.9', lastmod: today, imageUrl: defaultLogoUrl, imageTitle: 'About LOWERVIBE Media House' },
     { loc: `${origin}/artistcreator`, changefreq: 'weekly', priority: '0.75', lastmod: today },
     { loc: `${origin}/terms`, changefreq: 'monthly', priority: '0.4', lastmod: today },
     { loc: `${origin}/privacy`, changefreq: 'monthly', priority: '0.4', lastmod: today },
@@ -2182,11 +2411,19 @@ async function buildDynamicSitemapXml(origin: string): Promise<string> {
       if (isExcludedDemoArtistRecord(artist)) continue;
       const slugOrId = String(artist.slug || artist.id || '').trim();
       if (!slugOrId) continue;
+      const rawImg = pickFirstValidArtworkCandidate([artist.avatar, artist.banner]);
+      const imgUrl = resolveSeoPublicImage(
+        rawImg,
+        origin,
+        `/og/artist/${encodeURIComponent(slugOrId)}/cover`
+      );
       pushUrl({
         loc: `${origin}/artists/${encodeURIComponent(slugOrId)}`,
         changefreq: 'weekly',
         priority: '0.8',
         lastmod: String(artist.__updateTime || today).slice(0, 10),
+        imageUrl: imgUrl,
+        imageTitle: String(artist.name || 'Artist on LOWERVIBE'),
       });
     }
 
@@ -2195,11 +2432,19 @@ async function buildDynamicSitemapXml(origin: string): Promise<string> {
       if (isExcludedDemoArtistRecord({ id: album.artistId, name: album.artistName })) continue;
       const docId = String(album.id || '').trim();
       if (!docId) continue;
+      const rawImg = pickFirstValidArtworkCandidate([album.coverArt]);
+      const imgUrl = resolveSeoPublicImage(
+        rawImg,
+        origin,
+        `/og/album/${encodeURIComponent(docId)}/cover`
+      );
       pushUrl({
         loc: `${origin}/albums/${encodeURIComponent(docId)}`,
         changefreq: 'weekly',
         priority: '0.85',
         lastmod: String(album.__updateTime || today).slice(0, 10),
+        imageUrl: imgUrl,
+        imageTitle: `${String(album.title || 'Album')} by ${String(album.artistName || 'Artist')}`,
       });
     }
 
@@ -2208,23 +2453,40 @@ async function buildDynamicSitemapXml(origin: string): Promise<string> {
       if (isExcludedDemoArtistRecord({ id: track.artistId, name: track.artistName })) continue;
       const docId = String(track.id || '').trim();
       if (!docId) continue;
+      const rawImg = pickFirstValidArtworkCandidate([track.coverArt, track.artistAvatar]);
+      const imgUrl = resolveSeoPublicImage(
+        rawImg,
+        origin,
+        `/og/track/${encodeURIComponent(docId)}/cover`
+      );
       pushUrl({
         loc: `${origin}/tracks/${encodeURIComponent(docId)}`,
         changefreq: 'weekly',
         priority: '0.7',
         lastmod: String(track.__updateTime || today).slice(0, 10),
+        imageUrl: imgUrl,
+        imageTitle: `${String(track.title || 'Song')} by ${String(track.artistName || 'Artist')}`,
       });
     }
   } catch {}
 
   const entries = urls
-    .map(
-      (u) =>
-        `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ''}    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
-    )
+    .map((u) => {
+      const imageNode =
+        u.imageUrl && (u.imageUrl.startsWith('https://') || u.imageUrl.startsWith('http://'))
+          ? `    <image:image>\n      <image:loc>${escapeHtmlAttr(u.imageUrl)}</image:loc>\n${
+              u.imageTitle
+                ? `      <image:title>${escapeHtmlAttr(u.imageTitle)}</image:title>\n`
+                : ''
+            }    </image:image>\n`
+          : '';
+      return `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n${
+        u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ''
+      }    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n${imageNode}  </url>`;
+    })
     .join('\n');
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${entries}\n</urlset>\n`;
   sitemapCache = {
     expiresAt: Date.now() + 60_000,
     xml,
@@ -2416,20 +2678,33 @@ async function createEtherealTransporter(): Promise<{
   transporter: EmailTransporter;
   mode: 'ethereal';
 }> {
-  const testAccount = await nodemailer.createTestAccount();
-  const transporter = nodemailer.createTransport({
-    host: testAccount.smtp.host,
-    port: testAccount.smtp.port,
-    secure: testAccount.smtp.secure,
-    connectionTimeout: 8000,
-    greetingTimeout: 8000,
-    socketTimeout: 12000,
-    auth: {
-      user: testAccount.user,
-      pass: testAccount.pass,
-    },
-  });
-  return { transporter, mode: 'ethereal' };
+  try {
+    const testAccount = await Promise.race([
+      nodemailer.createTestAccount(),
+      new Promise<never>((_resolve, reject) =>
+        setTimeout(() => reject(new Error('Ethereal account creation timed out')), 7000)
+      ),
+    ]);
+    const transporter = nodemailer.createTransport({
+      host: testAccount.smtp.host,
+      port: testAccount.smtp.port,
+      secure: testAccount.smtp.secure,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 12000,
+      auth: {
+        user: testAccount.user,
+        pass: testAccount.pass,
+      },
+    });
+    return { transporter, mode: 'ethereal' };
+  } catch (err) {
+    console.warn('[LOWERVIBE EMAIL] Ethereal upstream unavailable; using safe JSON transport fallback:', err);
+    return {
+      transporter: nodemailer.createTransport({ jsonTransport: true }),
+      mode: 'ethereal',
+    };
+  }
 }
 
 async function getEmailTransporter(forceEthereal: boolean = false): Promise<{
@@ -2473,9 +2748,42 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const cleanPath = (req.path || '/').toLowerCase();
+    if (
+      cleanPath.startsWith('/api') ||
+      cleanPath.startsWith('/admin') ||
+      cleanPath.startsWith('/administration') ||
+      cleanPath.startsWith('/administrationside') ||
+      cleanPath.startsWith('/account') ||
+      cleanPath === '/login' ||
+      cleanPath === '/register' ||
+      cleanPath === '/forgot-password'
+    ) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    } else if (
+      cleanPath === '/' ||
+      cleanPath === '/charts' ||
+      cleanPath === '/discover' ||
+      cleanPath === '/artists' ||
+      cleanPath.startsWith('/artists/') ||
+      cleanPath.startsWith('/a/') ||
+      cleanPath.startsWith('/albums/') ||
+      cleanPath.startsWith('/tracks/') ||
+      cleanPath.startsWith('/s/') ||
+      cleanPath === '/about' ||
+      cleanPath === '/brownjnr' ||
+      cleanPath === '/search' ||
+      cleanPath === '/terms' ||
+      cleanPath === '/privacy' ||
+      cleanPath === '/copyright' ||
+      cleanPath === '/artistcreator' ||
+      cleanPath === '/studio'
+    ) {
+      res.setHeader('X-Robots-Tag', 'index, follow, max-image-preview:large, max-snippet:-1');
+    }
     next();
   });
 
@@ -2880,7 +3188,7 @@ async function startServer() {
   }
 
   async function ensureAuthEmailTemplatesLoaded(idToken?: string): Promise<AuthEmailTemplatesConfig> {
-    if (cachedAuthEmailTemplates && Date.now() - cachedAuthTemplatesSyncedAt < 60_000) {
+    if (cachedAuthEmailTemplates && !idToken && Date.now() - cachedAuthTemplatesSyncedAt < 60_000) {
       return cachedAuthEmailTemplates;
     }
     if (fs.existsSync(AUTH_EMAIL_TEMPLATES_PATH) && !idToken) {
@@ -3148,7 +3456,7 @@ async function startServer() {
           recipientEmail: rawEmail,
           language,
           origin,
-          ctaUrl: '/auth?mode=forgot_password',
+          ctaUrl: '/forgot-password',
         },
       });
 
@@ -4819,6 +5127,20 @@ async function startServer() {
     const body = [
       'User-agent: *',
       'Allow: /',
+      'Allow: /discover',
+      'Allow: /charts',
+      'Allow: /artists',
+      'Allow: /albums',
+      'Allow: /tracks',
+      'Allow: /s/',
+      'Allow: /a/',
+      'Allow: /search',
+      'Allow: /about',
+      'Allow: /brownjnr',
+      'Allow: /terms',
+      'Allow: /privacy',
+      'Allow: /copyright',
+      '',
       'Disallow: /administrationside',
       'Disallow: /administrationside/',
       'Disallow: /administration',
@@ -4826,6 +5148,7 @@ async function startServer() {
       'Disallow: /admin',
       'Disallow: /admin/',
       'Disallow: /api/',
+      'Disallow: /account',
       '',
       `Sitemap: ${origin}/sitemap.xml`,
       '',
@@ -5199,6 +5522,481 @@ async function startServer() {
     }
   });
 
+  // 4d. Background Web Push (VAPID) Subscriptions & Automatic Closed-App Comeback Reminder Scheduler
+  interface StoredPushSubscription {
+    id: string;
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    userId: string;
+    language: 'en' | 'ny';
+    timezoneOffsetMinutes: number;
+    platform: 'web' | 'pwa-main' | 'pwa-creator';
+    followingArtistIds: string[];
+    notifications: {
+      newReleasesPush: boolean;
+      payoutUpdatesPush: boolean;
+      productNewsPush: boolean;
+      likesFollowsPush: boolean;
+      playlistUpdatesPush: boolean;
+    };
+    enabled: boolean;
+    lastSentSlots: Record<string, number>;
+    lastPushedAt?: number;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  function getOrCreateVapidKeys(): { publicKey: string; privateKey: string } {
+    const envPub = (process.env.VAPID_PUBLIC_KEY || '').trim();
+    const envPriv = (process.env.VAPID_PRIVATE_KEY || '').trim();
+    if (envPub.length >= 20 && envPriv.length >= 20) {
+      return { publicKey: envPub, privateKey: envPriv };
+    }
+    try {
+      if (fs.existsSync(VAPID_KEYS_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(VAPID_KEYS_PATH, 'utf8')) as {
+          publicKey?: string;
+          privateKey?: string;
+        };
+        if (
+          typeof parsed.publicKey === 'string' &&
+          parsed.publicKey.length >= 20 &&
+          typeof parsed.privateKey === 'string' &&
+          parsed.privateKey.length >= 20
+        ) {
+          return { publicKey: parsed.publicKey, privateKey: parsed.privateKey };
+        }
+      }
+    } catch {}
+    const generated = webpush.generateVAPIDKeys();
+    try {
+      fs.writeFileSync(VAPID_KEYS_PATH, JSON.stringify(generated, null, 2), { mode: 0o600 });
+    } catch (err) {
+      console.warn('[LOWERVIBE] Failed to persist VAPID keys:', err);
+    }
+    return generated;
+  }
+
+  const serverVapidKeys = getOrCreateVapidKeys();
+  try {
+    webpush.setVapidDetails(
+      process.env.VAPID_SUBJECT?.trim() || 'mailto:support@lowervibe.fm',
+      serverVapidKeys.publicKey,
+      serverVapidKeys.privateKey
+    );
+  } catch (err) {
+    console.warn('[LOWERVIBE] Web Push VAPID initialization warning:', err);
+  }
+
+  function hashPushSubscriptionId(endpoint: string): string {
+    return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
+  }
+
+  function isValidPushEndpoint(raw: string): boolean {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost');
+    } catch {
+      return false;
+    }
+  }
+
+  const pushSubscriptionsMap = new Map<string, StoredPushSubscription>();
+  try {
+    const savedSubs = readJsonArray<StoredPushSubscription>(PUSH_SUBSCRIPTIONS_PATH);
+    for (const s of savedSubs) {
+      if (s?.id && s?.endpoint && s?.keys?.p256dh && s?.keys?.auth) {
+        setBoundedMapEntry(pushSubscriptionsMap, s.id, s, 5000);
+      }
+    }
+  } catch {}
+
+  let pushSubsFlushTimer: NodeJS.Timeout | null = null;
+  function schedulePushSubscriptionsFlush() {
+    if (pushSubsFlushTimer) return;
+    pushSubsFlushTimer = setTimeout(() => {
+      pushSubsFlushTimer = null;
+      writeJsonArray(PUSH_SUBSCRIPTIONS_PATH, Array.from(pushSubscriptionsMap.values()));
+    }, 1000);
+    if (typeof pushSubsFlushTimer.unref === 'function') {
+      pushSubsFlushTimer.unref();
+    }
+  }
+
+  function pickPushReminderSlot(localDate: Date):
+    | 'morning_wake'
+    | 'launch_hours'
+    | 'afternoon_groove'
+    | 'evening_unwind'
+    | 'night_session'
+    | null {
+    const hm = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
+    if (hm >= 360 && hm < 570) return 'morning_wake'; // 06:00 - 09:29
+    if (hm >= 570 && hm < 780) return 'launch_hours'; // 09:30 - 12:59
+    if (hm >= 780 && hm < 1050) return 'afternoon_groove'; // 13:00 - 17:29
+    if (hm >= 1050 && hm < 1200) return 'evening_unwind'; // 17:30 - 19:59
+    if (hm >= 1200 && hm <= 1365) return 'night_session'; // 20:00 - 22:45
+    return null;
+  }
+
+  function buildScheduledReminderPayload(
+    slotId: 'morning_wake' | 'launch_hours' | 'afternoon_groove' | 'evening_unwind' | 'night_session',
+    sub: StoredPushSubscription
+  ) {
+    const isNy = sub.language === 'ny';
+    const allIndexed = Array.from(persistentTrackSeoIndex.values()).map((entry) => entry.track);
+    const followedSet = new Set(sub.followingArtistIds || []);
+    const followedPool = allIndexed.filter((t) => t?.artistId && followedSet.has(String(t.artistId)));
+    const sourcePool = followedPool.length > 0 ? followedPool : allIndexed;
+    let featured: Record<string, any> | null = null;
+    if (sourcePool.length > 0) {
+      const seed = Math.abs(
+        Math.floor(Date.now() / (3600 * 1000)) +
+          sub.id.charCodeAt(0) +
+          sub.id.charCodeAt(sub.id.length - 1)
+      );
+      featured = sourcePool[seed % sourcePool.length] || null;
+    }
+
+    const songText = featured?.title
+      ? `"${String(featured.title)}"${featured.artistName ? ` by ${String(featured.artistName)}` : ''}`
+      : '';
+    const artworkUrl =
+      typeof featured?.coverArt === 'string' &&
+      featured.coverArt.startsWith('http') &&
+      !featured.coverArt.startsWith('data:')
+        ? featured.coverArt
+        : undefined;
+    const actionUrl = featured?.id ? `/?track=${encodeURIComponent(String(featured.id))}` : '/discover';
+
+    switch (slotId) {
+      case 'morning_wake':
+        return {
+          notification: {
+            title: isNy ? 'M’mawa Wabwino pa LOWERVIBE' : 'Good Morning · Fresh Sounds Ready',
+            body: songText
+              ? isNy
+                ? `Yambani tsiku ndi ${songText} ndi mndandanda wanu wa m’mawa.`
+                : `Start your morning with ${songText} and fresh local releases waiting for you.`
+              : isNy
+              ? 'Nyimbo zatsopano zokonzedwa kuti muyambe tsiku bwino zakulindirani.'
+              : 'Your morning mix and fresh releases are synced and ready to press play.',
+            icon: '/icons/pwa-192x192.png',
+            ...(artworkUrl ? { image: artworkUrl } : {}),
+          },
+          data: {
+            url: actionUrl,
+            tag: 'lv-reminder-morning',
+            type: 'comeback_reminder',
+            ...(artworkUrl ? { artworkUrl } : {}),
+          },
+        };
+      case 'launch_hours':
+        return {
+          notification: {
+            title: isNy ? 'Launch Hours · Zikukwera Tsopano' : 'Midday Drops · LOWERVIBE',
+            body: songText
+              ? isNy
+                ? `Mverani ${songText} komanso nyimbo zomwe zikutchuka masana ano.`
+                : `Trending now: ${songText} — open LOWERVIBE to listen live.`
+              : isNy
+              ? 'Lowani mumvere nyimbo zomwe zikukwera pa tsamba lathu lero.'
+              : 'New tracks and rising artists are climbing the charts right now.',
+            icon: '/icons/pwa-192x192.png',
+            ...(artworkUrl ? { image: artworkUrl } : {}),
+          },
+          data: {
+            url: actionUrl,
+            tag: 'lv-reminder-launch',
+            type: 'comeback_reminder',
+            ...(artworkUrl ? { artworkUrl } : {}),
+          },
+        };
+      case 'afternoon_groove':
+        return {
+          notification: {
+            title: isNy ? 'Pumulani ndi Nyimbo · Masana' : 'Afternoon Reset · Press Play',
+            body: songText
+              ? isNy
+                ? `${songText} yakonzeka m’mndandanda wanu wa masana.`
+                : `Take a break with ${songText} and fresh playlists waiting in LOWERVIBE.`
+              : isNy
+              ? 'Bwererani mumvere ma albamu ndi mindandanda yatsopano.'
+              : 'Fresh playlists and smooth afternoon grooves are synced for your break.',
+            icon: '/icons/pwa-192x192.png',
+            ...(artworkUrl ? { image: artworkUrl } : {}),
+          },
+          data: {
+            url: actionUrl,
+            tag: 'lv-reminder-afternoon',
+            type: 'comeback_reminder',
+            ...(artworkUrl ? { artworkUrl } : {}),
+          },
+        };
+      case 'evening_unwind':
+        return {
+          notification: {
+            title: isNy ? 'Madzulo Abwino pa LOWERVIBE' : 'Evening Unwind on LOWERVIBE',
+            body: songText
+              ? isNy
+                ? `Madzulo afika — mverani ${songText} pa LOWERVIBE.`
+                : `Wind down tonight with ${songText} and curated community picks.`
+              : isNy
+              ? 'Madzulo afika — tsegulani LOWERVIBE mumvere nyimbo za chill.'
+              : 'Unwind this evening with calm soul, Afro-fusion, and new artist drops.',
+            icon: '/icons/pwa-192x192.png',
+            ...(artworkUrl ? { image: artworkUrl } : {}),
+          },
+          data: {
+            url: actionUrl,
+            tag: 'lv-reminder-evening',
+            type: 'comeback_reminder',
+            ...(artworkUrl ? { artworkUrl } : {}),
+          },
+        };
+      case 'night_session':
+      default:
+        return {
+          notification: {
+            title: isNy ? 'Night Session · Mndandanda Wa Usiku' : 'Night Session Synced · LOWERVIBE',
+            body: songText
+              ? isNy
+                ? `Mverani ${songText} m’mndandanda wanu wa usiku.`
+                : `Late-night chill waiting: ${songText} is queued for your night session.`
+              : isNy
+              ? 'Mndandanda wanu wa usiku wakonzedwa — bwererani mudzamvere.'
+              : 'Calm late-night mixes are synced whenever you are ready to unwind.',
+            icon: '/icons/pwa-192x192.png',
+            ...(artworkUrl ? { image: artworkUrl } : {}),
+          },
+          data: {
+            url: actionUrl,
+            tag: 'lv-reminder-night',
+            type: 'comeback_reminder',
+            ...(artworkUrl ? { artworkUrl } : {}),
+          },
+        };
+    }
+  }
+
+  let pushDispatchInFlight = false;
+  async function dispatchScheduledPushReminders(): Promise<void> {
+    if (pushDispatchInFlight || pushSubscriptionsMap.size === 0) return;
+    pushDispatchInFlight = true;
+    try {
+      const now = Date.now();
+      let modified = false;
+
+      for (const [subId, sub] of pushSubscriptionsMap.entries()) {
+        if (!sub.enabled) continue;
+        const allowsReminders =
+          sub.notifications.newReleasesPush !== false ||
+          sub.notifications.productNewsPush !== false ||
+          sub.notifications.playlistUpdatesPush !== false;
+        if (!allowsReminders) continue;
+
+        if (sub.lastPushedAt && now - sub.lastPushedAt < 3 * 60 * 60 * 1000) {
+          continue;
+        }
+
+        const tzOffsetMin = Number.isFinite(sub.timezoneOffsetMinutes) ? sub.timezoneOffsetMinutes : -120;
+        const localDate = new Date(now - tzOffsetMin * 60 * 1000);
+        const slotId = pickPushReminderSlot(localDate);
+        if (!slotId) continue;
+
+        const yyyy = localDate.getUTCFullYear();
+        const mm = String(localDate.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(localDate.getUTCDate()).padStart(2, '0');
+        const deliveryKey = `${yyyy}-${mm}-${dd}:${slotId}`;
+        if (sub.lastSentSlots?.[deliveryKey]) continue;
+
+        const payload = buildScheduledReminderPayload(slotId, sub);
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: sub.keys,
+            },
+            JSON.stringify(payload),
+            { TTL: 4 * 3600 }
+          );
+          const nextSlots: Record<string, number> = {};
+          for (const [k, v] of Object.entries(sub.lastSentSlots || {}).slice(-10)) {
+            nextSlots[k] = v;
+          }
+          nextSlots[deliveryKey] = now;
+          sub.lastSentSlots = nextSlots;
+          sub.lastPushedAt = now;
+          sub.updatedAt = new Date().toISOString();
+          modified = true;
+        } catch (err: any) {
+          const statusCode = Number(err?.statusCode || 0);
+          if (statusCode === 404 || statusCode === 410) {
+            pushSubscriptionsMap.delete(subId);
+            modified = true;
+          }
+        }
+      }
+
+      if (modified) {
+        schedulePushSubscriptionsFlush();
+      }
+    } finally {
+      pushDispatchInFlight = false;
+    }
+  }
+
+  const bootPushTimer = setTimeout(() => {
+    void dispatchScheduledPushReminders();
+  }, 45_000);
+  if (typeof bootPushTimer.unref === 'function') {
+    bootPushTimer.unref();
+  }
+  const periodicPushTimer = setInterval(() => {
+    void dispatchScheduledPushReminders();
+  }, 10 * 60 * 1000);
+  if (typeof periodicPushTimer.unref === 'function') {
+    periodicPushTimer.unref();
+  }
+
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    res.status(200).json({
+      ok: true,
+      publicKey: serverVapidKeys.publicKey,
+    });
+  });
+
+  app.post('/api/push/subscribe', async (req, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+      const subObj = body.subscription;
+      const endpoint = typeof subObj?.endpoint === 'string' ? subObj.endpoint.trim() : '';
+      const p256dh = typeof subObj?.keys?.p256dh === 'string' ? subObj.keys.p256dh.trim() : '';
+      const authSecret = typeof subObj?.keys?.auth === 'string' ? subObj.keys.auth.trim() : '';
+
+      if (!isValidPushEndpoint(endpoint) || !p256dh || !authSecret) {
+        res.status(400).json({ ok: false, error: 'Valid Web Push subscription object required.' });
+        return;
+      }
+
+      const authUser = await verifyFirebaseBearerToken(req);
+      const userId = authUser?.uid || (typeof body.userId === 'string' && body.userId.trim() ? body.userId.trim().slice(0, 128) : 'guest');
+      const subId = hashPushSubscriptionId(endpoint);
+      const existing = pushSubscriptionsMap.get(subId);
+      const nowIso = new Date().toISOString();
+      const rawNotifs = (body.notifications && typeof body.notifications === 'object' ? body.notifications : {}) as Record<string, unknown>;
+      const tzRaw = Number(body.timezoneOffsetMinutes);
+
+      const nextRecord: StoredPushSubscription = {
+        id: subId,
+        endpoint,
+        keys: { p256dh, auth: authSecret },
+        userId,
+        language: body.language === 'ny' ? 'ny' : 'en',
+        timezoneOffsetMinutes: Number.isFinite(tzRaw) ? Math.max(-840, Math.min(840, Math.round(tzRaw))) : -120,
+        platform:
+          body.platform === 'pwa-main' || body.platform === 'pwa-creator' ? body.platform : 'web',
+        followingArtistIds: Array.isArray(body.followingArtistIds)
+          ? Array.from(
+              new Set(
+                body.followingArtistIds
+                  .filter((id: unknown): id is string => typeof id === 'string' && Boolean(id.trim()))
+                  .map((id) => id.trim())
+              )
+            ).slice(0, 500)
+          : existing?.followingArtistIds || [],
+        notifications: {
+          newReleasesPush: rawNotifs.newReleasesPush !== false,
+          payoutUpdatesPush: rawNotifs.payoutUpdatesPush !== false,
+          productNewsPush: rawNotifs.productNewsPush !== false,
+          likesFollowsPush: Boolean(rawNotifs.likesFollowsPush),
+          playlistUpdatesPush: rawNotifs.playlistUpdatesPush !== false,
+        },
+        enabled: true,
+        lastSentSlots: existing?.lastSentSlots || {},
+        lastPushedAt: existing?.lastPushedAt,
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+
+      setBoundedMapEntry(pushSubscriptionsMap, subId, nextRecord, 5000);
+      schedulePushSubscriptionsFlush();
+
+      res.status(200).json({ ok: true, subscriptionId: subId, active: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to register background push subscription.',
+      });
+    }
+  });
+
+  app.post('/api/push/sync-preferences', async (req, res) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+      const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+      const subId = endpoint ? hashPushSubscriptionId(endpoint) : String(body.subscriptionId || '').trim();
+      const existing = subId ? pushSubscriptionsMap.get(subId) : undefined;
+      if (!existing) {
+        res.status(200).json({ ok: true, found: false });
+        return;
+      }
+
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (authUser?.uid) {
+        existing.userId = authUser.uid;
+      }
+      if (body.language === 'ny' || body.language === 'en') {
+        existing.language = body.language;
+      }
+      if (Number.isFinite(Number(body.timezoneOffsetMinutes))) {
+        existing.timezoneOffsetMinutes = Math.max(
+          -840,
+          Math.min(840, Math.round(Number(body.timezoneOffsetMinutes)))
+        );
+      }
+      if (Array.isArray(body.followingArtistIds)) {
+        existing.followingArtistIds = Array.from(
+          new Set(
+            body.followingArtistIds
+              .filter((id: unknown): id is string => typeof id === 'string' && Boolean(id.trim()))
+              .map((id) => id.trim())
+          )
+        ).slice(0, 500);
+      }
+      if (body.notifications && typeof body.notifications === 'object') {
+        const rawNotifs = body.notifications as Record<string, unknown>;
+        existing.notifications = {
+          newReleasesPush: rawNotifs.newReleasesPush !== false,
+          payoutUpdatesPush: rawNotifs.payoutUpdatesPush !== false,
+          productNewsPush: rawNotifs.productNewsPush !== false,
+          likesFollowsPush: Boolean(rawNotifs.likesFollowsPush),
+          playlistUpdatesPush: rawNotifs.playlistUpdatesPush !== false,
+        };
+      }
+      if (typeof body.enabled === 'boolean') {
+        existing.enabled = body.enabled;
+      }
+      existing.updatedAt = new Date().toISOString();
+      schedulePushSubscriptionsFlush();
+
+      res.status(200).json({ ok: true, found: true });
+    } catch {
+      res.status(500).json({ ok: false });
+    }
+  });
+
+  app.post('/api/push/unsubscribe', (req, res) => {
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+    const subId = endpoint ? hashPushSubscriptionId(endpoint) : String(body.subscriptionId || '').trim();
+    if (subId && pushSubscriptionsMap.has(subId)) {
+      pushSubscriptionsMap.delete(subId);
+      schedulePushSubscriptionsFlush();
+    }
+    res.status(200).json({ ok: true });
+  });
+
   // 5. Dynamic SEO / OpenGraph SSR pre-injection for Track, Artist, Charts, Short & Legacy Query Pages + Vite / Production serving
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -5348,6 +6146,7 @@ async function startServer() {
     const devPublicRoutes: Array<[string | string[], PublicSeoRouteKey]> = [
       ['/discover', 'discover'],
       ['/artists', 'artists'],
+      ['/search', 'search'],
       [['/artistcreator', '/studio'], 'studio'],
       ['/terms', 'terms'],
       ['/privacy', 'privacy'],
@@ -5510,6 +6309,7 @@ async function startServer() {
       const prodPublicRoutes: Array<[string | string[], PublicSeoRouteKey]> = [
         ['/discover', 'discover'],
         ['/artists', 'artists'],
+        ['/search', 'search'],
         [['/artistcreator', '/studio'], 'studio'],
         ['/terms', 'terms'],
         ['/privacy', 'privacy'],

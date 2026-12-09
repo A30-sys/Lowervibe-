@@ -88,6 +88,7 @@ import { useRouter } from './RouterContext';
 import { useToast } from './ToastContext';
 import { isVerifiedAdminGoogleSession, PRIMARY_ADMIN_EMAIL } from '../services/authService';
 import { getIsBatterySaverActive } from '../utils/batterySaver';
+import { bumpVisitMixSeed } from '../utils/mixEngine';
 import { sanitizePlatformSocialLinks } from '../utils/socialLinks';
 
 export type RepeatMode = 'off' | 'all' | 'one';
@@ -380,6 +381,8 @@ interface AudioContextType {
   } | null;
   activeBatchDownload: BatchOfflineDownloadState | null;
 
+  visitSeed: number;
+  refreshVisitMix: () => number;
   dismissAllModals: () => void;
 }
 
@@ -837,6 +840,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       quoteSnippet: '',
     };
   });
+
+  const [visitSeed, setVisitSeed] = useState<number>(() => bumpVisitMixSeed());
+  const refreshVisitMix = () => {
+    const next = bumpVisitMixSeed();
+    setVisitSeed(next);
+    return next;
+  };
 
   const [savedTrackIds, setSavedTrackIds] = useState<string[]>(() => {
     try {
@@ -1450,10 +1460,11 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } as Artist;
   };
 
-  const CATALOG_SYNC_TTL_MS = 10 * 60 * 1000;
+  const CATALOG_SYNC_TTL_MS = 45 * 1000;
   const CATALOG_SYNC_TS_KEY = 'lowervibe_catalog_synced_at_v1';
   const catalogRefreshInFlightRef = useRef<Promise<boolean> | null>(null);
   const lastCatalogRefreshAtRef = useRef<number>(0);
+  const hiddenAtRef = useRef<number>(0);
 
   const syncPublicCatalog = async (options?: { forceServer?: boolean }): Promise<boolean> => {
     const forceServer = Boolean(options?.forceServer);
@@ -1481,7 +1492,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const run = (async () => {
       lastCatalogRefreshAtRef.current = Date.now();
       try {
-        enableNetwork(db).catch(() => {});
         const fetchCollection = forceServer ? getDocsFromServer : getDocs;
 
         const [tracksRes, artistsRes, albumsRes, playlistsRes, eventsRes, configRes] =
@@ -1623,7 +1633,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return run;
   };
 
-  // Quota-safe Public Catalog Boot Loader (serves warm local cache immediately; syncs only when stale or forced)
+  // Smooth Public Catalog Boot & Visit Loader (serves warm local cache immediately; always syncs quietly in background on visit/resume)
   useEffect(() => {
     setCatalogError(null);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -1642,24 +1652,46 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }, 2500);
 
-    let isFreshLocalCache = false;
+    // Show warm cached songs right away without skeleton flicker while silently syncing fresh catalog
     if (catalogReloadNonce === 0 && tracksCountRef.current > 0) {
-      try {
-        const lastSyncedMs = Number(localStorage.getItem(CATALOG_SYNC_TS_KEY) || '0');
-        if (lastSyncedMs > 0 && Date.now() - lastSyncedMs < CATALOG_SYNC_TTL_MS) {
-          isFreshLocalCache = true;
-        }
-      } catch {}
+      setIsCatalogLoaded(true);
     }
 
-    if (isFreshLocalCache) {
-      setIsCatalogLoaded(true);
-    } else {
-      void syncPublicCatalog({ forceServer: catalogReloadNonce > 0 });
+    void syncPublicCatalog({ forceServer: catalogReloadNonce > 0 });
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      const hiddenElapsed = hiddenAtRef.current > 0 ? Date.now() - hiddenAtRef.current : 0;
+      if (hiddenElapsed >= CATALOG_SYNC_TTL_MS) {
+        hiddenAtRef.current = 0;
+        refreshVisitMix();
+        void syncPublicCatalog();
+      }
+    };
+
+    const handleOnline = () => {
+      void syncPublicCatalog();
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
     }
 
     return () => {
       window.clearTimeout(offlineSafetyTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+      }
     };
   }, [catalogReloadNonce]);
 
@@ -3677,14 +3709,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
     if (didPurgeNamedDemoArtistsRef.current) return;
+    try {
+      if (localStorage.getItem('lv_demo_purge_done_v1') === 'true') {
+        didPurgeNamedDemoArtistsRef.current = true;
+        return;
+      }
+    } catch {}
     didPurgeNamedDemoArtistsRef.current = true;
 
     void (async () => {
       try {
         const [artistsSnap, tracksSnap, eventsSnap] = await Promise.all([
-          getDocs(collection(db, 'artists')),
-          getDocs(collection(db, 'tracks')),
-          getDocs(collection(db, 'events')),
+          getDocs(query(collection(db, 'artists'), limit(150))),
+          getDocs(query(collection(db, 'tracks'), limit(200))),
+          getDocs(query(collection(db, 'events'), limit(100))),
         ]);
 
         const demoArtistIds = new Set<string>();
@@ -3719,6 +3757,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (deletePromises.length > 0) {
           await Promise.allSettled(deletePromises);
         }
+        try {
+          localStorage.setItem('lv_demo_purge_done_v1', 'true');
+        } catch {}
       } catch (err) {
         console.warn('Demo artist cleanup skipped:', err);
       }
@@ -5398,6 +5439,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         closeLegalModal,
         activeDownload,
         activeBatchDownload,
+        visitSeed,
+        refreshVisitMix,
         dismissAllModals,
       }}
     >

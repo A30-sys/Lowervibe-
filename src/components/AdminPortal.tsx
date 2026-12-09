@@ -945,8 +945,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     let cancelled = false;
     let unsubGenres = () => {};
     let unsubUsers = () => {};
-    let unsubReports = () => {};
-    let unsubBookings = () => {};
 
     const normalizeFirestoreUser = (docSnap: { id: string; data: () => Record<string, any> }): User => {
       const raw = docSnap.data() || {};
@@ -1019,31 +1017,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           }
         );
 
-        unsubReports = onSnapshot(
-          query(collection(db, 'reports'), limit(120)),
-          (snap) => {
+        getDocs(query(collection(db, 'reports'), limit(120)))
+          .then((snap) => {
             if (!cancelled) {
               setReports(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
             }
-          },
-          (err) => {
+          })
+          .catch((err) => {
             if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_reports');
-          }
-        );
+          });
 
-        unsubBookings = onSnapshot(
-          query(collection(db, 'bookings'), limit(120)),
-          (snap) => {
+        getDocs(query(collection(db, 'bookings'), limit(120)))
+          .then((snap) => {
             if (!cancelled) {
               const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id } as FounderBooking));
               rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
               setBookings(rows);
             }
-          },
-          (err) => {
+          })
+          .catch((err) => {
             if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_bookings');
-          }
-        );
+          });
       } else {
         setDbUsers([]);
         setTotalFirestoreUsersCount(null);
@@ -1081,8 +1075,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
       return () => {
         cancelled = true;
         unsubUsers();
-        unsubReports();
-        unsubBookings();
         unsubGenres();
       };
     } catch (e) {
@@ -1212,11 +1204,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
   const handleResolveReport = async (reportId: string, resolution: 'resolved' | 'dismissed') => {
     try {
+      const resolvedAt = new Date().toISOString();
+      const resolvedBy = currentUser?.email || PRIMARY_ADMIN_EMAIL;
       await updateDoc(doc(db, 'reports', reportId), {
         status: resolution,
-        resolvedAt: new Date().toISOString(),
-        resolvedBy: currentUser?.email || PRIMARY_ADMIN_EMAIL,
+        resolvedAt,
+        resolvedBy,
       });
+      setReports((prev) =>
+        prev.map((r) =>
+          r.id === reportId ? { ...r, status: resolution, resolvedAt, resolvedBy } : r
+        )
+      );
       showToast(`Report marked as ${resolution}`);
     } catch (err) {
       showToast(formatFirebaseError(err, 'Could not update report'));
@@ -1995,7 +1994,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 activeAuthEmailTab === 'welcome_listener'
                   ? '/discover'
                   : activeAuthEmailTab === 'password_reset'
-                  ? '/auth?mode=forgot_password'
+                  ? '/forgot-password'
                   : '/',
               securityNote: draft.securityNote,
               footerNote: draft.footerNote,
@@ -2364,7 +2363,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                                     activeAuthEmailTab === 'welcome_listener'
                                       ? '/discover'
                                       : activeAuthEmailTab === 'password_reset'
-                                      ? '/auth?mode=forgot_password'
+                                      ? '/forgot-password'
                                       : '/',
                                   securityNote: draft.securityNote,
                                   footerNote: draft.footerNote,
@@ -4496,10 +4495,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                           disabled={b.status === nextStatus}
                           onClick={async () => {
                             try {
+                              const updatedAt = new Date().toISOString();
                               await updateDoc(doc(db, 'bookings', b.id), {
                                 status: nextStatus,
-                                updatedAt: new Date().toISOString(),
+                                updatedAt,
                               });
+                              setBookings((prev) =>
+                                prev.map((row) =>
+                                  row.id === b.id ? { ...row, status: nextStatus, updatedAt } : row
+                                )
+                              );
                               showToast(`Booking marked as ${nextStatus}.`);
                             } catch (err) {
                               showToast(formatFirebaseError(err));

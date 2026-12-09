@@ -4,7 +4,7 @@
  * lock-screen push/periodic cadence notifications, and notification click navigation.
  */
 
-const CACHE_NAME = 'lowervibe-cache-v14';
+const CACHE_NAME = 'lowervibe-cache-v15';
 const CADENCE_STATE_CACHE_KEY = '/_lv_cadence_state.json';
 const PRECACHE_ASSETS = [
   '/',

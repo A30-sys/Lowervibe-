@@ -80,7 +80,7 @@ function warmCoreRouteModules() {
 }
 
 export function usePlatformSync() {
-  const { tracks, artists, refreshCatalog } = useAudio();
+  const { tracks, artists, refreshCatalog, refreshVisitMix } = useAudio();
   const { refreshUserProfile } = useAuth();
   const { refreshBanners } = useNotifications();
   const { isOnline, replayQueuedActions } = useOfflineQueue();
@@ -123,12 +123,16 @@ export function usePlatformSync() {
             refreshUserProfile(),
           ]);
 
+          if (options?.reason === 'pull' || options?.reason === 'button' || options?.reason === 'online') {
+            refreshVisitMix();
+          }
+
           setSharedSyncState(true, 'warming');
 
           const topTracks = [...tracks]
             .filter((t) => !t.isDraft && !t.isDeranked)
             .sort((a, b) => (b.plays || 0) - (a.plays || 0))
-            .slice(0, 6);
+            .slice(0, 8);
 
           const warmedArtworkCount = warmArtworkImages(topTracks.map((t) => t.coverArt));
           warmCoreRouteModules();
@@ -184,7 +188,7 @@ export function usePlatformSync() {
       sharedInFlight = run;
       return run;
     },
-    [artists.length, isOnline, refreshBanners, refreshCatalog, refreshUserProfile, replayQueuedActions, tracks]
+    [artists.length, isOnline, refreshBanners, refreshCatalog, refreshUserProfile, refreshVisitMix, replayQueuedActions, tracks]
   );
 
   return {

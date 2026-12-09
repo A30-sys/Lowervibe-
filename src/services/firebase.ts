@@ -26,7 +26,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       },
@@ -146,6 +146,33 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function isFirestoreInternalAssertionError(error: unknown): boolean {
+  const message = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    message.includes('internal assertion failed') &&
+    (message.includes('firestore') || message.includes('b815') || message.includes('ca9'))
+  );
+}
+
+const FS_ASSERTION_RELOAD_KEY = 'lv_fs_assertion_reload_ts_v1';
+
+export function recoverFromFirestoreInternalAssertion(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const lastTs = Number(window.sessionStorage.getItem(FS_ASSERTION_RELOAD_KEY) || '0');
+    const now = Date.now();
+    // Allow at most one automatic recovery reload per 60 seconds so it can never loop
+    if (!Number.isFinite(lastTs) || now - lastTs > 60_000) {
+      window.sessionStorage.setItem(FS_ASSERTION_RELOAD_KEY, String(now));
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 150);
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 export function isQuotaExceededError(error: unknown): boolean {

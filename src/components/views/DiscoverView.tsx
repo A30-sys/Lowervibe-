@@ -32,7 +32,7 @@ import { FirestoreGenre, GenreSortMode, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { formatTime, getTrackLikeCount, isTrackLikedByUser } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
-import { bumpVisitMixSeed, getVisitMixSeed, mixTracksForVisit } from '../../utils/mixEngine';
+import { bumpVisitMixSeed, getVisitMixSeed, mixTracksForVisit, pickFeaturedTrackForVisit } from '../../utils/mixEngine';
 import { getTrackSubTags, trackMatchesTag } from '../../utils/tags';
 import { useDayNightCadence } from '../../hooks/useDayNightCadence';
 import { TrackRowSkeleton } from '../common/LoadingSkeleton';
@@ -51,6 +51,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 }) => {
   const {
     tracks,
+    artists,
     isCatalogLoaded,
     currentTrack,
     isPlaying,
@@ -60,6 +61,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     savedTrackIds,
     toggleSaveTrack,
     selectedCountry,
+    visitSeed: audioVisitSeed,
     setActiveDetailTrack,
   } = useAudio();
 
@@ -130,8 +132,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const featuredRecord = useMemo(() => {
-    return publicTracks.find((t) => t.id === featuredVibe.trackId) || publicTracks[0];
-  }, [publicTracks, featuredVibe]);
+    const activeSeed = audioVisitSeed || visitSeed;
+    return (
+      pickFeaturedTrackForVisit(publicTracks, activeSeed, {
+        locationFilter: selectedCountry !== 'Global' ? selectedCountry : currentUser?.country,
+        artists,
+        preferAudioReady: true,
+      }).track || publicTracks[0]
+    );
+  }, [publicTracks, audioVisitSeed, visitSeed, selectedCountry, currentUser?.country, artists]);
 
   const rankedGenres = useMemo(
     () => getTrendingGenres(firestoreGenres, selectedCountry),

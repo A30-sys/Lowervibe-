@@ -385,7 +385,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
       ctaLabel =
         ctaLabel ||
         (isNy ? 'Konzani Mawu Achinsinsi' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.ctaLabel);
-      ctaUrl = input.ctaUrl || '/auth?mode=forgot_password';
+      ctaUrl = input.ctaUrl || '/forgot-password';
       securityNote =
         securityNote ||
         (isNy

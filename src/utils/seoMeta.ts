@@ -111,6 +111,22 @@ function setCanonicalLink(href: string): void {
   el.setAttribute('href', href);
 }
 
+function setHreflangLinks(href: string): void {
+  if (typeof document === 'undefined') return;
+  for (const lang of ['en', 'ny', 'x-default']) {
+    let el = document.head.querySelector(
+      `link[rel="alternate"][hreflang="${lang}"]`
+    ) as HTMLLinkElement | null;
+    if (!el) {
+      el = document.createElement('link');
+      el.setAttribute('rel', 'alternate');
+      el.setAttribute('hreflang', lang);
+      document.head.appendChild(el);
+    }
+    el.setAttribute('href', href);
+  }
+}
+
 function setStructuredData(payload: Record<string, unknown>): void {
   if (typeof document === 'undefined') return;
   let script = document.getElementById('lv-structured-data') as HTMLScriptElement | null;
@@ -308,6 +324,7 @@ export function applyArtistSeoMeta(artist: Artist, tracksCount = 0): void {
   clearDynamicMediaMetaTags();
   document.title = seo.title;
   setCanonicalLink(seo.canonicalUrl);
+  setHreflangLinks(seo.canonicalUrl);
   setMetaTag('name', 'description', seo.description);
   setMetaTag(
     'name',
@@ -322,6 +339,7 @@ export function applyArtistSeoMeta(artist: Artist, tracksCount = 0): void {
 
   setMetaTag('property', 'og:type', 'profile');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -469,6 +487,7 @@ export function applyTrackSeoMeta(track: Track, artist?: Artist | null): void {
   clearDynamicMediaMetaTags();
   document.title = seo.title;
   setCanonicalLink(seo.canonicalUrl);
+  setHreflangLinks(seo.canonicalUrl);
   setMetaTag('name', 'description', seo.description);
   setMetaTag(
     'name',
@@ -483,6 +502,7 @@ export function applyTrackSeoMeta(track: Track, artist?: Artist | null): void {
 
   setMetaTag('property', 'og:type', 'music.song');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -576,6 +596,7 @@ export function applyChartsSeoMeta(options?: {
   clearDynamicMediaMetaTags();
   document.title = title;
   setCanonicalLink(canonicalUrl);
+  setHreflangLinks(canonicalUrl);
   setMetaTag('name', 'description', description);
   setMetaTag(
     'name',
@@ -584,6 +605,7 @@ export function applyChartsSeoMeta(options?: {
   );
   setMetaTag('property', 'og:type', 'website');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', title);
   setMetaTag('property', 'og:description', description);
@@ -843,6 +865,7 @@ export function applyFounderSeoMeta(profile?: Partial<FounderProfile> | null): v
 
   document.title = seo.title;
   setCanonicalLink(seo.canonicalUrl);
+  setHreflangLinks(seo.canonicalUrl);
   setMetaTag('name', 'author', 'John Innocent George (brownjnr)');
   setMetaTag('name', 'description', seo.description);
   setMetaTag(
@@ -854,6 +877,7 @@ export function applyFounderSeoMeta(profile?: Partial<FounderProfile> | null): v
 
   setMetaTag('property', 'og:type', 'profile');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -886,6 +910,7 @@ export function applyAboutSeoMeta(profile?: Partial<FounderProfile> | null): voi
 
   document.title = seo.title;
   setCanonicalLink(seo.canonicalUrl);
+  setHreflangLinks(seo.canonicalUrl);
   setMetaTag('name', 'author', 'John Innocent George (brownjnr) — LOWERVIBE Media House');
   setMetaTag('name', 'description', seo.description);
   setMetaTag(
@@ -897,6 +922,7 @@ export function applyAboutSeoMeta(profile?: Partial<FounderProfile> | null): voi
 
   setMetaTag('property', 'og:type', 'website');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE Media House');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -1062,6 +1088,7 @@ export function applyAlbumSeoMeta(
   clearDynamicMediaMetaTags();
   document.title = seo.title;
   setCanonicalLink(seo.canonicalUrl);
+  setHreflangLinks(seo.canonicalUrl);
   setMetaTag('name', 'description', seo.description);
   setMetaTag(
     'name',
@@ -1072,6 +1099,7 @@ export function applyAlbumSeoMeta(
 
   setMetaTag('property', 'og:type', 'music.album');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -1233,18 +1261,22 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
 
   document.title = meta.title;
   setCanonicalLink(canonicalUrl);
+  setHreflangLinks(canonicalUrl);
   setMetaTag('name', 'description', meta.description);
   setMetaTag(
     'name',
     'robots',
-    isNoindex
-      ? 'noindex, nofollow'
+    isNoindex || (route === 'search' && Boolean(searchQuery.trim()))
+      ? isNoindex
+        ? 'noindex, nofollow'
+        : 'noindex, follow'
       : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
   );
   setMetaTag('name', 'keywords', DEFAULT_KEYWORDS);
 
   setMetaTag('property', 'og:type', 'website');
   setMetaTag('property', 'og:locale', 'en_US');
+  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', meta.title);
   setMetaTag('property', 'og:description', meta.description);
@@ -1334,7 +1366,37 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
                 ],
               },
             ]
-          : []),
+          : [
+              {
+                '@type': 'FAQPage',
+                mainEntity: [
+                  {
+                    '@type': 'Question',
+                    name: 'What is LOWERVIBE Music?',
+                    acceptedAnswer: {
+                      '@type': 'Answer',
+                      text: 'LOWERVIBE is an independent African music streaming and creator platform connecting listeners to Malawian, Afro-Fusion, Amapiano, Hip-Hop, and diaspora releases with offline saving and synced lyrics.',
+                    },
+                  },
+                  {
+                    '@type': 'Question',
+                    name: 'How can independent artists upload music on LOWERVIBE?',
+                    acceptedAnswer: {
+                      '@type': 'Answer',
+                      text: 'Musicians can apply in LOWERVIBE Creator Studio to publish singles, EPs, and full albums, sync LRC lyrics, view listener analytics, and receive monetization payouts.',
+                    },
+                  },
+                  {
+                    '@type': 'Question',
+                    name: 'Can I listen to LOWERVIBE songs offline?',
+                    acceptedAnswer: {
+                      '@type': 'Answer',
+                      text: 'Yes. Listeners can save tracks, albums, and playlists for offline playback directly inside the LOWERVIBE web app and installable PWA on mobile or desktop.',
+                    },
+                  },
+                ],
+              },
+            ]),
       ],
     });
   } else {

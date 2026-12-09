@@ -1,7 +1,9 @@
-import { Track } from '../types';
+import { Artist, Track } from '../types';
+import { matchesLocationFilter } from '../data/regions';
 
 const VISIT_SEED_SESSION_KEY = 'lowervibe_visit_mix_seed_v1';
 const LAST_LEAD_TRACKS_STORAGE_KEY = 'lowervibe_last_lead_tracks_v1';
+const RECENT_FEATURED_STORAGE_KEY = 'lowervibe_recent_featured_tracks_v1';
 
 let fallbackMemorySeed: number | null = null;
 
@@ -72,6 +74,31 @@ export function recordLeadTrackIds(ids: string[]): void {
   } catch {}
 }
 
+export function getRecentFeaturedTrackIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_FEATURED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordFeaturedTrackId(trackId: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = (trackId || '').trim();
+  if (!clean) return;
+  try {
+    const existing = getRecentFeaturedTrackIds().filter((id) => id !== clean);
+    const next = [clean, ...existing].slice(0, 12);
+    window.localStorage.setItem(RECENT_FEATURED_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+}
+
 /**
  * Deterministic Fisher-Yates shuffle using Mulberry32 PRNG for a given seed.
  */
@@ -92,6 +119,59 @@ export function seededShuffle<T>(items: readonly T[], seed: number): T[] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+/**
+ * Dynamically selects a Featured Track across ANY playable song in the catalog
+ * so every visit / refresh syncs a fresh pick without locking onto one song.
+ */
+export function pickFeaturedTrackForVisit(
+  tracks: readonly Track[],
+  seed: number,
+  options?: {
+    locationFilter?: string;
+    artists?: readonly Artist[];
+    preferAudioReady?: boolean;
+  }
+): { track: Track | null; matchedLocation: boolean } {
+  const active = tracks.filter((t) => !t.isDraft && !t.isDeranked);
+  if (active.length === 0) return { track: null, matchedLocation: false };
+
+  const audioReady = active.filter((t) => Boolean(t.audioUrl));
+  const fullPool = options?.preferAudioReady !== false && audioReady.length > 0 ? audioReady : active;
+
+  const recentSet = new Set(getRecentFeaturedTrackIds());
+  const cleanLocation = (options?.locationFilter || '').trim();
+  const hasLocation = Boolean(cleanLocation && cleanLocation !== 'Global');
+
+  let candidatePool = fullPool;
+  let matchedLocation = false;
+
+  if (hasLocation) {
+    const artistMap = new Map((options?.artists || []).map((a) => [a.id, a]));
+    const localTracks = fullPool.filter((tr) => {
+      if (matchesLocationFilter(tr.region, cleanLocation)) return true;
+      const art = artistMap.get(tr.artistId);
+      if (!art) return false;
+      return (
+        matchesLocationFilter(art.country, cleanLocation) ||
+        matchesLocationFilter(art.location, cleanLocation)
+      );
+    });
+    // Include local tracks cleanly, and if >1 songs exist avoid repeating the same single local song across visits
+    if (localTracks.length > 0) {
+      const unvisitedLocal = localTracks.filter((tr) => !recentSet.has(tr.id));
+      if (unvisitedLocal.length > 0 || localTracks.length > 1) {
+        candidatePool = localTracks;
+        matchedLocation = true;
+      }
+    }
+  }
+
+  const unvisited = candidatePool.filter((tr) => !recentSet.has(tr.id));
+  const poolToShuffle = unvisited.length > 0 ? unvisited : candidatePool;
+  const shuffled = seededShuffle(poolToShuffle, (seed ^ 0x9e3779b9) >>> 0);
+  return { track: shuffled[0] || fullPool[0] || null, matchedLocation };
 }
 
 /**

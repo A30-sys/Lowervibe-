@@ -17,6 +17,9 @@
     <meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <link rel="canonical" href="https://lowervibemusic.web.app/" />
+    <link rel="alternate" hreflang="en" href="https://lowervibemusic.web.app/" />
+    <link rel="alternate" hreflang="ny" href="https://lowervibemusic.web.app/" />
+    <link rel="alternate" hreflang="x-default" href="https://lowervibemusic.web.app/" />
 
     <!-- PWA Web App Manifest & Mobile Integration -->
     <link rel="manifest" href="/manifest.json" />
@@ -34,6 +37,8 @@
 
     <!-- OpenGraph / Social Cards -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="ny_MW" />
     <meta property="og:site_name" content="LOWERVIBE" />
     <meta property="og:title" content="LOWERVIBE — Stream Trending African Independent Music" />
     <meta
@@ -93,7 +98,41 @@
             "applicationCategory": "MusicApplication",
             "operatingSystem": "All",
             "url": "https://lowervibemusic.web.app/",
-            "description": "Stream independent music from Malawi, Nigeria, and across Africa. Discover new artists, save tracks offline, and support creators directly."
+            "description": "Stream independent music from Malawi, Nigeria, and across Africa. Discover new artists, save tracks offline, and support creators directly.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is LOWERVIBE Music?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "LOWERVIBE is an independent African music streaming and creator platform connecting listeners to Malawian, Afro-Fusion, Amapiano, Hip-Hop, and diaspora releases with offline saving and synced lyrics."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How can independent artists upload music on LOWERVIBE?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Musicians can apply in LOWERVIBE Creator Studio to publish singles, EPs, and full albums, sync LRC lyrics, view listener analytics, and receive monetization payouts."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I listen to LOWERVIBE songs offline?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Listeners can save tracks, albums, and playlists for offline playback directly inside the LOWERVIBE web app and installable PWA on mobile or desktop."
+                }
+              }
+            ]
           }
         ]
       }

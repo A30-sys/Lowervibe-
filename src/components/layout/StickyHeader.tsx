@@ -624,19 +624,18 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                     </div>
                   )}
 
-                  {/* OS & FCM Lock-Screen Push Prompt Bar */}
+                  {/* OS & Background Lock-Screen Push Prompt Bar */}
                   {(notifPermission === 'default' ||
                     (notifPermission === 'granted' &&
                       hasVapidKey &&
-                      Boolean(currentUser) &&
                       fcmStatus !== 'registered')) && (
                     <div className="px-4 py-2.5 bg-[var(--accent)]/10 border-b border-[var(--border)] flex items-center justify-between gap-2.5 text-xs shrink-0">
                       <span className="text-[var(--text)] font-medium leading-snug">
                         {notifPermission === 'granted'
-                          ? t('fcm_push_title', 'Connect lock-screen push alerts for closed-app releases')
+                          ? t('fcm_push_title', 'Connect background reminders even when Chrome is closed')
                           : t(
                               'enable_alerts_banner',
-                              'Enable device sound & OS alerts for releases & admin updates'
+                              'Enable background notifications for music reminders & releases even when Chrome is closed'
                             )}
                       </span>
                       <button
@@ -655,21 +654,22 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                                   newReleasesPush: true,
                                   payoutUpdatesPush: true,
                                   productNewsPush: true,
+                                  playlistUpdatesPush: true,
                                   soundEnabled: true,
                                 },
                               });
-                              if (currentUser && hasVapidKey) {
+                              if (hasVapidKey) {
                                 const res = await enablePushNotifications();
                                 if (res.ok) {
-                                  showToast(t('fcm_push_active', 'Lock-screen alerts active'), 'success');
+                                  showToast(t('fcm_push_active', 'Background lock-screen reminders active'), 'success');
                                 } else if (res.error) {
                                   showToast(res.error, 'info');
                                 }
                               }
                               void playNotificationSound('artist', { bypassCooldown: true });
                               void showDeviceNotification({
-                                title: 'LOWERVIBE lock-screen alerts enabled',
-                                body: 'You will receive morning-to-night music reminders and new release alerts even while your phone is locked.',
+                                title: 'LOWERVIBE reminders enabled',
+                                body: 'You will receive morning-to-night music reminders and new releases whenever you have internet — even when Chrome is closed.',
                                 url: '/discover',
                                 tag: 'lv-alerts-enabled',
                                 actionLabel: 'Listen',
