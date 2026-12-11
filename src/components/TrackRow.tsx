@@ -2,7 +2,9 @@ import {
   CheckCircle2,
   Heart,
   ListPlus,
+  Loader2,
   MessageSquare,
+  Pause,
   Play,
   Share2,
 } from 'lucide-react';
@@ -30,6 +32,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
   const {
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     togglePlayPause,
     setActiveShareTrack,
@@ -47,6 +50,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
 
   const isNy = language === 'ny';
   const isCurrent = currentTrack?.id === track.id;
+  const isLoadingThis = isCurrent && isBuffering;
   const isPlayingThis = isCurrent && isPlaying;
   const isLiked = isTrackLikedByUser(track, currentUser);
   const isSaved = (savedTrackIds || []).includes(track.id);
@@ -132,10 +136,16 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
         />
         <div
           className={`absolute inset-0 bg-black/45 flex items-center justify-center transition ${
-            isPlayingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            isPlayingThis || isLoadingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
-          <Play className="w-5 h-5 text-[var(--accent)] fill-[var(--accent)]" />
+          {isLoadingThis ? (
+            <Loader2 className="w-5 h-5 text-[var(--accent)] animate-lv-spin" />
+          ) : isPlayingThis ? (
+            <Pause className="w-5 h-5 text-[var(--accent)] fill-[var(--accent)]" />
+          ) : (
+            <Play className="w-5 h-5 text-[var(--accent)] fill-[var(--accent)]" />
+          )}
         </div>
       </div>
 

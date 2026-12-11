@@ -53,6 +53,7 @@ import {
   unlinkSignInProvider,
   updateUserProfileFields,
 } from '../services/authService';
+import { triggerLoginDetector } from '../services/emailService';
 import {
   ArtistApplication,
   DEFAULT_USER_SETTINGS,
@@ -120,7 +121,7 @@ interface AuthContextType {
   ) => Promise<{ success: boolean; error?: string; errorCode?: string; user?: User; needsVerification?: boolean }>;
   signInWithGoogle: (termsAccepted?: boolean) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
   resetPassword: (email: string, language?: 'en' | 'ny') => Promise<{ success: boolean; message: string }>;
-  resendVerification: () => Promise<{ success: boolean; error?: string }>;
+  resendVerification: () => Promise<{ success: boolean; error?: string; customSmtpHandled?: boolean }>;
   refreshEmailVerification: () => Promise<{ verified: boolean; error?: string }>;
   refreshUserProfile: () => Promise<boolean>;
   acceptLatestTerms: () => Promise<void>;
@@ -236,7 +237,7 @@ function mergeSettings(base: UserSettings, incoming?: Partial<UserSettings>): Us
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { themeMode, setThemeMode } = useTheme();
-  const { setLanguage } = useLanguage();
+  const { language, setLanguage } = useLanguage();
 
   const [currentUser, setCurrentUser] = useState<User | null>(() => readCachedUser());
   const [firebaseProviders, setFirebaseProviders] = useState<string[]>([]);
@@ -680,6 +681,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(userToSet);
       exitGuestMode();
       executePendingAction();
+      void triggerLoginDetector({
+        recipientName: userToSet.name,
+        loginMethod: 'Google Sign-In',
+        language,
+      });
       return { success: true };
     } catch (err) {
       return {
@@ -700,6 +706,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(res.user);
       exitGuestMode();
       executePendingAction();
+      void triggerLoginDetector({
+        recipientName: res.user.name,
+        loginMethod: 'Email & Password',
+        language,
+      });
       return { success: true, needsVerification: res.needsVerification };
     }
     return {

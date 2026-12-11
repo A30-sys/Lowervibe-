@@ -2342,15 +2342,16 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const mySessionId = ++playSessionIdRef.current;
     autoCrossfadedSessionRef.current = null;
     streamRecoveryAttemptedRef.current = null;
-    setIsBuffering(false);
 
     // Only hit IndexedDB when the track is known to be cached offline
     const isKnownOffline = offlineTrackIds.includes(track.id);
+    setIsBuffering(!isKnownOffline);
     const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(track.id) : null;
     if (playSessionIdRef.current !== mySessionId) return;
     if (!offlineBlobUrl && userSettings.dataSaver.streamWifiOnly) {
       const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
       if (conn?.type && conn.type === 'cellular') {
+        setIsBuffering(false);
         setPlaybackError('Stream on Wi-Fi only is turned on in Settings > Data & Storage.');
         return;
       }
@@ -2429,6 +2430,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const resolvedAudioUrl = offlineBlobUrl || track.audioUrl;
 
     if (!resolvedAudioUrl) {
+      setIsBuffering(false);
       setIsPlaying(false);
       pinPlayerSession({ isPlaying: false });
       setPlaybackError('This track does not have an audio file uploaded yet.');
@@ -2486,6 +2488,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (isPlaying) {
       audioEngine.pause();
+      setIsBuffering(false);
       setIsPlaying(false);
       pinPlayerSession({
         pinned: true,
@@ -2498,10 +2501,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setHasPlayedInSession(true);
       if (!audioEngine.getIsActive()) {
         const isKnownOffline = offlineTrackIds.includes(currentTrack.id);
+        setIsBuffering(!isKnownOffline);
         const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(currentTrack.id) : null;
         const resolvedAudioUrl = offlineBlobUrl || currentTrack.audioUrl;
 
         if (!resolvedAudioUrl) {
+          setIsBuffering(false);
           setIsPlaying(false);
           pinPlayerSession({ isPlaying: false });
           setPlaybackError('This track does not have an audio file available.');
@@ -3484,9 +3489,28 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!target || (!isOwnerUser && !isAdminUser)) {
       throw new Error('Permission denied: only the album owner or admin can edit this release.');
     }
-    const payload = { ...updates, updatedAt: new Date().toISOString() };
-    await updateDoc(doc(db, 'albums', albumId), payload);
-    setAlbums((prev) => prev.map((a) => (a.id === albumId ? { ...a, ...payload } : a)));
+    const {
+      id: _ignoreId,
+      uploadedByUserId: _ignoreUploader,
+      artistId: _ignoreArtistId,
+      createdAt: _ignoreCreatedAt,
+      plays: _ignorePlays,
+      likes: _ignoreLikes,
+      ...safeUpdates
+    } = updates;
+    const payload = { ...safeUpdates, updatedAt: new Date().toISOString() };
+    try {
+      await updateDoc(doc(db, 'albums', albumId), payload);
+      setAlbums((prev) => prev.map((a) => (a.id === albumId ? { ...a, ...payload } : a)));
+      addAuditLog(
+        'UPDATE_METADATA',
+        'album',
+        albumId,
+        `Updated album fields: ${Object.keys(safeUpdates).join(', ')}`
+      );
+    } catch (err) {
+      throw new Error(formatFirebaseError(err, 'Could not save album updates'));
+    }
   };
 
   const deleteAlbum = async (
@@ -3584,8 +3608,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateTrack = async (trackId: string, updates: Partial<Track>) => {
     const target = tracks.find((t) => t.id === trackId);
-    if (!target || !isUserOwnerOfTrack(target)) {
-      throw new Error('Permission denied: only the track owner can edit this song.');
+    const isAdminUser = isVerifiedAdminGoogleSession();
+    if (!target || (!isUserOwnerOfTrack(target) && !isAdminUser)) {
+      throw new Error('Permission denied: only the track owner or platform admin can edit this song.');
     }
     const {
       id: _ignoreId,

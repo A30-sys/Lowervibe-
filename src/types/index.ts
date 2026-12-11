@@ -298,7 +298,7 @@ export interface AuditLogEntry {
   id: string;
   adminEmail: string;
   action: string;
-  targetType: 'track' | 'artist' | 'claim' | 'payout' | 'featured_vibe' | 'system' | 'monetization';
+  targetType: 'track' | 'album' | 'artist' | 'claim' | 'payout' | 'featured_vibe' | 'system' | 'monetization';
   targetId: string;
   details: string;
   timestamp: string;

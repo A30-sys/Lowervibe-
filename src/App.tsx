@@ -48,6 +48,8 @@ import {
   isFirestoreInternalAssertionError,
   recoverFromFirestoreInternalAssertion,
 } from './services/firebase';
+import { AuthActionView } from './components/auth/AuthActionView';
+import { sendActivityHeartbeat } from './services/emailService';
 import { Track } from './types';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { usePinnedPlayerSession } from './utils/playerSessionStore';
@@ -342,6 +344,7 @@ function AppContent() {
 
   const {
     currentUser,
+    userSettings,
     isArtist,
     isAdmin,
     isGuestMode,
@@ -609,6 +612,34 @@ function AppContent() {
     };
   }, []);
 
+  // Record authenticated listener activity heartbeats for automatic comeback reminder digests
+  useEffect(() => {
+    if (!authReady || !currentUser?.id || !currentUser?.email) return;
+    const optedIn =
+      userSettings?.notifications?.productNewsPush !== false ||
+      userSettings?.notifications?.newReleasesPush !== false;
+
+    const ping = () => {
+      void sendActivityHeartbeat({
+        displayName: currentUser.name,
+        language,
+        followingArtistIds: currentUser.followingArtistIds || [],
+        optedInEmailReminders: optedIn,
+      });
+    };
+    ping();
+    const timer = window.setInterval(ping, 30 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [
+    authReady,
+    currentUser?.id,
+    currentUser?.email,
+    currentUser?.name,
+    language,
+    userSettings?.notifications?.productNewsPush,
+    userSettings?.notifications?.newReleasesPush,
+  ]);
+
   // Initialize analytics when cookie consent permits
   useEffect(() => {
     if (getCookieConsent() !== 'essential') {
@@ -759,6 +790,10 @@ function AppContent() {
       return <AdminLoginView />;
     }
     return <AdminAccessDeniedView />;
+  }
+
+  if (currentRoute.route === 'auth_action') {
+    return <AuthActionView />;
   }
 
   // Public exploration & listening works immediately without forcing login;

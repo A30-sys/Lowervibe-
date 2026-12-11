@@ -1,4 +1,4 @@
-import { Heart, Pause, Play, RefreshCw, Share2 } from 'lucide-react';
+import { Heart, Loader2, Pause, Play, Share2 } from 'lucide-react';
 import React, { useEffect, useMemo } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
@@ -28,12 +28,12 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
     artists,
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     togglePlayPause,
     setActiveShareTrack,
     selectedCountry,
     visitSeed,
-    refreshVisitMix,
   } = useAudio();
   const { currentUser, toggleLikeTrack } = useAuth();
   const { language, t } = useLanguage();
@@ -76,6 +76,7 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
   if (!featuredTrack) return null;
 
   const isCurrent = currentTrack?.id === featuredTrack.id;
+  const isCurrentLoading = isCurrent && isBuffering;
   const isCurrentPlaying = isCurrent && isPlaying;
   const isLiked = isTrackLikedByUser(featuredTrack, currentUser);
   const likeCount = getTrackLikeCount(featuredTrack);
@@ -127,17 +128,6 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
               className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--lv-violet)] hover:underline inline-block cursor-pointer"
             >
               {spotlightLabel} →
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                refreshVisitMix();
-              }}
-              aria-label={language === 'ny' ? 'Sinthani nyimbo yosankhidwa' : 'Sync another featured song'}
-              title={language === 'ny' ? 'Sinthani nyimbo yosankhidwa' : 'Sync another featured song'}
-              className="p-1.5 rounded-lg text-[var(--lv-muted)] hover:text-[var(--lv-accent-text)] hover:bg-[var(--lv-elevated)] transition cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -230,7 +220,12 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
               onClick={handlePlayHero}
               className="px-6 py-3 rounded-2xl bg-[var(--lv-accent)] text-[#0A0B0A] font-bold text-sm hover:brightness-95 active:scale-95 transition flex items-center gap-2 cursor-pointer min-h-[48px] shadow-md"
             >
-              {isCurrentPlaying ? (
+              {isCurrentLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-lv-spin text-[#0A0B0A]" />
+                  <span>{language === 'ny' ? 'Ikutsegula...' : 'Loading...'}</span>
+                </>
+              ) : isCurrentPlaying ? (
                 <>
                   <Pause className="w-4 h-4 fill-[#0A0B0A]" />
                   <span>{t('pause', 'Pause')}</span>

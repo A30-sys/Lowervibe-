@@ -433,6 +433,14 @@ class AudioEngine {
     this.activeUrl = null;
 
     outgoingEl.ontimeupdate = null;
+    outgoingEl.onloadstart = null;
+    outgoingEl.onwaiting = null;
+    outgoingEl.onstalled = null;
+    outgoingEl.onplaying = null;
+    outgoingEl.oncanplay = null;
+    outgoingEl.oncanplaythrough = null;
+    outgoingEl.onseeking = null;
+    outgoingEl.onseeked = null;
     outgoingEl.onended = null;
     outgoingEl.onerror = null;
     outgoingEl.onplay = null;
@@ -669,6 +677,10 @@ class AudioEngine {
     this.stallRecoveryAttempts = 0;
     this.lastActivePosition = startAtSeconds > 0 ? startAtSeconds : 0;
     this.clearStallWatchdog();
+    if (el.readyState < 3) {
+      this.bufferingActive = true;
+      this.onBufferingChange?.(true);
+    }
     this.setPlaybackRate(this.playbackRate);
 
     if (startAtSeconds > 0) {
@@ -686,6 +698,14 @@ class AudioEngine {
       }
     }
 
+    el.onloadstart = () => {
+      if (this.activeElement !== el || !this.isPlaying || el.ended) return;
+      if (el.readyState < 3 && !this.bufferingActive) {
+        this.bufferingActive = true;
+        this.onBufferingChange?.(true);
+      }
+    };
+
     el.ontimeupdate = () => {
       if (this.activeElement !== el) return;
       const curr = el.currentTime || 0;
@@ -693,7 +713,9 @@ class AudioEngine {
         this.stallRecoveryAttempts = 0;
       }
       this.lastActivePosition = curr;
-      this.clearStallWatchdog();
+      if (el.readyState >= 3 || curr > 0) {
+        this.clearStallWatchdog();
+      }
       this.incomingFadeStepFn?.();
       if (this.onTimeUpdate) {
         this.onTimeUpdate(curr, Number.isFinite(el.duration) ? el.duration : 0);
@@ -712,12 +734,32 @@ class AudioEngine {
       }
     };
 
+    el.onseeking = () => {
+      if (this.activeElement !== el || !this.isPlaying || el.ended) return;
+      if (el.readyState < 3 && !this.bufferingActive) {
+        this.bufferingActive = true;
+        this.onBufferingChange?.(true);
+      }
+    };
+
+    el.onseeked = () => {
+      if (this.activeElement !== el) return;
+      if (el.readyState >= 3) {
+        this.clearStallWatchdog();
+      }
+    };
+
     el.onplaying = () => {
       if (this.activeElement !== el) return;
       this.clearStallWatchdog();
     };
 
     el.oncanplay = () => {
+      if (this.activeElement !== el) return;
+      this.clearStallWatchdog();
+    };
+
+    el.oncanplaythrough = () => {
       if (this.activeElement !== el) return;
       this.clearStallWatchdog();
     };
@@ -860,17 +902,25 @@ class AudioEngine {
     if (this.activeElement && this.activeUrl) {
       const el = this.activeElement;
       this.isPlaying = true;
+      if (el.readyState < 3 && !this.bufferingActive) {
+        this.bufferingActive = true;
+        this.onBufferingChange?.(true);
+      }
       this.setElementGainImmediate(el, 1);
       el.volume = this.isMuted ? 0 : this.volume;
       el.play()
         .then(() => {
           if (this.activeElement === el) {
             this.isPlaying = true;
+            if (el.readyState >= 3) {
+              this.clearStallWatchdog();
+            }
           }
         })
         .catch((err) => {
           if (this.activeElement !== el) return;
           if (err && err.name === 'AbortError') return;
+          this.clearStallWatchdog();
           this.isPlaying = false;
           this.onExternalPlayState?.(false);
           if (err && err.name !== 'NotAllowedError') {
@@ -884,10 +934,14 @@ class AudioEngine {
     this.pause();
     if (this.activeElement) {
       this.activeElement.ontimeupdate = null;
+      this.activeElement.onloadstart = null;
       this.activeElement.onwaiting = null;
       this.activeElement.onstalled = null;
       this.activeElement.onplaying = null;
       this.activeElement.oncanplay = null;
+      this.activeElement.oncanplaythrough = null;
+      this.activeElement.onseeking = null;
+      this.activeElement.onseeked = null;
       this.activeElement.onended = null;
       this.activeElement.onerror = null;
       this.activeElement.onplay = null;

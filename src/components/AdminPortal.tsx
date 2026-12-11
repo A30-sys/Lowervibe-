@@ -15,6 +15,7 @@ import {
   Disc3,
   DollarSign,
   Download,
+  Edit3,
   ExternalLink,
   FileAudio,
   FileCheck,
@@ -122,14 +123,23 @@ import {
   setCachedStoragePoolConfig,
 } from '../services/uploadService';
 import { CANONICAL_GENRES, subscribeToFirestoreGenres } from '../services/genresService';
+import { normalizeGenreCategory } from '../utils/genreCategories';
 import { detectDefaultCountry } from '../data/regions';
 import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
 import { LowervibeBanner } from './common/LowervibeBanner';
 import { MoodSelectOrCustom } from './common/MoodSelectOrCustom';
 import { RegionSelect } from './common/RegionSelect';
 import {
+  AdminSmtpSettingsStatus,
+  clearAdminSmtpSettings,
   fetchAdminAuthEmailTemplates,
+  fetchAdminReminderEmailStatus,
+  fetchAdminSmtpSettings,
+  ReminderEmailsAdminStatus,
+  runAdminReminderEmails,
   saveAdminAuthEmailTemplates,
+  saveAdminSmtpSettings,
+  sendAdminSmtpTest,
   sendLowervibeServiceEmail,
 } from '../services/emailService';
 import {
@@ -162,6 +172,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     albums,
     artists,
     addNewTrack,
+    updateTrack,
+    updateAlbum,
     deleteTrack,
     deleteAlbum,
     playTrack,
@@ -243,6 +255,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [deletingArtistId, setDeletingArtistId] = useState<string | null>(null);
   const [verifyingArtistId, setVerifyingArtistId] = useState<string | null>(null);
   const [confirmPurgeCatalog, setConfirmPurgeCatalog] = useState(false);
+  const [editingGenreTrackId, setEditingGenreTrackId] = useState<string | null>(null);
+  const [trackGenreDraft, setTrackGenreDraft] = useState('');
+  const [isUpdatingTrackGenre, setIsUpdatingTrackGenre] = useState(false);
+  const [editingGenreAlbumId, setEditingGenreAlbumId] = useState<string | null>(null);
+  const [albumGenreDraft, setAlbumGenreDraft] = useState('');
+  const [syncAlbumTrackGenres, setSyncAlbumTrackGenres] = useState(true);
+  const [isUpdatingAlbumGenre, setIsUpdatingAlbumGenre] = useState(false);
 
   // Platform settings
   const [platformConfig, setPlatformConfig] = useState<AdminConfig>({
@@ -352,6 +371,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [isSavingAuthTemplates, setIsSavingAuthTemplates] = useState(false);
   const [isSendingTestAuthEmail, setIsSendingTestAuthEmail] = useState(false);
   const [copiedAuthHtml, setCopiedAuthHtml] = useState(false);
+  const [copiedFirebaseHtml, setCopiedFirebaseHtml] = useState(false);
+
+  // Live Gmail / Free SMTP Sender + Automatic Comeback Reminder Engine State
+  const [smtpStatus, setSmtpStatus] = useState<AdminSmtpSettingsStatus | null>(null);
+  const [showSmtpSetup, setShowSmtpSetup] = useState(false);
+  const [smtpHostInput, setSmtpHostInput] = useState('smtp.gmail.com');
+  const [smtpPortInput, setSmtpPortInput] = useState('465');
+  const [smtpUserInput, setSmtpUserInput] = useState('');
+  const [smtpPassInput, setSmtpPassInput] = useState('');
+  const [smtpFromInput, setSmtpFromInput] = useState('LOWERVIBE <odulamw@gmail.com>');
+  const [isSavingSmtp, setIsSavingSmtp] = useState(false);
+  const [isTestingRealSmtp, setIsTestingRealSmtp] = useState(false);
+  const [smtpActionFeedback, setSmtpActionFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [reminderStatus, setReminderStatus] = useState<ReminderEmailsAdminStatus | null>(null);
+  const [reminderTestEmail, setReminderTestEmail] = useState('');
+  const [isRunningReminders, setIsRunningReminders] = useState(false);
+  const [reminderFeedback, setReminderFeedback] = useState<string | null>(null);
 
   const isVerifiedAdminSession = Boolean(
     isVerifiedAdminGoogleSession(auth.currentUser) && (auth.currentUser?.emailVerified || emailVerified)
@@ -363,15 +402,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     if (!fbUser || !isVerifiedAdminSession) return;
     setIsLoadingAuthTemplates(true);
     setAuthEmailLoadError(null);
-    void fetchAdminAuthEmailTemplates().then((res) => {
+    void Promise.all([
+      fetchAdminAuthEmailTemplates(),
+      fetchAdminSmtpSettings(),
+      fetchAdminReminderEmailStatus(),
+    ]).then(([tmplRes, smtpRes, remRes]) => {
       if (!active) return;
       setIsLoadingAuthTemplates(false);
-      if (res.ok) {
-        setAuthEmailTemplates(res.templates);
-        setAuthEmailSmtpConfigured(res.smtpConfigured);
+      if (tmplRes.ok) {
+        setAuthEmailTemplates(tmplRes.templates);
+        setAuthEmailSmtpConfigured(tmplRes.smtpConfigured);
         setAuthEmailLoadError(null);
       } else {
-        setAuthEmailLoadError(res.error || 'Could not load auth email templates.');
+        setAuthEmailLoadError(tmplRes.error || 'Could not load auth email templates.');
+      }
+      if (smtpRes.ok) {
+        setSmtpStatus(smtpRes);
+        if (smtpRes.host) setSmtpHostInput(smtpRes.host);
+        if (smtpRes.port) setSmtpPortInput(String(smtpRes.port));
+        if (smtpRes.fromAddress) setSmtpFromInput(smtpRes.fromAddress);
+      }
+      if (remRes.ok) {
+        setReminderStatus(remRes);
       }
     });
     return () => {
@@ -705,7 +757,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         } catch {}
       }
 
-      const finalGenre = uploadGenre.trim() || 'Afro Chillout';
+      const finalGenre = normalizeGenreCategory(uploadGenre.trim() || 'Afro Chillout');
       await upsertGenre(finalGenre, { region: uploadRegion || 'Global' });
 
       const parsedDuration = parseDurationInput(uploadDuration);
@@ -1959,7 +2011,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             )}
           </form>
 
-          {/* Signup & Password Reset Email Templates Studio ($0 Free) */}
+          {/* Signup, Login Detector, Password Reset & Automatic Comeback Emails Studio */}
           {(() => {
             const draft = authEmailTemplates[activeAuthEmailTab];
             const updateDraftField = (
@@ -1995,6 +2047,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   ? '/discover'
                   : activeAuthEmailTab === 'password_reset'
                   ? '/forgot-password'
+                  : activeAuthEmailTab === 'login_alert'
+                  ? '/account'
                   : '/',
               securityNote: draft.securityNote,
               footerNote: draft.footerNote,
@@ -2002,13 +2056,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               code: activeAuthEmailTab === 'otp_verification' && !authEmailFirebaseMode ? '482910' : undefined,
               codeExpiresMinutes: 10,
               firebasePlaceholderMode: authEmailFirebaseMode,
+              ...(activeAuthEmailTab === 'login_alert'
+                ? {
+                    loginDevice: 'Chrome on Android',
+                    loginBrowser: 'Chrome Mobile',
+                    loginLocation: 'Blantyre, Malawi',
+                    loginMethod: 'Email & Password',
+                    loginTime: new Date().toUTCString().replace('GMT', 'UTC'),
+                  }
+                : {}),
             });
 
             const authTemplateTabs: Array<{ id: AuthEmailTemplateId; label: string; desc: string }> = [
               {
                 id: 'otp_verification',
                 label: 'Signup Verification',
-                desc: 'Sent immediately after account registration (6-digit code & link).',
+                desc: 'Sent immediately after account registration (6-digit code).',
               },
               {
                 id: 'welcome_listener',
@@ -2020,20 +2083,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                 label: 'Password Reset',
                 desc: 'Brand-matched reset email & Firebase Console %LINK% export.',
               },
+              {
+                id: 'login_alert',
+                label: 'Login Detector Alert',
+                desc: 'Sent automatically whenever a new device or browser signs in.',
+              },
             ];
 
             const accentPresets = ['#C6FF4A', '#8B6EFF', '#10B981', '#F59E0B', '#EF4444'];
+            const isRealSmtpLive = Boolean(smtpStatus?.configured ?? authEmailSmtpConfigured);
 
             return (
-              <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
+              <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
                     <h3 className="text-base font-bold font-heading text-[var(--text)] flex items-center gap-2">
                       <Mail className="w-4 h-4 text-[var(--accent-text)]" />
-                      <span>Automatic Email Delivery</span>
+                      <span>Automatic Email Delivery &amp; Security Studio</span>
                     </h3>
                     <p className="text-xs text-[var(--text-muted)] max-w-2xl leading-relaxed">
-                      Every verification code, welcome message, password reset notice, artist review update, and payout update sends automatically when a user needs it — zero manual work required.
+                      Connect a real Gmail App Password or free SMTP relay once, and every 6-digit OTP code, welcome email, password reset notice, Login Detector alert, and 72-hour comeback music reminder delivers straight to users&apos; Gmail inboxes automatically.
                     </p>
                   </div>
 
@@ -2042,25 +2111,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border ${
                         authEmailLoadError
                           ? 'bg-[var(--danger)]/10 border-[var(--danger)]/35 text-[var(--danger)]'
-                          : authEmailSmtpConfigured
+                          : isRealSmtpLive
                           ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
-                          : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--accent-text)]'
+                          : 'bg-amber-500/10 border-amber-500/35 text-amber-400'
                       }`}
                     >
                       {isLoadingAuthTemplates
                         ? 'Checking...'
                         : authEmailLoadError
                         ? 'Template Sync Issue'
-                        : authEmailSmtpConfigured
-                        ? 'Custom SMTP Active'
-                        : 'Free Auto-Delivery Ready'}
+                        : isRealSmtpLive
+                        ? `Gmail / SMTP Connected (${smtpStatus?.source === 'env' ? 'Env' : 'Saved'})`
+                        : 'SMTP Not Connected (Test Sandbox)'}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowSmtpSetup((prev) => !prev)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Server className="w-3.5 h-3.5" />
+                      <span>{showSmtpSetup ? 'Hide Gmail SMTP' : isRealSmtpLive ? 'Manage Gmail SMTP' : 'Connect Gmail Inbox'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setShowEmailTemplateCustomizer((prev) => !prev)}
                       className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <span>{showEmailTemplateCustomizer ? 'Hide Wording & Preview' : 'Customize Wording & Colors'}</span>
+                      <span>{showEmailTemplateCustomizer ? 'Hide Wording & Preview' : 'Customize Templates & Preview'}</span>
                       {showEmailTemplateCustomizer ? (
                         <ChevronUp className="w-3.5 h-3.5" />
                       ) : (
@@ -2070,32 +2147,463 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   </div>
                 </div>
 
+                {!isRealSmtpLive && !showSmtpSetup && (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-xs text-[var(--text)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-amber-300">
+                        Action Needed for Real Gmail Inbox Delivery
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Without live SMTP credentials, server emails go to Ethereal preview links and Firebase Auth uses its plain-text default template. Tap &ldquo;Connect Gmail Inbox&rdquo; to enter your Gmail App Password once (free 500 emails/day).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowSmtpSetup(true)}
+                      className="px-3.5 py-2 rounded-xl bg-amber-400 text-neutral-950 font-bold text-xs shrink-0 cursor-pointer"
+                    >
+                      Setup Gmail SMTP
+                    </button>
+                  </div>
+                )}
+
+                {/* Live Gmail / SMTP Connection Panel */}
+                {showSmtpSetup && (
+                  <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-strong)] space-y-4 lv-fade-slide-up">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-[var(--text)]">
+                          Gmail / Free SMTP Live Sender Setup
+                        </h4>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Encrypted AES-256-GCM on the server. Never exposed to users or Firestore.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSmtpHostInput('smtp.gmail.com');
+                            setSmtpPortInput('465');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer"
+                        >
+                          Gmail App Password
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSmtpHostInput('smtp-relay.brevo.com');
+                            setSmtpPortInput('587');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer"
+                        >
+                          Brevo (300/day Free)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSmtpHostInput('smtp.resend.com');
+                            setSmtpPortInput('465');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer"
+                        >
+                          Resend (100/day Free)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">SMTP Host</label>
+                        <input
+                          type="text"
+                          value={smtpHostInput}
+                          onChange={(e) => setSmtpHostInput(e.target.value)}
+                          placeholder="smtp.gmail.com"
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">Port</label>
+                        <input
+                          type="number"
+                          value={smtpPortInput}
+                          onChange={(e) => setSmtpPortInput(e.target.value)}
+                          placeholder="465"
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                          Gmail / SMTP Username
+                        </label>
+                        <input
+                          type="text"
+                          value={smtpUserInput}
+                          onChange={(e) => setSmtpUserInput(e.target.value)}
+                          placeholder={smtpStatus?.userMasked || 'odulamw@gmail.com'}
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                          16-Char App Password
+                        </label>
+                        <input
+                          type="password"
+                          value={smtpPassInput}
+                          onChange={(e) => setSmtpPassInput(e.target.value)}
+                          placeholder="xxxx xxxx xxxx xxxx"
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs items-end">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-mono text-[var(--text-muted)] block">
+                          Sender Display Name &amp; Email (From)
+                        </label>
+                        <input
+                          type="text"
+                          value={smtpFromInput}
+                          onChange={(e) => setSmtpFromInput(e.target.value)}
+                          placeholder="LOWERVIBE <odulamw@gmail.com>"
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isSavingSmtp}
+                          onClick={async () => {
+                            setSmtpActionFeedback(null);
+                            if (!smtpHostInput.trim() || !smtpUserInput.trim() || !smtpPassInput.trim()) {
+                              setSmtpActionFeedback({
+                                ok: false,
+                                message: 'Enter SMTP Host, Gmail address, and 16-character App Password first.',
+                              });
+                              return;
+                            }
+                            setIsSavingSmtp(true);
+                            const res = await saveAdminSmtpSettings({
+                              host: smtpHostInput.trim(),
+                              port: Number(smtpPortInput) || 465,
+                              user: smtpUserInput.trim(),
+                              pass: smtpPassInput.trim(),
+                              fromAddress: smtpFromInput.trim(),
+                            });
+                            setIsSavingSmtp(false);
+                            if (res.ok) {
+                              setSmtpPassInput('');
+                              setAuthEmailSmtpConfigured(true);
+                              const refreshed = await fetchAdminSmtpSettings();
+                              if (refreshed.ok) setSmtpStatus(refreshed);
+                              setSmtpActionFeedback({
+                                ok: true,
+                                message: `Verified and connected live SMTP (${res.userMasked || smtpUserInput.trim()}).`,
+                              });
+                              showToast('Live Gmail SMTP connected!');
+                            } else {
+                              setSmtpActionFeedback({
+                                ok: false,
+                                message: res.error || 'Could not verify SMTP credentials.',
+                              });
+                            }
+                          }}
+                          className="min-h-[38px] px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingSmtp ? 'Verifying...' : 'Verify & Connect SMTP'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isTestingRealSmtp || !isRealSmtpLive}
+                          onClick={async () => {
+                            const target = authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
+                            setIsTestingRealSmtp(true);
+                            setSmtpActionFeedback(null);
+                            const res = await sendAdminSmtpTest({
+                              to: target,
+                              templateId: activeAuthEmailTab,
+                              language: 'en',
+                            });
+                            setIsTestingRealSmtp(false);
+                            const refreshed = await fetchAdminSmtpSettings();
+                            if (refreshed.ok) setSmtpStatus(refreshed);
+                            setSmtpActionFeedback({
+                              ok: res.ok,
+                              message: res.ok
+                                ? `Delivered live test (${activeAuthEmailTab}) to ${target}!`
+                                : res.error || 'Live SMTP delivery failed.',
+                            });
+                          }}
+                          className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] font-semibold text-xs text-[var(--text)] cursor-pointer disabled:opacity-45"
+                        >
+                          {isTestingRealSmtp ? 'Sending...' : 'Send Real Gmail Test'}
+                        </button>
+
+                        {smtpStatus?.source === 'saved' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await clearAdminSmtpSettings();
+                              if (res.ok) {
+                                const refreshed = await fetchAdminSmtpSettings();
+                                setSmtpStatus(refreshed);
+                                setAuthEmailSmtpConfigured(refreshed.configured);
+                                setSmtpActionFeedback({
+                                  ok: true,
+                                  message: 'Saved SMTP credentials disconnected.',
+                                });
+                              }
+                            }}
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--danger)]/40 text-xs font-semibold text-[var(--danger)] cursor-pointer"
+                          >
+                            Disconnect
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {smtpActionFeedback && (
+                      <div
+                        className={`p-3 rounded-xl border text-xs ${
+                          smtpActionFeedback.ok
+                            ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                            : 'bg-[var(--danger)]/10 border-[var(--danger)]/35 text-[var(--danger)]'
+                        }`}
+                      >
+                        {smtpActionFeedback.message}
+                      </div>
+                    )}
+
+                    {smtpStatus?.lastError && !smtpActionFeedback && (
+                      <div className="p-3 rounded-xl bg-[var(--danger)]/10 border border-[var(--danger)]/35 text-xs text-[var(--danger)]">
+                        Last SMTP error: {smtpStatus.lastError}
+                      </div>
+                    )}
+
+                    {smtpStatus?.recentDeliveryLogs && smtpStatus.recentDeliveryLogs.length > 0 && (
+                      <div className="space-y-1.5 pt-1 border-t border-[var(--border)]">
+                        <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                          Recent Server Email Deliveries ({smtpStatus.recentDeliveryLogs.length})
+                        </div>
+                        <div className="space-y-1 max-h-36 overflow-y-auto">
+                          {smtpStatus.recentDeliveryLogs.slice(0, 8).map((logItem) => (
+                            <div
+                              key={logItem.id}
+                              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="font-mono text-[var(--text)]">
+                                {logItem.templateId} → {logItem.recipientMasked}
+                              </span>
+                              <span
+                                className={`font-mono ${
+                                  logItem.ok ? 'text-emerald-400' : 'text-[var(--danger)]'
+                                }`}
+                              >
+                                {logItem.ok ? `OK (${logItem.mode})` : `FAIL: ${logItem.error || logItem.mode}`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Quick Automatic Triggers Summary */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
                   <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
                     <div>
-                      <div className="font-bold text-[var(--text)]">Signups &amp; Security Codes</div>
+                      <div className="font-bold text-[var(--text)]">6-Digit OTP Verification</div>
                       <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                        Sends automatically the instant someone registers or verifies.
+                        Sends automatically on signup (suppresses plain-text link once SMTP is connected).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-[var(--text)]">Login Detector Alerts</div>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        Emails + alerts listeners whenever an unrecognized device or browser signs in.
                       </p>
                     </div>
                   </div>
                   <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
                     <div>
-                      <div className="font-bold text-[var(--text)]">Password Resets</div>
+                      <div className="font-bold text-[var(--text)]">In-App Reset &amp; Verify</div>
                       <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                        Delivers reset link and LOWERVIBE security confirmation automatically.
+                        Custom /auth/action screen handles reset &amp; verify codes natively inside LOWERVIBE.
                       </p>
                     </div>
                   </div>
                   <div className="p-3 rounded-2xl bg-[var(--surface-2)]/70 border border-[var(--border)] flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    <Bell className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
                     <div>
-                      <div className="font-bold text-[var(--text)]">Creator &amp; Payout Notices</div>
+                      <div className="font-bold text-[var(--text)]">72h Comeback Reminders</div>
                       <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                        Triggers automatically whenever you approve artists or payouts.
+                        Auto-invites away listeners back with your latest catalog track every 72h.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Automatic User Comeback Reminder Engine Card */}
+                <div className="p-4 rounded-2xl bg-[var(--surface-2)]/60 border border-[var(--border)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1">
+                    <div className="font-bold text-[var(--text)] flex items-center gap-2">
+                      <span>Automatic Listener Comeback Reminders</span>
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--surface)] border border-[var(--border)] text-[10px] font-mono text-[var(--text-muted)]">
+                        72h away · 120h cooldown
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {reminderStatus
+                        ? `${reminderStatus.trackedUsers} active listener(s) tracked • ${reminderStatus.optedInCount} opted in • ${reminderStatus.eligibleNow} eligible now • ${reminderStatus.totalSentCount} reminder(s) sent`
+                        : 'Tracking authenticated listener activity automatically.'}
+                      {reminderStatus?.lastRunAt
+                        ? ` • Last check ${new Date(reminderStatus.lastRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                        : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="email"
+                      value={reminderTestEmail}
+                      onChange={(e) => setReminderTestEmail(e.target.value)}
+                      placeholder={PRIMARY_ADMIN_EMAIL}
+                      aria-label="Comeback reminder test email"
+                      className="w-48 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isRunningReminders}
+                      onClick={async () => {
+                        setIsRunningReminders(true);
+                        setReminderFeedback(null);
+                        const target = reminderTestEmail.trim() || PRIMARY_ADMIN_EMAIL;
+                        const res = await runAdminReminderEmails({ testTo: target, language: 'en' });
+                        setIsRunningReminders(false);
+                        const fresh = await fetchAdminReminderEmailStatus();
+                        if (fresh.ok) setReminderStatus(fresh);
+                        setReminderFeedback(
+                          res.ok
+                            ? `Sent sample Comeback Reminder email to ${target}.`
+                            : res.error || 'Could not send test reminder email.'
+                        );
+                      }}
+                      className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] cursor-pointer disabled:opacity-50"
+                    >
+                      Test Comeback Email
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRunningReminders}
+                      onClick={async () => {
+                        setIsRunningReminders(true);
+                        setReminderFeedback(null);
+                        const res = await runAdminReminderEmails({ force: true });
+                        setIsRunningReminders(false);
+                        const fresh = await fetchAdminReminderEmailStatus();
+                        if (fresh.ok) setReminderStatus(fresh);
+                        setReminderFeedback(
+                          res.ok
+                            ? `Batch completed: checked ${res.checked ?? 0}, sent ${res.sent ?? 0}.`
+                            : res.error || 'Batch did not run (connect SMTP first).'
+                        );
+                      }}
+                      className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      Run Eligible Batch
+                    </button>
+                  </div>
+                </div>
+
+                {reminderFeedback && (
+                  <div className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]">
+                    {reminderFeedback}
+                  </div>
+                )}
+
+                {/* 3-Step Interactive Checklist to Finish Gmail & Firebase Console Setup */}
+                <div className="p-4 rounded-2xl bg-[var(--surface-2)]/50 border border-[var(--border)] space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-[var(--text)]">
+                      Finish Setting Up Real Gmail Auth Emails (3 Quick Steps)
+                    </div>
+                    <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                      Action URL: {origin}/auth/action
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+                      <div className="font-bold text-[var(--text)] flex items-center justify-between gap-2">
+                        <span>1. Connect Gmail SMTP</span>
+                        <span className={`text-[10px] font-mono ${isRealSmtpLive ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {isRealSmtpLive ? 'DONE' : 'PENDING'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        In your Google Account Security turn on 2-Step Verification, create a 16-character App Password, then click &ldquo;Connect Gmail Inbox&rdquo; above and verify <span className="font-mono">smtp.gmail.com:465</span>.
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+                      <div className="font-bold text-[var(--text)]">2. Paste HTML in Firebase Console</div>
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        Open Firebase Console → Authentication → Templates, switch Email Verification &amp; Password Reset to HTML, paste the <span className="font-mono">%LINK%</span> templates, and set Action URL to <span className="font-mono">{origin}/auth/action</span>.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cfg = authEmailTemplates.password_reset;
+                            const htmlOut = renderLowervibeEmail({
+                              templateId: 'password_reset',
+                              origin,
+                              recipientName: 'Listener',
+                              recipientEmail: '%EMAIL%',
+                              eyebrow: cfg.eyebrow,
+                              subject: cfg.subject,
+                              headline: cfg.headline,
+                              bodyParagraphs: [cfg.introText],
+                              ctaLabel: cfg.ctaLabel,
+                              ctaUrl: '/',
+                              securityNote: cfg.securityNote,
+                              footerNote: cfg.footerNote,
+                              accentHex: sanitizeHexColor(cfg.accentHex, '#C6FF4A'),
+                              firebasePlaceholderMode: true,
+                            });
+                            navigator.clipboard?.writeText(htmlOut.html).catch(() => {});
+                            showToast('Copied Password Reset %LINK% HTML for Firebase Console.');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-bold text-[var(--text)] cursor-pointer"
+                        >
+                          Copy Reset %LINK% HTML
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(`${origin}/auth/action`).catch(() => {});
+                            showToast(`Copied Action URL: ${origin}/auth/action`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+                        >
+                          Copy Action URL
+                        </button>
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+                      <div className="font-bold text-[var(--text)]">3. Configure Gmail &amp; Test Live</div>
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        Also allow <span className="font-mono">{typeof window !== 'undefined' ? window.location.hostname : 'your domain'}</span> under Firebase Authentication → Settings → Authorized domains, then click &ldquo;Send Real Gmail Test&rdquo;.
                       </p>
                     </div>
                   </div>
@@ -2105,27 +2613,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   <div className="pt-3 border-t border-[var(--border)] space-y-5 lv-fade-slide-up">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--text-muted)]">
-                        Optional: personalize headlines, colors, or send yourself a sample email.
+                        Customize wording, accent color, preview live Gmail layout, or export HTML for Firebase Console Templates.
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthEmailTemplates((prev) => ({
-                            ...prev,
-                            [activeAuthEmailTab]: {
-                              ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[activeAuthEmailTab],
-                            },
-                          }));
-                          showToast('Reset current message to default wording.');
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
-                      >
-                        Reset Default Wording
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)] cursor-pointer px-2.5 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+                          <input
+                            type="checkbox"
+                            checked={authEmailFirebaseMode}
+                            onChange={(e) => setAuthEmailFirebaseMode(e.target.checked)}
+                            className="accent-[var(--accent)]"
+                          />
+                          <span>Firebase %LINK% Mode</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthEmailTemplates((prev) => ({
+                              ...prev,
+                              [activeAuthEmailTab]: {
+                                ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[activeAuthEmailTab],
+                              },
+                            }));
+                            showToast('Reset current message to default wording.');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+                        >
+                          Reset Default Wording
+                        </button>
+                      </div>
                     </div>
 
                     {/* Template Tabs */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                       {authTemplateTabs.map((tab) => {
                         const active = activeAuthEmailTab === tab.id;
                         return (
@@ -2135,6 +2654,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                             onClick={() => {
                               setActiveAuthEmailTab(tab.id);
                               setCopiedAuthHtml(false);
+                              setCopiedFirebaseHtml(false);
                               setLastSampleEmailResult(null);
                             }}
                             className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
@@ -2282,14 +2802,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                       <div className="space-y-3 flex flex-col">
                         <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--text-muted)] px-1">
                           <span className="truncate">Subject: {renderedAuthEmail.subject}</span>
-                          <span className="shrink-0">Live Preview</span>
+                          <span className="shrink-0">Gmail Executive Preview</span>
                         </div>
 
                         <iframe
                           sandbox=""
                           title={`LOWERVIBE ${activeAuthEmailTab} preview`}
                           srcDoc={renderedAuthEmail.html}
-                          className="w-full h-[420px] rounded-2xl border border-[var(--border)] bg-[#080908] flex-1"
+                          className="w-full h-[440px] rounded-2xl border border-[var(--border)] bg-[#F2F4F0] flex-1"
                         />
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -2319,7 +2839,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               navigator.clipboard?.writeText(renderedAuthEmail.html).catch(() => {});
                               setCopiedAuthHtml(true);
                               setTimeout(() => setCopiedAuthHtml(false), 2000);
-                              showToast('Copied email template.');
+                              showToast('Copied email HTML.');
                             }}
                             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
                           >
@@ -2329,6 +2849,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               <Copy className="w-3.5 h-3.5 text-[var(--accent-text)]" />
                             )}
                             <span>{copiedAuthHtml ? 'Copied' : 'Copy Design'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const firebaseRendered = renderLowervibeEmail({
+                                templateId: activeAuthEmailTab,
+                                origin,
+                                recipientName: 'Listener',
+                                recipientEmail: '%EMAIL%',
+                                eyebrow: draft.eyebrow,
+                                subject: draft.subject,
+                                headline: draft.headline,
+                                bodyParagraphs: [draft.introText],
+                                ctaLabel: draft.ctaLabel,
+                                ctaUrl: '/',
+                                securityNote: draft.securityNote,
+                                footerNote: draft.footerNote,
+                                accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
+                                firebasePlaceholderMode: true,
+                              });
+                              navigator.clipboard?.writeText(firebaseRendered.html).catch(() => {});
+                              setCopiedFirebaseHtml(true);
+                              setTimeout(() => setCopiedFirebaseHtml(false), 2500);
+                              showToast('Copied Firebase Console %LINK% HTML template.');
+                            }}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedFirebaseHtml ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                            )}
+                            <span>
+                              {copiedFirebaseHtml
+                                ? 'Copied %LINK% HTML!'
+                                : 'Copy Firebase Console HTML (%LINK%)'}
+                            </span>
                           </button>
                         </div>
 
@@ -2364,11 +2922,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                                       ? '/discover'
                                       : activeAuthEmailTab === 'password_reset'
                                       ? '/forgot-password'
+                                      : activeAuthEmailTab === 'login_alert'
+                                      ? '/account'
                                       : '/',
                                   securityNote: draft.securityNote,
                                   footerNote: draft.footerNote,
                                   accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
                                   code: activeAuthEmailTab === 'otp_verification' ? '482910' : undefined,
+                                  ...(activeAuthEmailTab === 'login_alert'
+                                    ? {
+                                        loginDevice: 'Chrome on Android',
+                                        loginBrowser: 'Chrome Mobile',
+                                        loginLocation: 'Blantyre, Malawi',
+                                        loginMethod: 'Email & Password',
+                                        loginTime: new Date().toUTCString().replace('GMT', 'UTC'),
+                                      }
+                                    : {}),
                                 },
                               });
                               setIsSendingTestAuthEmail(false);
@@ -2381,7 +2950,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               }
                               showToast(
                                 res.ok
-                                  ? `Sample email sent to ${targetEmail}.`
+                                  ? `Sample email dispatched to ${targetEmail} (${res.mode === 'smtp' ? 'Gmail/SMTP' : 'Test Sandbox'}).`
                                   : res.error || 'Could not send sample email.'
                               );
                             }}
@@ -2395,8 +2964,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         {lastSampleEmailResult && (
                           <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span className="text-[var(--text-muted)]">
-                              Delivered to <strong className="text-[var(--text)]">{lastSampleEmailResult.to}</strong>{' '}
-                              ({lastSampleEmailResult.mode === 'smtp' ? 'SMTP' : 'Free Auto-Delivery'})
+                              Dispatched to <strong className="text-[var(--text)]">{lastSampleEmailResult.to}</strong>{' '}
+                              ({lastSampleEmailResult.mode === 'smtp' ? 'Live Gmail / SMTP' : 'Test Sandbox — connect SMTP for real Gmail'})
                             </span>
                             {lastSampleEmailResult.previewUrl && (
                               <a
@@ -2406,7 +2975,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                                 className="inline-flex items-center gap-1 text-[var(--accent-text)] font-bold hover:underline"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
-                                <span>Open Delivered Email Preview</span>
+                                <span>Open Sandbox Email Preview</span>
                               </a>
                             )}
                           </div>
@@ -3076,71 +3645,168 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   return (
                     <div
                       key={album.id}
-                      className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-3"
+                      className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5"
                     >
-                      <img
-                        src={album.coverArt || LOWERVIBE_ICON_ARTWORK}
-                        alt={album.title}
-                        referrerPolicy="no-referrer"
-                        className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[var(--border)]"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-xs font-bold text-[var(--text)] truncate">{album.title}</div>
-                        <div className="text-[11px] text-[var(--text-muted)] truncate">
-                          {album.artistName} · {album.albumType.toUpperCase()} · {albumTracks.length || album.trackCount || album.trackIds.length} tracks
-                        </div>
-                        <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
-                          {albumTracks.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => playTrackList(albumTracks, 0)}
-                              className="px-2 py-1 rounded-lg bg-[var(--accent)]/15 text-[var(--accent-text)] text-[10px] font-bold cursor-pointer"
-                            >
-                              Play
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/albums/${album.id}`)}
-                            className="px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                            title="Open SEO Album Page"
-                          >
-                            <ExternalLink className="w-2.5 h-2.5" />
-                            <span>Album Page</span>
-                          </button>
-                          {confirmDeleteAlbumId === album.id ? (
-                            <>
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={album.coverArt || LOWERVIBE_ICON_ARTWORK}
+                          alt={album.title}
+                          referrerPolicy="no-referrer"
+                          className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[var(--border)]"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-xs font-bold text-[var(--text)] truncate">{album.title}</div>
+                          <div className="text-[11px] text-[var(--text-muted)] truncate">
+                            {album.artistName} · {album.albumType.toUpperCase()} · {album.genre || 'Afro-Fusion'} · {albumTracks.length || album.trackCount || album.trackIds.length} tracks
+                          </div>
+                          <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
+                            {albumTracks.length > 0 && (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  const res = await deleteAlbum(album.id);
-                                  setConfirmDeleteAlbumId(null);
-                                  showToast(res.success ? `Deleted album "${album.title}"` : res.error || 'Delete failed');
-                                }}
-                                className="px-2 py-1 rounded-lg bg-[var(--danger)] text-white text-[10px] font-bold cursor-pointer"
+                                onClick={() => playTrackList(albumTracks, 0)}
+                                className="px-2 py-1 rounded-lg bg-[var(--accent)]/15 text-[var(--accent-text)] text-[10px] font-bold cursor-pointer"
                               >
-                                Confirm
+                                Play
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteAlbumId(null)}
-                                className="px-2 py-1 text-[10px] text-[var(--text-muted)] cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </>
-                          ) : (
+                            )}
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteAlbumId(album.id)}
-                              className="p-1 rounded-lg bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                              title="Delete album"
+                              onClick={() => {
+                                if (editingGenreAlbumId === album.id) {
+                                  setEditingGenreAlbumId(null);
+                                } else {
+                                  setEditingGenreAlbumId(album.id);
+                                  setAlbumGenreDraft(album.genre || 'Afro-Fusion');
+                                  setSyncAlbumTrackGenres(true);
+                                }
+                              }}
+                              className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                                editingGenreAlbumId === album.id
+                                  ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent-text)]'
+                                  : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]'
+                              }`}
+                              title="Change and update album genre"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Edit3 className="w-2.5 h-2.5" />
+                              <span>Edit Genre</span>
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/albums/${album.id}`)}
+                              className="px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                              title="Open SEO Album Page"
+                            >
+                              <ExternalLink className="w-2.5 h-2.5" />
+                              <span>Album Page</span>
+                            </button>
+                            {confirmDeleteAlbumId === album.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await deleteAlbum(album.id);
+                                    setConfirmDeleteAlbumId(null);
+                                    showToast(res.success ? `Deleted album "${album.title}"` : res.error || 'Delete failed');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-[var(--danger)] text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteAlbumId(null)}
+                                  className="px-2 py-1 text-[10px] text-[var(--text-muted)] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAlbumId(album.id)}
+                                className="p-1 rounded-lg bg-[var(--surface)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                                title="Delete album"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
+
+                      {editingGenreAlbumId === album.id && (
+                        <div className="pt-2.5 border-t border-[var(--border)] space-y-2.5">
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-mono uppercase text-[var(--text-muted)] block">
+                              New Album Genre
+                            </label>
+                            <GenreSelectOrCustom
+                              value={albumGenreDraft}
+                              onChange={setAlbumGenreDraft}
+                              onCustomGenreCreated={(name) => upsertGenre(name, { region: album.region }).catch(() => {})}
+                            />
+                          </div>
+                          {albumTracks.length > 0 && (
+                            <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={syncAlbumTrackGenres}
+                                onChange={(e) => setSyncAlbumTrackGenres(e.target.checked)}
+                                className="accent-[var(--accent)]"
+                              />
+                              <span>Also update genre on all {albumTracks.length} album songs</span>
+                            </label>
+                          )}
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={isUpdatingAlbumGenre}
+                              onClick={() => setEditingGenreAlbumId(null)}
+                              className="px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text-muted)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isUpdatingAlbumGenre || !albumGenreDraft.trim()}
+                              onClick={async () => {
+                                const cleanGenre = normalizeGenreCategory(albumGenreDraft.trim());
+                                if (!cleanGenre) {
+                                  showToast('Select or enter a valid genre.');
+                                  return;
+                                }
+                                setIsUpdatingAlbumGenre(true);
+                                try {
+                                  await upsertGenre(cleanGenre, { region: album.region || 'Global' }).catch(() => {});
+                                  await updateAlbum(album.id, { genre: cleanGenre });
+                                  if (syncAlbumTrackGenres && albumTracks.length > 0) {
+                                    for (const tr of albumTracks) {
+                                      const nextTags = Array.from(
+                                        new Set(
+                                          [cleanGenre, ...(tr.mood ? [tr.mood] : []), tr.albumTitle || ''].filter(Boolean)
+                                        )
+                                      );
+                                      await updateTrack(tr.id, {
+                                        genre: cleanGenre,
+                                        vibeTags: nextTags,
+                                      });
+                                    }
+                                  }
+                                  setEditingGenreAlbumId(null);
+                                  showToast(`Updated genre for "${album.title}" to ${cleanGenre}.`);
+                                } catch (err: any) {
+                                  showToast(err?.message || 'Could not update album genre.');
+                                } finally {
+                                  setIsUpdatingAlbumGenre(false);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              {isUpdatingAlbumGenre ? 'Updating...' : 'Update Genre'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -3208,7 +3874,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                           </div>
                         </td>
 
-                        <td className="p-3.5 text-[var(--text-muted)] font-mono">{track.genre}</td>
+                        <td className="p-3.5 text-[var(--text-muted)] font-mono">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editingGenreTrackId === track.id) {
+                                setEditingGenreTrackId(null);
+                              } else {
+                                setEditingGenreTrackId(track.id);
+                                setTrackGenreDraft(track.genre || 'Afro-Fusion');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-[var(--surface-2)] text-[var(--text)] transition cursor-pointer"
+                            title="Click to change genre"
+                          >
+                            <span>{track.genre}</span>
+                            <Edit3 className="w-3 h-3 text-[var(--accent-text)]" />
+                          </button>
+                        </td>
                         <td className="p-3.5 text-[var(--text-muted)] font-mono">{formatTime(track.durationSeconds)}</td>
                         <td className="p-3.5 font-mono text-[var(--text)] font-bold">{track.plays || 0}</td>
                         <td className="p-3.5">
@@ -3240,6 +3923,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 text-[var(--accent-text)] text-[10px] font-mono font-bold cursor-pointer"
                             >
                               Play
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingGenreTrackId === track.id) {
+                                  setEditingGenreTrackId(null);
+                                } else {
+                                  setEditingGenreTrackId(track.id);
+                                  setTrackGenreDraft(track.genre || 'Afro-Fusion');
+                                }
+                              }}
+                              className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono cursor-pointer ${
+                                editingGenreTrackId === track.id
+                                  ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent-text)] font-bold'
+                                  : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]'
+                              }`}
+                            >
+                              Genre
                             </button>
                             <button
                               type="button"
@@ -3300,6 +4001,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               </button>
                             )}
                           </div>
+                          {editingGenreTrackId === track.id && (
+                            <div className="mt-2 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--accent)]/40 space-y-2 text-left">
+                              <div className="text-[10px] font-mono uppercase text-[var(--text-muted)]">
+                                Update Genre for &ldquo;{track.title}&rdquo;
+                              </div>
+                              <GenreSelectOrCustom
+                                value={trackGenreDraft}
+                                onChange={setTrackGenreDraft}
+                                onCustomGenreCreated={(name) => upsertGenre(name, { region: track.region }).catch(() => {})}
+                              />
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingTrackGenre}
+                                  onClick={() => setEditingGenreTrackId(null)}
+                                  className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] text-[var(--text-muted)] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingTrackGenre || !trackGenreDraft.trim()}
+                                  onClick={async () => {
+                                    const cleanGenre = normalizeGenreCategory(trackGenreDraft.trim());
+                                    if (!cleanGenre) {
+                                      showToast('Select or enter a valid genre.');
+                                      return;
+                                    }
+                                    setIsUpdatingTrackGenre(true);
+                                    try {
+                                      await upsertGenre(cleanGenre, { region: track.region || 'Global' }).catch(() => {});
+                                      const nextTags = Array.from(
+                                        new Set(
+                                          [
+                                            cleanGenre,
+                                            ...(track.mood ? [track.mood] : []),
+                                            track.region || '',
+                                            track.albumTitle || '',
+                                          ].filter(Boolean)
+                                        )
+                                      );
+                                      await updateTrack(track.id, {
+                                        genre: cleanGenre,
+                                        vibeTags: nextTags,
+                                      });
+                                      setEditingGenreTrackId(null);
+                                      showToast(`Updated genre for "${track.title}" to ${cleanGenre}.`);
+                                    } catch (err: any) {
+                                      showToast(err?.message || 'Could not update song genre.');
+                                    } finally {
+                                      setIsUpdatingTrackGenre(false);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  {isUpdatingTrackGenre ? 'Updating...' : 'Update Genre'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           {moderatingTrackId === track.id && (
                             <div className="mt-2 p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-left">
                               <select
@@ -5306,7 +6067,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     value={uploadGenre}
                     onChange={setUploadGenre}
                     onCustomGenreCreated={(name) => upsertGenre(name, { region: uploadRegion })}
-                    className="w-full px-3 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
+                    className="flex-1 min-w-0 px-3 py-2.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
                   />
                 </div>
                 <div className="space-y-1">

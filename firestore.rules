@@ -391,6 +391,40 @@ service cloud.firestore {
         && (!('lyrics' in data) || (data.lyrics is string && data.lyrics.size() <= 20000));
     }
 
+    function isValidTrackAdminUpdate(data, prev) {
+      return data.uploadedByUserId == prev.uploadedByUserId
+        && data.artistId == prev.artistId
+        && data.diff(prev).affectedKeys().hasOnly([
+          'title',
+          'genre',
+          'mood',
+          'region',
+          'vibeTags',
+          'bpm',
+          'lyrics',
+          'story',
+          'albumId',
+          'albumTitle',
+          'trackNumber',
+          'isCertified',
+          'chartRank',
+          'isDeranked',
+          'isDraft',
+          'moderationStatus',
+          'moderationFeedback',
+          'comments',
+          'updatedAt'
+        ])
+        && (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 160))
+        && (!('genre' in data) || (data.genre is string && data.genre.size() > 0 && data.genre.size() <= 80))
+        && (!('mood' in data) || (data.mood is string && data.mood.size() <= 60))
+        && (!('region' in data) || (data.region is string && data.region.size() <= 60))
+        && (!('vibeTags' in data) || (data.vibeTags is list && data.vibeTags.size() <= 20 && (data.vibeTags.size() == 0 || data.vibeTags[0] is string)))
+        && (!('lyrics' in data) || (data.lyrics is string && data.lyrics.size() <= 20000))
+        && (!('story' in data) || (data.story is string && data.story.size() <= 3000))
+        && (!('moderationFeedback' in data) || (data.moderationFeedback is string && data.moderationFeedback.size() <= 500));
+    }
+
     function isValidTrackInteractionUpdate(data, prev) {
       return data.diff(prev).affectedKeys().hasOnly([
         'plays',
@@ -928,16 +962,7 @@ service cloud.firestore {
         || (isSignedIn() && isValidTrackInteractionUpdate(incoming(), existing()))
         || (
           isAdmin()
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'isCertified',
-            'chartRank',
-            'isDeranked',
-            'isDraft',
-            'moderationStatus',
-            'moderationFeedback',
-            'comments',
-            'updatedAt'
-          ])
+          && isValidTrackAdminUpdate(incoming(), existing())
         )
       );
 

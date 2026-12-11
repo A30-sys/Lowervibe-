@@ -70,9 +70,11 @@ import {
 } from '../../services/audioStorage';
 import { PRIMARY_ADMIN_EMAIL, updateUserProfileFields } from '../../services/authService';
 import {
+  getDeviceDetectorInfo,
   sendLowervibeServiceEmail,
   sendSignupOtpEmail,
   sendSignupWelcomeEmail,
+  triggerLoginDetector,
   verifySignupOtpCode,
 } from '../../services/emailService';
 import {
@@ -303,10 +305,17 @@ export const AccountView: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
-  // Account-level OTP Email Verification
+  // Account-level OTP Email Verification & Login Detector
   const [accountOtpCode, setAccountOtpCode] = useState('');
   const [isVerifyingAccountOtp, setIsVerifyingAccountOtp] = useState(false);
   const [accountOtpPreviewUrl, setAccountOtpPreviewUrl] = useState<string | null>(null);
+  const [isTestingLoginAlert, setIsTestingLoginAlert] = useState(false);
+  const [loginAlertFeedback, setLoginAlertFeedback] = useState<{
+    text: string;
+    previewUrl?: string | null;
+    isError?: boolean;
+  } | null>(null);
+  const currentDeviceInfo = useMemo(() => getDeviceDetectorInfo(), []);
 
   // Danger zone delete account & clear history inline confirm
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
@@ -885,16 +894,30 @@ export const AccountView: React.FC = () => {
                       language: isNy ? 'ny' : 'en',
                     }),
                   ]);
-                  if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
+                  if (otpRes.ok && otpRes.mode === 'smtp') {
+                    setAccountOtpPreviewUrl(null);
+                    showNotice(
+                      isNy
+                        ? `Nambala ya manambala 6 yatumizidwa ku ${currentUser.email}.`
+                        : `6-digit verification code sent directly to ${currentUser.email}.`
+                    );
+                  } else if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
                     setAccountOtpPreviewUrl(otpRes.previewUrl);
+                    showNotice(
+                      isNy
+                        ? 'SMTP sinayikidwebe. Tsegulani chithunzi cha imelo pansipa.'
+                        : 'Custom SMTP is not connected yet — open the preview link below for your code.'
+                    );
+                  } else if (fbRes.success && !fbRes.customSmtpHandled) {
+                    showNotice(isNy ? 'Ulalo wotumizidwa ku imelo yanu.' : 'Verification link sent to your email.');
+                  } else {
+                    showNotice(
+                      otpRes.error ||
+                        fbRes.error ||
+                        (isNy ? 'Sitinathe kutumiza imelo yotsimikizira.' : 'Could not send verification email.'),
+                      'err'
+                    );
                   }
-                  const sent = fbRes.success || otpRes.ok;
-                  showNotice(
-                    sent
-                      ? isNy ? 'Nambala yatsopano ndi ulalo zatumizidwa.' : 'Verification code & link sent to your email.'
-                      : otpRes.error || fbRes.error || (isNy ? 'Dikirani pang\'ono ndi kuyesanso.' : 'Wait a moment and try again.'),
-                    sent ? 'ok' : 'err'
-                  );
                 }}
                 className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold cursor-pointer"
               >
@@ -1483,6 +1506,90 @@ export const AccountView: React.FC = () => {
                   </div>
                 ))}
               </div>
+            </div>
+
+            {/* Login Detector & Security Alerts */}
+            <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[var(--text)] flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                    <span>{isNy ? 'Chitetezo cha Kulowa (Login Detector)' : 'Login Detector & Security Alerts'}</span>
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {isNy
+                      ? `Chipangizo ichi: ${currentDeviceInfo.deviceLabel} • Timakudziwitsani pa imelo ndi mu app chipangizo chatsopano chikalowa.`
+                      : `This device: ${currentDeviceInfo.deviceLabel} • Sends an automatic email and security alert whenever a new device signs in.`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isTestingLoginAlert}
+                  onClick={async () => {
+                    setIsTestingLoginAlert(true);
+                    setLoginAlertFeedback(null);
+                    const res = await triggerLoginDetector({
+                      recipientName: currentUser.name,
+                      loginMethod: 'Account Security Check',
+                      language: isNy ? 'ny' : 'en',
+                      forceTest: true,
+                    });
+                    setIsTestingLoginAlert(false);
+                    if (res.ok && res.emailSent) {
+                      if (res.emailMode === 'smtp') {
+                        setLoginAlertFeedback({
+                          text: isNy
+                            ? `Chenjezo la Login Detector latumizidwa ku ${currentUser.email}.`
+                            : `Login Detector alert sent to ${currentUser.email}.`,
+                        });
+                      } else {
+                        setLoginAlertFeedback({
+                          text: isNy
+                            ? 'SMTP ya kampani sinayikidwebe. Tsegulani chithunzi cha chenjezo pansipa.'
+                            : 'Custom SMTP is not connected yet — open the preview link to view the Login Detector email.',
+                          previewUrl: res.previewUrl || null,
+                        });
+                      }
+                    } else {
+                      setLoginAlertFeedback({
+                        text: res.emailError || (isNy ? 'Sitinathe kutumiza chenjezo la chitetezo.' : 'Could not dispatch Login Detector alert.'),
+                        isError: true,
+                      });
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] cursor-pointer self-start sm:self-auto shrink-0 disabled:opacity-50"
+                >
+                  {isTestingLoginAlert
+                    ? isNy
+                      ? 'Ikuyesa...'
+                      : 'Sending...'
+                    : isNy
+                    ? 'Yesani Login Detector'
+                    : 'Test Login Alert'}
+                </button>
+              </div>
+              {loginAlertFeedback && (
+                <div
+                  className={`p-2.5 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                    loginAlertFeedback.isError
+                      ? 'bg-[var(--danger)]/10 border-[var(--danger)]/35 text-[var(--danger)]'
+                      : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  <span>{loginAlertFeedback.text}</span>
+                  {loginAlertFeedback.previewUrl && (
+                    <a
+                      href={loginAlertFeedback.previewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[var(--accent-text)] font-bold hover:underline"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>{isNy ? 'Onani chenjezo' : 'Open alert preview'}</span>
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Danger Zone */}

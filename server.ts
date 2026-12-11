@@ -58,6 +58,10 @@ const ANALYTICS_LEDGER_PATH = path.join(LEDGER_DIR, 'analytics_events.json');
 const PLAYS_LEDGER_PATH = path.join(LEDGER_DIR, 'plays_ledger.json');
 const TRACK_SEO_CACHE_PATH = path.join(LEDGER_DIR, 'public_track_seo_cache.json');
 const AUTH_EMAIL_TEMPLATES_PATH = path.join(LEDGER_DIR, 'auth_email_templates.json');
+const SMTP_CONFIG_PATH = path.join(LEDGER_DIR, 'smtp_config.enc.json');
+const LOGIN_DEVICES_PATH = path.join(LEDGER_DIR, 'login_devices.json');
+const REMINDER_USERS_PATH = path.join(LEDGER_DIR, 'reminder_users.json');
+const EMAIL_DELIVERY_LOG_PATH = path.join(LEDGER_DIR, 'email_delivery_logs.json');
 const VAPID_KEYS_PATH = path.join(LEDGER_DIR, 'vapid_keys.json');
 const PUSH_SUBSCRIPTIONS_PATH = path.join(LEDGER_DIR, 'push_subscriptions.json');
 const SIGNING_KEY_PATH = path.join(LEDGER_DIR, '.server_signing_key');
@@ -2643,6 +2647,158 @@ const PLACEHOLDER_ENV_TOKENS = new Set([
   'test',
 ]);
 
+interface ResolvedSmtpConfig {
+  source: 'env' | 'saved';
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  fromAddress: string;
+  verifiedAt?: string;
+}
+
+interface EncryptedSmtpDiskRecord {
+  iv: string;
+  tag: string;
+  data: string;
+  fromAddress?: string;
+  host?: string;
+  port?: number;
+  verifiedAt?: string;
+}
+
+interface EmailDeliveryLogEntry {
+  id: string;
+  templateId: string;
+  recipientMasked: string;
+  mode: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
+  ok: boolean;
+  messageId?: string;
+  error?: string;
+  createdAt: string;
+}
+
+const emailDeliveryRing = createBufferedJsonRingBuffer<EmailDeliveryLogEntry>(EMAIL_DELIVERY_LOG_PATH, 120, 2000);
+let lastSmtpStatusError: string | null = null;
+let lastSmtpSuccessAt: string | null = null;
+
+function maskEmailAddressServer(email: string): string {
+  const parts = String(email || '').trim().split('@');
+  if (parts.length !== 2) return '***';
+  const [local, domain] = parts;
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}${'*'.repeat(Math.max(2, Math.min(6, local.length - visible.length)))}@${domain}`;
+}
+
+function getSmtpEncryptionKey(): Buffer {
+  return crypto.createHash('sha256').update(`lv-smtp-v1:${SERVER_SIGNING_SECRET}`).digest();
+}
+
+function encryptSmtpSecretPayload(payload: Record<string, unknown>): EncryptedSmtpDiskRecord {
+  const iv = crypto.randomBytes(12);
+  const key = getSmtpEncryptionKey();
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    data: enc.toString('base64'),
+    fromAddress: typeof payload.fromAddress === 'string' ? payload.fromAddress : undefined,
+    host: typeof payload.host === 'string' ? payload.host : undefined,
+    port: typeof payload.port === 'number' ? payload.port : undefined,
+    verifiedAt: typeof payload.verifiedAt === 'string' ? payload.verifiedAt : undefined,
+  };
+}
+
+function decryptSmtpSecretPayload(record: EncryptedSmtpDiskRecord): ResolvedSmtpConfig | null {
+  try {
+    const iv = Buffer.from(record.iv, 'base64');
+    const tag = Buffer.from(record.tag, 'base64');
+    const encrypted = Buffer.from(record.data, 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getSmtpEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+    const parsed = JSON.parse(decrypted) as Partial<ResolvedSmtpConfig>;
+    if (!parsed.host || !parsed.user || !parsed.pass) return null;
+    const port = Number(parsed.port || 465);
+    return {
+      source: 'saved',
+      host: String(parsed.host).trim(),
+      port: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 465,
+      user: String(parsed.user).trim(),
+      pass: String(parsed.pass),
+      fromAddress: String(parsed.fromAddress || `LOWERVIBE <${parsed.user}>`).trim(),
+      verifiedAt: parsed.verifiedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+let cachedSavedSmtpConfig: ResolvedSmtpConfig | null | undefined = undefined;
+
+function readSavedSmtpConfig(): ResolvedSmtpConfig | null {
+  if (cachedSavedSmtpConfig !== undefined) {
+    return cachedSavedSmtpConfig;
+  }
+  try {
+    if (!fs.existsSync(SMTP_CONFIG_PATH)) {
+      cachedSavedSmtpConfig = null;
+      return null;
+    }
+    const parsed = JSON.parse(fs.readFileSync(SMTP_CONFIG_PATH, 'utf8')) as EncryptedSmtpDiskRecord;
+    const decrypted = decryptSmtpSecretPayload(parsed);
+    cachedSavedSmtpConfig = decrypted;
+    return decrypted;
+  } catch {
+    cachedSavedSmtpConfig = null;
+    return null;
+  }
+}
+
+function writeSavedSmtpConfig(cfg: {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  fromAddress: string;
+  verifiedAt?: string;
+}): ResolvedSmtpConfig {
+  const cleanHost = cfg.host.trim();
+  const cleanUser = cfg.user.trim();
+  const normalizedPass = cleanHost.toLowerCase().includes('gmail')
+    ? cfg.pass.replace(/\s+/g, '')
+    : cfg.pass;
+  const fullRecord: ResolvedSmtpConfig = {
+    source: 'saved',
+    host: cleanHost,
+    port: cfg.port,
+    user: cleanUser,
+    pass: normalizedPass,
+    fromAddress: cfg.fromAddress.trim() || `LOWERVIBE <${cleanUser}>`,
+    verifiedAt: cfg.verifiedAt || new Date().toISOString(),
+  };
+  const encrypted = encryptSmtpSecretPayload(fullRecord as unknown as Record<string, unknown>);
+  const tmpPath = `${SMTP_CONFIG_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(encrypted, null, 2), { mode: 0o600 });
+  fs.renameSync(tmpPath, SMTP_CONFIG_PATH);
+  cachedSavedSmtpConfig = fullRecord;
+  cachedTransporter = null;
+  lastSmtpStatusError = null;
+  return fullRecord;
+}
+
+function clearSavedSmtpConfig() {
+  try {
+    if (fs.existsSync(SMTP_CONFIG_PATH)) {
+      fs.rmSync(SMTP_CONFIG_PATH, { force: true });
+    }
+  } catch {}
+  cachedSavedSmtpConfig = null;
+  cachedTransporter = null;
+}
+
 function isPlaceholderToken(val: string | undefined): boolean {
   const clean = (val || '').trim().toLowerCase();
   return !clean || PLACEHOLDER_ENV_TOKENS.has(clean);
@@ -2666,7 +2822,41 @@ function hasValidSmtpEnv(): boolean {
   return true;
 }
 
+function resolveEffectiveSmtpConfig(): ResolvedSmtpConfig | null {
+  if (hasValidSmtpEnv()) {
+    const host = (process.env.SMTP_HOST || '').trim();
+    const user = (process.env.SMTP_USER || '').trim();
+    const rawPass = (process.env.SMTP_PASS || '').trim();
+    const pass = host.toLowerCase().includes('gmail') ? rawPass.replace(/\s+/g, '') : rawPass;
+    const port = parseInt((process.env.SMTP_PORT || '587').trim(), 10) || 587;
+    const rawFrom = (process.env.SMTP_FROM || '').trim();
+    const fromAddress =
+      rawFrom && !isPlaceholderToken(rawFrom) && /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/.test(rawFrom)
+        ? rawFrom
+        : user.includes('@')
+        ? `LOWERVIBE <${user}>`
+        : 'LOWERVIBE <no-reply@lowervibe.fm>';
+    return {
+      source: 'env',
+      host,
+      port,
+      user,
+      pass,
+      fromAddress,
+    };
+  }
+  return readSavedSmtpConfig();
+}
+
+function hasValidSmtpConfig(): boolean {
+  return Boolean(resolveEffectiveSmtpConfig());
+}
+
 function resolveEmailFromAddress(): string {
+  const active = resolveEffectiveSmtpConfig();
+  if (active?.fromAddress) {
+    return active.fromAddress;
+  }
   const rawFrom = (process.env.SMTP_FROM || '').trim();
   if (rawFrom && !isPlaceholderToken(rawFrom) && /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/.test(rawFrom)) {
     return rawFrom;
@@ -2674,24 +2864,42 @@ function resolveEmailFromAddress(): string {
   return 'LOWERVIBE <no-reply@lowervibe.fm>';
 }
 
+function diagnoseSmtpError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'Unknown SMTP error');
+  const lower = raw.toLowerCase();
+  if (lower.includes('535') || lower.includes('username and password not accepted') || lower.includes('invalid login')) {
+    return 'Gmail/SMTP rejected the login (535). For Gmail, enable 2-Step Verification and use a 16-character Google App Password (normal Gmail passwords fail).';
+  }
+  if (lower.includes('econnrefused') || lower.includes('enotfound')) {
+    return 'Could not reach SMTP host/port. Verify SMTP Host (e.g. smtp.gmail.com) and Port (465 SSL or 587 TLS).';
+  }
+  if (lower.includes('etimedout') || lower.includes('timeout')) {
+    return 'SMTP connection timed out. Try switching between Port 465 (SSL) and Port 587 (STARTTLS).';
+  }
+  if (lower.includes('550') || lower.includes('553') || lower.includes('sender')) {
+    return 'SMTP sender address rejected. Set From Address to match your verified Gmail/SMTP email.';
+  }
+  return raw;
+}
+
 async function createEtherealTransporter(): Promise<{
   transporter: EmailTransporter;
   mode: 'ethereal';
-}> {
+} | null> {
   try {
     const testAccount = await Promise.race([
       nodemailer.createTestAccount(),
       new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error('Ethereal account creation timed out')), 7000)
+        setTimeout(() => reject(new Error('Ethereal test sandbox timed out')), 6000)
       ),
     ]);
     const transporter = nodemailer.createTransport({
       host: testAccount.smtp.host,
       port: testAccount.smtp.port,
       secure: testAccount.smtp.secure,
-      connectionTimeout: 8000,
-      greetingTimeout: 8000,
-      socketTimeout: 12000,
+      connectionTimeout: 7000,
+      greetingTimeout: 7000,
+      socketTimeout: 10000,
       auth: {
         user: testAccount.user,
         pass: testAccount.pass,
@@ -2699,44 +2907,45 @@ async function createEtherealTransporter(): Promise<{
     });
     return { transporter, mode: 'ethereal' };
   } catch (err) {
-    console.warn('[LOWERVIBE EMAIL] Ethereal upstream unavailable; using safe JSON transport fallback:', err);
-    return {
-      transporter: nodemailer.createTransport({ jsonTransport: true }),
-      mode: 'ethereal',
-    };
+    console.warn('[LOWERVIBE EMAIL] Ethereal test sandbox unavailable:', err);
+    return null;
   }
 }
 
 async function getEmailTransporter(forceEthereal: boolean = false): Promise<{
-  transporter: EmailTransporter;
-  mode: 'smtp' | 'ethereal';
+  transporter: EmailTransporter | null;
+  mode: 'smtp' | 'ethereal' | 'none';
 }> {
-  if (!forceEthereal && cachedTransporter) {
-    return { transporter: cachedTransporter, mode: cachedMode };
+  if (!forceEthereal && cachedTransporter && cachedMode === 'smtp') {
+    return { transporter: cachedTransporter, mode: 'smtp' };
   }
 
-  if (!forceEthereal && hasValidSmtpEnv()) {
-    const host = (process.env.SMTP_HOST || '').trim();
-    const user = (process.env.SMTP_USER || '').trim();
-    const pass = (process.env.SMTP_PASS || '').trim();
-    const port = parseInt((process.env.SMTP_PORT || '587').trim(), 10) || 587;
+  const smtpCfg = !forceEthereal ? resolveEffectiveSmtpConfig() : null;
+  if (smtpCfg) {
     cachedTransporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      connectionTimeout: 6000,
-      greetingTimeout: 6000,
-      socketTimeout: 10000,
-      auth: { user, pass },
+      host: smtpCfg.host,
+      port: smtpCfg.port,
+      secure: smtpCfg.port === 465,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 12000,
+      auth: { user: smtpCfg.user, pass: smtpCfg.pass },
     });
     cachedMode = 'smtp';
-    return { transporter: cachedTransporter, mode: cachedMode };
+    return { transporter: cachedTransporter, mode: 'smtp' };
+  }
+
+  if (!forceEthereal && cachedTransporter && cachedMode === 'ethereal') {
+    return { transporter: cachedTransporter, mode: 'ethereal' };
   }
 
   const eth = await createEtherealTransporter();
+  if (!eth) {
+    return { transporter: null, mode: 'none' };
+  }
   cachedTransporter = eth.transporter;
   cachedMode = 'ethereal';
-  return { transporter: cachedTransporter, mode: cachedMode };
+  return { transporter: cachedTransporter, mode: 'ethereal' };
 }
 
 function hashOtp(email: string, code: string): string {
@@ -3136,6 +3345,7 @@ async function startServer() {
     'otp_verification',
     'welcome_listener',
     'password_reset',
+    'login_alert',
     'artist_status',
     'artist_verified',
     'monetization_status',
@@ -3151,6 +3361,7 @@ async function startServer() {
     'otp_verification',
     'welcome_listener',
     'password_reset',
+    'login_alert',
   ]);
 
   let cachedAuthEmailTemplates: AuthEmailTemplatesConfig | null = null;
@@ -3198,11 +3409,18 @@ async function startServer() {
     }
     const remoteDoc = await firestoreGetDocRest('config/auth_email_templates', idToken);
     cachedAuthTemplatesSyncedAt = Date.now();
-    if (remoteDoc && (remoteDoc.otp_verification || remoteDoc.welcome_listener || remoteDoc.password_reset)) {
+    if (
+      remoteDoc &&
+      (remoteDoc.otp_verification ||
+        remoteDoc.welcome_listener ||
+        remoteDoc.password_reset ||
+        remoteDoc.login_alert)
+    ) {
       return writeAuthEmailTemplatesConfig({
         otp_verification: remoteDoc.otp_verification,
         welcome_listener: remoteDoc.welcome_listener,
         password_reset: remoteDoc.password_reset,
+        login_alert: remoteDoc.login_alert || DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert,
       });
     }
     return readAuthEmailTemplatesConfig();
@@ -3260,10 +3478,14 @@ async function startServer() {
   async function dispatchLowervibeEmail(params: {
     to: string;
     template: LowervibeEmailTemplateInput;
+    requireRealSmtp?: boolean;
+    allowEtherealFallback?: boolean;
   }): Promise<{
     ok: boolean;
-    mode: 'smtp' | 'ethereal_free';
+    mode: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
     previewUrl: string | null;
+    messageId?: string;
+    error?: string;
     rendered: ReturnType<typeof renderLowervibeEmail>;
   }> {
     await ensureAuthEmailTemplatesLoaded().catch(() => {});
@@ -3278,33 +3500,147 @@ async function startServer() {
       html: rendered.html,
     };
 
-    type SentInfo = Parameters<typeof nodemailer.getTestMessageUrl>[0];
-    let { transporter, mode } = await getEmailTransporter(false);
-    let info: SentInfo;
+    const smtpActive = hasValidSmtpConfig();
+    if (params.requireRealSmtp && !smtpActive) {
+      const error =
+        'Gmail/SMTP sender credentials are not configured yet. Connect Gmail App Password in Admin Portal -> Automatic Email Delivery (or set SMTP_HOST, SMTP_USER, SMTP_PASS in Secrets).';
+      emailDeliveryRing.push({
+        id: `elog_${Date.now()}`,
+        templateId: rendered.templateId,
+        recipientMasked: maskEmailAddressServer(params.to),
+        mode: 'not_configured',
+        ok: false,
+        error,
+        createdAt: new Date().toISOString(),
+      });
+      return { ok: false, mode: 'not_configured', previewUrl: null, error, rendered };
+    }
+
+    const { transporter, mode } = await getEmailTransporter(false);
+    if (!transporter || mode === 'none') {
+      const error =
+        'No active SMTP credentials or sandbox transport available. Connect Gmail App Password in Admin Portal -> Automatic Email Delivery.';
+      emailDeliveryRing.push({
+        id: `elog_${Date.now()}`,
+        templateId: rendered.templateId,
+        recipientMasked: maskEmailAddressServer(params.to),
+        mode: 'not_configured',
+        ok: false,
+        error,
+        createdAt: new Date().toISOString(),
+      });
+      return { ok: false, mode: 'not_configured', previewUrl: null, error, rendered };
+    }
+
+    type SentInfo = Parameters<typeof nodemailer.getTestMessageUrl>[0] & { messageId?: string };
+
+    if (mode === 'smtp') {
+      try {
+        const info = (await transporter.sendMail(mailPayload)) as SentInfo;
+        lastSmtpStatusError = null;
+        lastSmtpSuccessAt = new Date().toISOString();
+        emailDeliveryRing.push({
+          id: `elog_${Date.now()}`,
+          templateId: rendered.templateId,
+          recipientMasked: maskEmailAddressServer(params.to),
+          mode: 'smtp',
+          ok: true,
+          messageId: info?.messageId,
+          createdAt: lastSmtpSuccessAt,
+        });
+        return {
+          ok: true,
+          mode: 'smtp',
+          previewUrl: null,
+          messageId: info?.messageId,
+          rendered,
+        };
+      } catch (err) {
+        const diagnostic = diagnoseSmtpError(err);
+        lastSmtpStatusError = diagnostic;
+        cachedTransporter = null;
+        console.error(`[LOWERVIBE EMAIL:${rendered.templateId}] Real SMTP delivery failed:`, err);
+        emailDeliveryRing.push({
+          id: `elog_${Date.now()}`,
+          templateId: rendered.templateId,
+          recipientMasked: maskEmailAddressServer(params.to),
+          mode: 'smtp_error',
+          ok: false,
+          error: diagnostic,
+          createdAt: new Date().toISOString(),
+        });
+        // Do NOT silently swallow real SMTP failures when requireRealSmtp is requested or credentials were configured
+        if (params.requireRealSmtp || !params.allowEtherealFallback) {
+          return {
+            ok: false,
+            mode: 'smtp_error',
+            previewUrl: null,
+            error: diagnostic,
+            rendered,
+          };
+        }
+      }
+    }
+
+    // Ethereal test sandbox preview ONLY (never pretends to reach real Gmail inbox)
     try {
-      info = (await transporter.sendMail(mailPayload)) as SentInfo;
-    } catch (firstErr) {
-      console.warn(`[LOWERVIBE EMAIL:${rendered.templateId}] ${mode} transport error, resetting & switching to Ethereal fallback:`, firstErr);
-      cachedTransporter = null;
-      const fallback = await getEmailTransporter(true);
-      transporter = fallback.transporter;
-      mode = fallback.mode;
-      info = (await transporter.sendMail({
+      const fallback = mode === 'ethereal' ? { transporter, mode } : await getEmailTransporter(true);
+      if (!fallback.transporter) {
+        const error = 'Email sandbox preview unavailable and real Gmail SMTP is not connected yet.';
+        return { ok: false, mode: 'not_configured', previewUrl: null, error, rendered };
+      }
+      const info = (await fallback.transporter.sendMail({
         ...mailPayload,
         from: 'LOWERVIBE <no-reply@lowervibe.fm>',
       })) as SentInfo;
+      const rawPreviewUrl = nodemailer.getTestMessageUrl(info);
+      const previewUrl = typeof rawPreviewUrl === 'string' ? rawPreviewUrl : null;
+      if (!previewUrl) {
+        const error = 'Real Gmail SMTP is not connected yet and test preview inbox did not generate a URL.';
+        return { ok: false, mode: 'not_configured', previewUrl: null, error, rendered };
+      }
+      emailDeliveryRing.push({
+        id: `elog_${Date.now()}`,
+        templateId: rendered.templateId,
+        recipientMasked: maskEmailAddressServer(params.to),
+        mode: 'ethereal_free',
+        ok: true,
+        messageId: info?.messageId,
+        createdAt: new Date().toISOString(),
+      });
+      return { ok: true, mode: 'ethereal_free', previewUrl, messageId: info?.messageId, rendered };
+    } catch (ethErr) {
+      const error =
+        ethErr instanceof Error
+          ? ethErr.message
+          : 'Email delivery failed and no Gmail SMTP credentials are configured.';
+      cachedTransporter = null;
+      emailDeliveryRing.push({
+        id: `elog_${Date.now()}`,
+        templateId: rendered.templateId,
+        recipientMasked: maskEmailAddressServer(params.to),
+        mode: 'not_configured',
+        ok: false,
+        error,
+        createdAt: new Date().toISOString(),
+      });
+      return { ok: false, mode: 'not_configured', previewUrl: null, error, rendered };
     }
-
-    const rawPreviewUrl = nodemailer.getTestMessageUrl(info);
-    const previewUrl = typeof rawPreviewUrl === 'string' ? rawPreviewUrl : null;
-    if (previewUrl) {
-      console.log(`[LOWERVIBE EMAIL:${rendered.templateId}] Free preview for ${params.to}: ${previewUrl}`);
-    }
-    const normalizedMode: 'smtp' | 'ethereal_free' = mode === 'smtp' ? 'smtp' : 'ethereal_free';
-    return { ok: true, mode: normalizedMode, previewUrl, rendered };
   }
 
-  // 3. Real Free-Tier Email OTP Dispatch (uses customized LOWERVIBE signup template; never exposes raw OTP in JSON)
+  // Lightweight public status check so client Auth knows whether custom SMTP is active
+  app.get('/api/auth/email-status', (_req, res) => {
+    const cfg = resolveEffectiveSmtpConfig();
+    res.status(200).json({
+      ok: true,
+      smtpConfigured: Boolean(cfg),
+      source: cfg?.source || 'none',
+      host: cfg?.host || null,
+      customOtpReady: true,
+    });
+  });
+
+  // 3. Real Email OTP Dispatch (uses customized LOWERVIBE signup template; never exposes raw OTP in JSON)
   app.post('/api/auth/send-otp', async (req, res) => {
     try {
       const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
@@ -3343,8 +3679,9 @@ async function startServer() {
           ? req.body.recipientName.trim().slice(0, 80)
           : undefined;
       const origin = getRequestOrigin(req);
-      const { mode, previewUrl } = await dispatchLowervibeEmail({
+      const result = await dispatchLowervibeEmail({
         to: rawEmail,
+        allowEtherealFallback: !hasValidSmtpConfig(),
         template: {
           templateId: 'otp_verification',
           recipientEmail: rawEmail,
@@ -3357,10 +3694,20 @@ async function startServer() {
         },
       });
 
+      if (!result.ok) {
+        res.status(502).json({
+          ok: false,
+          mode: result.mode,
+          error: result.error || 'Unable to deliver verification email right now.',
+        });
+        return;
+      }
+
       res.status(200).json({
         ok: true,
-        mode,
-        previewUrl,
+        mode: result.mode,
+        deliveredToInbox: result.mode === 'smtp',
+        previewUrl: result.previewUrl,
         expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
       });
     } catch (err) {
@@ -3398,6 +3745,7 @@ async function startServer() {
 
       const result = await dispatchLowervibeEmail({
         to: authUser.email,
+        allowEtherealFallback: !hasValidSmtpConfig(),
         template: {
           templateId: 'welcome_listener',
           recipientEmail: authUser.email,
@@ -3408,10 +3756,12 @@ async function startServer() {
         },
       });
 
-      res.status(200).json({
-        ok: true,
+      res.status(result.ok ? 200 : 502).json({
+        ok: result.ok,
         mode: result.mode,
+        deliveredToInbox: result.mode === 'smtp',
         previewUrl: result.previewUrl,
+        error: result.error,
       });
     } catch (err) {
       console.error('[LOWERVIBE] Welcome email dispatch failed:', err);
@@ -3422,7 +3772,7 @@ async function startServer() {
     }
   });
 
-  // 3a-1. Automatic Branded Password Reset Notice (only dispatches over configured SMTP; Firebase Auth delivers real reset link directly)
+  // 3a-1. Automatic Branded Password Reset Security Email
   app.post('/api/auth/send-password-reset-notice', async (req, res) => {
     try {
       const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
@@ -3432,8 +3782,13 @@ async function startServer() {
         return;
       }
 
-      if (!hasValidSmtpEnv()) {
-        res.status(200).json({ ok: true, mode: 'firebase_auth', previewUrl: null });
+      if (!hasValidSmtpConfig()) {
+        res.status(200).json({
+          ok: true,
+          mode: 'firebase_auth',
+          smtpConfigured: false,
+          previewUrl: null,
+        });
         return;
       }
 
@@ -3449,8 +3804,9 @@ async function startServer() {
       const language = req.body?.language === 'ny' ? 'ny' : 'en';
       const origin = getRequestOrigin(req);
 
-      await dispatchLowervibeEmail({
+      const result = await dispatchLowervibeEmail({
         to: rawEmail,
+        requireRealSmtp: true,
         template: {
           templateId: 'password_reset',
           recipientEmail: rawEmail,
@@ -3461,17 +3817,216 @@ async function startServer() {
       });
 
       res.status(200).json({
-        ok: true,
-        mode: 'smtp',
+        ok: result.ok,
+        mode: result.mode,
+        smtpConfigured: true,
+        error: result.error,
         previewUrl: null,
       });
     } catch (err) {
-      console.warn('[LOWERVIBE] Password reset branded notice skipped:', err);
+      console.warn('[LOWERVIBE] Password reset branded notice error:', err);
       res.status(200).json({ ok: true, skipped: true });
     }
   });
 
-  // 3a-2. Admin Auth Email Templates (Signup & Password Reset) Persistence Endpoints
+  // 3a-1b. Automatic Login Detector (Tracks known devices per UID; emails security alert & logs in-app alert on new device)
+  interface UserKnownDeviceRecord {
+    deviceId: string;
+    deviceLabel: string;
+    browserName: string;
+    lastIp: string;
+    locationLabel: string;
+    firstSeenAt: string;
+    lastSeenAt: string;
+  }
+
+  const loginDevicesMap = new Map<string, UserKnownDeviceRecord[]>();
+  try {
+    const savedDeviceRows = readJsonArray<{ uid: string; devices: UserKnownDeviceRecord[] }>(LOGIN_DEVICES_PATH);
+    for (const row of savedDeviceRows) {
+      if (row?.uid && Array.isArray(row.devices)) {
+        setBoundedMapEntry(loginDevicesMap, row.uid, row.devices.slice(0, 15), 5000);
+      }
+    }
+  } catch {}
+
+  let loginDevicesFlushTimer: NodeJS.Timeout | null = null;
+  function scheduleLoginDevicesFlush() {
+    if (loginDevicesFlushTimer) return;
+    loginDevicesFlushTimer = setTimeout(() => {
+      loginDevicesFlushTimer = null;
+      const serialized = Array.from(loginDevicesMap.entries()).map(([uid, devices]) => ({ uid, devices }));
+      writeJsonArray(LOGIN_DEVICES_PATH, serialized);
+    }, 800);
+    if (typeof loginDevicesFlushTimer.unref === 'function') {
+      loginDevicesFlushTimer.unref();
+    }
+  }
+
+  function extractClientLocationSummary(req: express.Request): { ip: string; locationLabel: string } {
+    const forwarded = (req.header('x-forwarded-for') || '').split(',')[0].trim();
+    const rawIp = forwarded || req.ip || req.socket.remoteAddress || 'Unknown';
+    const ip = rawIp.replace(/^::ffff:/, '').slice(0, 64);
+    const country =
+      req.header('cf-ipcountry') ||
+      req.header('x-appengine-country') ||
+      req.header('x-vercel-ip-country') ||
+      '';
+    const city = req.header('x-appengine-city') || req.header('x-vercel-ip-city') || '';
+    const geoParts = [city, country].filter((p) => p && p.toUpperCase() !== 'ZZ').map((p) => p.trim());
+    const locationLabel = geoParts.length > 0 ? `${geoParts.join(', ')} (${ip})` : `IP ${ip}`;
+    return { ip, locationLabel };
+  }
+
+  app.post('/api/auth/login-alert', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: sign in required.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const rawDeviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
+      const deviceId = /^[a-zA-Z0-9_-]{8,80}$/.test(rawDeviceId)
+        ? rawDeviceId
+        : crypto
+            .createHash('sha256')
+            .update(`${authUser.uid}:${req.header('user-agent') || 'unknown'}`)
+            .digest('hex')
+            .slice(0, 24);
+      const deviceLabel =
+        typeof body.deviceLabel === 'string' && body.deviceLabel.trim()
+          ? body.deviceLabel.trim().slice(0, 80)
+          : 'Web Browser';
+      const browserName =
+        typeof body.browserName === 'string' && body.browserName.trim()
+          ? body.browserName.trim().slice(0, 60)
+          : String(req.header('user-agent') || 'Browser').slice(0, 60);
+      const loginMethod =
+        typeof body.loginMethod === 'string' && body.loginMethod.trim()
+          ? body.loginMethod.trim().slice(0, 40)
+          : authUser.isGoogleProvider
+          ? 'Google Sign-In'
+          : 'Email & Password';
+      const recipientName =
+        typeof body.recipientName === 'string' && body.recipientName.trim()
+          ? body.recipientName.trim().slice(0, 80)
+          : authUser.email.split('@')[0] || 'Listener';
+      const language: 'en' | 'ny' = body.language === 'ny' ? 'ny' : 'en';
+      const forceTest = Boolean(body.forceTest);
+
+      const { ip, locationLabel } = extractClientLocationSummary(req);
+      const nowIso = new Date().toISOString();
+      const nowDisplay = new Date().toUTCString().replace(' GMT', ' UTC');
+
+      const existingDevices = loginDevicesMap.get(authUser.uid) || [];
+      const knownMatch = existingDevices.find((d) => d.deviceId === deviceId);
+      const isNewDevice = forceTest || !knownMatch;
+
+      const updatedRecord: UserKnownDeviceRecord = {
+        deviceId,
+        deviceLabel,
+        browserName,
+        lastIp: ip,
+        locationLabel,
+        firstSeenAt: knownMatch?.firstSeenAt || nowIso,
+        lastSeenAt: nowIso,
+      };
+      const nextDevices = [
+        updatedRecord,
+        ...existingDevices.filter((d) => d.deviceId !== deviceId),
+      ].slice(0, 15);
+      setBoundedMapEntry(loginDevicesMap, authUser.uid, nextDevices, 5000);
+      scheduleLoginDevicesFlush();
+
+      if (!isNewDevice) {
+        res.status(200).json({
+          ok: true,
+          isNewDevice: false,
+          deviceLabel,
+          locationLabel,
+          emailSent: false,
+        });
+        return;
+      }
+
+      // Throttle alert emails slightly so rapid reload clicks don't spam within 2 minutes
+      const alertKey = `login_alert:${authUser.uid}:${forceTest ? 'test' : deviceId}`;
+      const prevAlert = emailDispatchThrottle.get(alertKey) || 0;
+      const shouldSendEmail = Boolean(authUser.email) && (forceTest || Date.now() - prevAlert > 120_000);
+
+      let emailResult: Awaited<ReturnType<typeof dispatchLowervibeEmail>> | null = null;
+      if (shouldSendEmail && authUser.email) {
+        setBoundedMapEntry(emailDispatchThrottle, alertKey, Date.now(), 2000);
+        emailResult = await dispatchLowervibeEmail({
+          to: authUser.email,
+          requireRealSmtp: forceTest || hasValidSmtpConfig(),
+          allowEtherealFallback: !hasValidSmtpConfig() && !forceTest,
+          template: {
+            templateId: 'login_alert',
+            recipientEmail: authUser.email,
+            recipientName,
+            language,
+            origin: getRequestOrigin(req),
+            loginDevice: deviceLabel,
+            loginBrowser: browserName,
+            loginLocation: locationLabel,
+            loginMethod,
+            loginTime: nowDisplay,
+            ctaUrl: '/account',
+            secondaryCtaUrl: '/forgot-password',
+          },
+        });
+      }
+
+      // Also write an in-app security notification to Firestore scoped to this user
+      const notifId = `sec_login_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      await firestoreCreateDocRest(
+        'notifications',
+        notifId,
+        {
+          id: notifId,
+          userId: authUser.uid,
+          ...(authUser.email ? { userEmail: authUser.email } : {}),
+          type: 'account_security',
+          category: 'essential',
+          title:
+            language === 'ny'
+              ? `Kulowa kwatsopano pa ${deviceLabel}`
+              : `New sign-in detected on ${deviceLabel}`,
+          message:
+            language === 'ny'
+              ? `Akaunti yanu yatsegulidwa ndi ${loginMethod} kuchokera ku ${locationLabel}.`
+              : `Signed in via ${loginMethod} from ${locationLabel}. If this was not you, secure your account.`,
+          actionLabel: language === 'ny' ? 'Onani Chitetezo' : 'Review Sessions',
+          actionRoute: '/account',
+          readBy: [],
+          createdAt: nowIso,
+        },
+        authUser.idToken
+      ).catch(() => false);
+
+      res.status(200).json({
+        ok: true,
+        isNewDevice: true,
+        deviceLabel,
+        locationLabel,
+        knownDevicesCount: nextDevices.length,
+        emailSent: Boolean(emailResult?.ok),
+        emailMode: emailResult?.mode || (hasValidSmtpConfig() ? 'skipped' : 'not_configured'),
+        emailError: emailResult?.error || null,
+        previewUrl: emailResult?.previewUrl || null,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Login detector error.',
+      });
+    }
+  });
+
+  // 3a-2. Admin Auth Email Templates (Signup, Welcome, Password Reset, Login Detector) Persistence Endpoints
   app.get('/api/admin/auth-email-templates', async (req, res) => {
     try {
       const authUser = await verifyFirebaseBearerToken(req);
@@ -3489,12 +4044,13 @@ async function startServer() {
       }
 
       const templates = await ensureAuthEmailTemplatesLoaded(authUser.idToken);
-      const smtpConfigured = hasValidSmtpEnv();
+      const effectiveSmtp = resolveEffectiveSmtpConfig();
       res.status(200).json({
         ok: true,
         templates,
-        smtpConfigured,
-        deliveryMode: smtpConfigured ? 'smtp' : 'ethereal_free',
+        smtpConfigured: Boolean(effectiveSmtp),
+        smtpSource: effectiveSmtp?.source || 'none',
+        deliveryMode: effectiveSmtp ? 'smtp' : 'not_configured',
         fromAddress: resolveEmailFromAddress(),
       });
     } catch (err) {
@@ -3540,6 +4096,241 @@ async function startServer() {
       res.status(400).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to save auth email templates.',
+      });
+    }
+  });
+
+  // 3a-3. Admin Live Gmail / Free SMTP Connection & Diagnostics Endpoints (Secrets stay AES-256-GCM encrypted server-side)
+  app.get('/api/admin/smtp-settings', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const active = resolveEffectiveSmtpConfig();
+      res.status(200).json({
+        ok: true,
+        configured: Boolean(active),
+        source: active?.source || 'none',
+        host: active?.host || '',
+        port: active?.port || 465,
+        userMasked: active?.user ? maskEmailAddressServer(active.user) : '',
+        fromAddress: resolveEmailFromAddress(),
+        verifiedAt: active?.verifiedAt || null,
+        lastError: lastSmtpStatusError,
+        lastSuccessAt: lastSmtpSuccessAt,
+        recentDeliveryLogs: emailDeliveryRing.getAll().slice(0, 20),
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load SMTP configuration.',
+      });
+    }
+  });
+
+  app.put('/api/admin/smtp-settings', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const host = String(body.host || '').trim().toLowerCase();
+      const port = parseInt(String(body.port || '465').trim(), 10);
+      const user = String(body.user || '').trim();
+      const existingSaved = readSavedSmtpConfig();
+      const rawPass = String(body.pass || '');
+      const pass = rawPass === '__KEEP__' && existingSaved ? existingSaved.pass : rawPass;
+      const fromAddress =
+        String(body.fromAddress || '').trim() ||
+        (user.includes('@') ? `LOWERVIBE <${user}>` : 'LOWERVIBE <no-reply@lowervibe.fm>');
+
+      if (!host || !host.includes('.') || !/^[a-z0-9.-]+$/i.test(host)) {
+        res.status(400).json({ ok: false, error: 'Enter a valid SMTP host (e.g. smtp.gmail.com).' });
+        return;
+      }
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        res.status(400).json({ ok: false, error: 'Enter a valid SMTP port (465 for SSL or 587 for STARTTLS).' });
+        return;
+      }
+      if (!user || !pass) {
+        res.status(400).json({ ok: false, error: 'SMTP username/email and password/App Password are required.' });
+        return;
+      }
+
+      const normalizedPass = host.includes('gmail') ? pass.replace(/\s+/g, '') : pass;
+      const testTransporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        connectionTimeout: 9000,
+        greetingTimeout: 9000,
+        socketTimeout: 12000,
+        auth: { user, pass: normalizedPass },
+      });
+
+      try {
+        await testTransporter.verify();
+      } catch (verifyErr) {
+        const diagnostic = diagnoseSmtpError(verifyErr);
+        lastSmtpStatusError = diagnostic;
+        res.status(400).json({
+          ok: false,
+          verified: false,
+          error: diagnostic,
+        });
+        return;
+      }
+
+      const saved = writeSavedSmtpConfig({
+        host,
+        port,
+        user,
+        pass: normalizedPass,
+        fromAddress,
+        verifiedAt: new Date().toISOString(),
+      });
+
+      res.status(200).json({
+        ok: true,
+        verified: true,
+        source: saved.source,
+        host: saved.host,
+        port: saved.port,
+        userMasked: maskEmailAddressServer(saved.user),
+        fromAddress: saved.fromAddress,
+        verifiedAt: saved.verifiedAt,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to save SMTP configuration.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/smtp-settings', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+      clearSavedSmtpConfig();
+      lastSmtpStatusError = null;
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to clear saved SMTP settings.',
+      });
+    }
+  });
+
+  app.post('/api/admin/smtp-test', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const toEmail = String(body.to || authUser.email || '').trim();
+      const rawTemplateId = String(body.templateId || 'otp_verification') as LowervibeEmailTemplateId;
+      if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+        res.status(400).json({ ok: false, error: 'Enter a valid Gmail/recipient address.' });
+        return;
+      }
+      if (!ALLOWED_EMAIL_TEMPLATE_IDS.has(rawTemplateId)) {
+        res.status(400).json({ ok: false, error: 'Invalid templateId.' });
+        return;
+      }
+
+      const origin = getRequestOrigin(req);
+      const { ip, locationLabel } = extractClientLocationSummary(req);
+      const sampleInput: LowervibeEmailTemplateInput = {
+        templateId: rawTemplateId,
+        recipientEmail: toEmail,
+        recipientName: String(body.recipientName || 'LOWERVIBE Member').trim(),
+        language: body.language === 'ny' ? 'ny' : 'en',
+        origin,
+        ...(rawTemplateId === 'otp_verification' ? { code: '482910', codeExpiresMinutes: 10 } : {}),
+        ...(rawTemplateId === 'login_alert'
+          ? {
+              loginDevice: 'Chrome · Desktop Session',
+              loginBrowser: 'Chrome Browser',
+              loginLocation: `${locationLabel} (${ip})`,
+              loginMethod: 'Google Sign-In',
+              loginTime: new Date().toUTCString().replace(' GMT', ' UTC'),
+            }
+          : {}),
+        ...(rawTemplateId === 'comeback_digest'
+          ? {
+              slotLabel: 'Your Daily Mix',
+              trackTitle: 'Midnight In Nsanje',
+              artistName: 'LOWERVIBE Artist',
+              genre: 'Afro-Fusion',
+              durationText: '3:28',
+              ctaUrl: '/discover',
+            }
+          : {}),
+      };
+
+      const result = await dispatchLowervibeEmail({
+        to: toEmail,
+        requireRealSmtp: true,
+        template: sampleInput,
+      });
+
+      res.status(result.ok ? 200 : 502).json({
+        ok: result.ok,
+        deliveredToGmail: result.ok && result.mode === 'smtp',
+        mode: result.mode,
+        messageId: result.messageId || null,
+        error: result.error || null,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'SMTP test failed.',
       });
     }
   });
@@ -3622,6 +4413,8 @@ async function startServer() {
 
       const result = await dispatchLowervibeEmail({
         to: rawTo,
+        requireRealSmtp: hasValidSmtpConfig(),
+        allowEtherealFallback: !hasValidSmtpConfig(),
         template: {
           ...(body as unknown as LowervibeEmailTemplateInput),
           templateId: rawTemplateId,
@@ -3630,9 +4423,20 @@ async function startServer() {
         },
       });
 
+      if (!result.ok) {
+        res.status(502).json({
+          ok: false,
+          mode: result.mode,
+          error: result.error || 'Unable to send email.',
+          rendered: result.rendered,
+        });
+        return;
+      }
+
       res.status(200).json({
         ok: true,
         mode: result.mode,
+        deliveredToInbox: result.mode === 'smtp',
         previewUrl: result.previewUrl,
         rendered: result.rendered,
       });
@@ -5858,6 +6662,373 @@ async function startServer() {
   if (typeof periodicPushTimer.unref === 'function') {
     periodicPushTimer.unref();
   }
+
+  // 4e. Automatic User Comeback Reminder Email Engine (brings away listeners back automatically when real SMTP is connected)
+  interface StoredReminderUser {
+    uid: string;
+    email: string;
+    displayName: string;
+    language: 'en' | 'ny';
+    timezoneOffsetMinutes: number;
+    followingArtistIds: string[];
+    optedInEmailReminders: boolean;
+    lastSeenAt: number;
+    lastReminderEmailSentAt?: number;
+    reminderCount: number;
+    updatedAt: string;
+  }
+
+  const reminderUsersMap = new Map<string, StoredReminderUser>();
+  try {
+    const savedUsers = readJsonArray<StoredReminderUser>(REMINDER_USERS_PATH);
+    for (const u of savedUsers) {
+      if (u?.uid && u?.email) {
+        setBoundedMapEntry(reminderUsersMap, u.uid, u, 10000);
+      }
+    }
+  } catch {}
+
+  let reminderUsersFlushTimer: NodeJS.Timeout | null = null;
+  function scheduleReminderUsersFlush() {
+    if (reminderUsersFlushTimer) return;
+    reminderUsersFlushTimer = setTimeout(() => {
+      reminderUsersFlushTimer = null;
+      writeJsonArray(REMINDER_USERS_PATH, Array.from(reminderUsersMap.values()));
+    }, 1000);
+    if (typeof reminderUsersFlushTimer.unref === 'function') {
+      reminderUsersFlushTimer.unref();
+    }
+  }
+
+  function pickComebackTrackForUser(user: StoredReminderUser): Record<string, any> | null {
+    const allIndexed = Array.from(persistentTrackSeoIndex.values())
+      .map((entry) => entry.track)
+      .filter((t) => t && !t.isDraft && !t.isDeranked);
+    if (allIndexed.length === 0) return null;
+    const followedSet = new Set(user.followingArtistIds || []);
+    const followedPool = allIndexed.filter((t) => t?.artistId && followedSet.has(String(t.artistId)));
+    const sourcePool = followedPool.length > 0 ? followedPool : allIndexed;
+    const seed = Math.abs(
+      Math.floor(Date.now() / (3600 * 1000)) +
+        user.uid.charCodeAt(0) +
+        (user.reminderCount || 0)
+    );
+    return sourcePool[seed % sourcePool.length] || null;
+  }
+
+  const COMEBACK_INACTIVITY_MS = 72 * 60 * 60 * 1000; // 3 days inactive
+  const COMEBACK_COOLDOWN_MS = 120 * 60 * 60 * 1000; // max 1 reminder email per 5 days
+  let emailReminderDispatchInFlight = false;
+  let lastComebackEmailRunAt: string | null = null;
+  let lastComebackEmailSentCount = 0;
+  let totalComebackEmailSentCount = 0;
+
+  async function dispatchScheduledComebackEmails(options?: { force?: boolean; limit?: number }): Promise<{
+    ran: boolean;
+    smtpConfigured: boolean;
+    checked: number;
+    sent: number;
+    errors: number;
+    reason?: string;
+  }> {
+    if (emailReminderDispatchInFlight) {
+      return {
+        ran: false,
+        smtpConfigured: hasValidSmtpConfig(),
+        checked: 0,
+        sent: 0,
+        errors: 0,
+        reason: 'Reminder batch already running.',
+      };
+    }
+    if (!hasValidSmtpConfig()) {
+      return {
+        ran: false,
+        smtpConfigured: false,
+        checked: reminderUsersMap.size,
+        sent: 0,
+        errors: 0,
+        reason: 'Real Gmail/SMTP credentials not configured yet.',
+      };
+    }
+
+    emailReminderDispatchInFlight = true;
+    const now = Date.now();
+    const batchLimit = options?.limit ?? 25;
+    let checked = 0;
+    let sent = 0;
+    let errors = 0;
+    let modified = false;
+
+    try {
+      const origin = process.env.APP_URL?.trim() || 'https://lowervibemusic.web.app';
+      for (const user of reminderUsersMap.values()) {
+        if (sent >= batchLimit) break;
+        if (!user.optedInEmailReminders || !user.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email)) {
+          continue;
+        }
+        checked += 1;
+        const inactiveLongEnough = options?.force || now - (user.lastSeenAt || 0) >= COMEBACK_INACTIVITY_MS;
+        const cooldownOk =
+          options?.force ||
+          !user.lastReminderEmailSentAt ||
+          now - user.lastReminderEmailSentAt >= COMEBACK_COOLDOWN_MS;
+        if (!inactiveLongEnough || !cooldownOk) continue;
+
+        const tzOffset = Number.isFinite(user.timezoneOffsetMinutes) ? user.timezoneOffsetMinutes : -120;
+        const localHour = new Date(now - tzOffset * 60 * 1000).getUTCHours();
+        if (!options?.force && (localHour < 8 || localHour > 21)) continue;
+
+        const featured = pickComebackTrackForUser(user);
+        const artworkUrl =
+          typeof featured?.coverArt === 'string' &&
+          featured.coverArt.startsWith('http') &&
+          !featured.coverArt.startsWith('data:')
+            ? featured.coverArt
+            : undefined;
+        const trackRoute = featured?.id ? `/tracks/${encodeURIComponent(String(featured.id))}` : '/discover';
+        const durationSec = Number(featured?.durationSeconds || 0);
+        const durationText =
+          durationSec > 0
+            ? `${Math.floor(durationSec / 60)}:${String(Math.round(durationSec % 60)).padStart(2, '0')}`
+            : undefined;
+
+        const res = await dispatchLowervibeEmail({
+          to: user.email,
+          requireRealSmtp: true,
+          template: {
+            templateId: 'comeback_digest',
+            recipientName: user.displayName || 'Listener',
+            recipientEmail: user.email,
+            language: user.language === 'ny' ? 'ny' : 'en',
+            origin,
+            slotLabel: user.language === 'ny' ? 'Nyimbo Zanu za Lero' : 'Waiting For You',
+            trackTitle: featured?.title ? String(featured.title) : undefined,
+            artistName: featured?.artistName ? String(featured.artistName) : undefined,
+            genre: featured?.genre ? String(featured.genre) : undefined,
+            durationText,
+            artworkUrl,
+            ctaUrl: trackRoute,
+          },
+        });
+
+        if (res.ok) {
+          user.lastReminderEmailSentAt = now;
+          user.reminderCount = (user.reminderCount || 0) + 1;
+          user.updatedAt = new Date().toISOString();
+          sent += 1;
+          totalComebackEmailSentCount += 1;
+          modified = true;
+        } else {
+          errors += 1;
+        }
+      }
+
+      if (modified) {
+        scheduleReminderUsersFlush();
+      }
+      lastComebackEmailRunAt = new Date().toISOString();
+      lastComebackEmailSentCount = sent;
+      return {
+        ran: true,
+        smtpConfigured: true,
+        checked,
+        sent,
+        errors,
+      };
+    } finally {
+      emailReminderDispatchInFlight = false;
+    }
+  }
+
+  const bootComebackEmailTimer = setTimeout(() => {
+    void dispatchScheduledComebackEmails();
+  }, 90_000);
+  if (typeof bootComebackEmailTimer.unref === 'function') {
+    bootComebackEmailTimer.unref();
+  }
+  const periodicComebackEmailTimer = setInterval(() => {
+    void dispatchScheduledComebackEmails();
+  }, 30 * 60 * 1000);
+  if (typeof periodicComebackEmailTimer.unref === 'function') {
+    periodicComebackEmailTimer.unref();
+  }
+
+  app.post('/api/user/activity-heartbeat', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser || !authUser.email) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: sign in required.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const existing = reminderUsersMap.get(authUser.uid);
+      const now = Date.now();
+      const tzRaw = Number(body.timezoneOffsetMinutes);
+
+      const nextUser: StoredReminderUser = {
+        uid: authUser.uid,
+        email: authUser.email,
+        displayName:
+          typeof body.displayName === 'string' && body.displayName.trim()
+            ? body.displayName.trim().slice(0, 80)
+            : existing?.displayName || authUser.email.split('@')[0] || 'Listener',
+        language: body.language === 'ny' ? 'ny' : existing?.language || 'en',
+        timezoneOffsetMinutes: Number.isFinite(tzRaw)
+          ? Math.max(-840, Math.min(840, Math.round(tzRaw)))
+          : existing?.timezoneOffsetMinutes ?? -120,
+        followingArtistIds: Array.isArray(body.followingArtistIds)
+          ? Array.from(
+              new Set(
+                body.followingArtistIds
+                  .filter((id: unknown): id is string => typeof id === 'string' && Boolean(id.trim()))
+                  .map((id) => id.trim())
+              )
+            ).slice(0, 500)
+          : existing?.followingArtistIds || [],
+        optedInEmailReminders:
+          typeof body.optedInEmailReminders === 'boolean'
+            ? body.optedInEmailReminders
+            : existing?.optedInEmailReminders ?? true,
+        lastSeenAt: now,
+        lastReminderEmailSentAt: existing?.lastReminderEmailSentAt,
+        reminderCount: existing?.reminderCount || 0,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setBoundedMapEntry(reminderUsersMap, authUser.uid, nextUser, 10000);
+      scheduleReminderUsersFlush();
+
+      res.status(200).json({ ok: true, tracked: true });
+    } catch {
+      res.status(200).json({ ok: true, tracked: false });
+    }
+  });
+
+  app.get('/api/admin/reminder-emails', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const now = Date.now();
+      let optedInCount = 0;
+      let eligibleNow = 0;
+      for (const u of reminderUsersMap.values()) {
+        if (!u.optedInEmailReminders) continue;
+        optedInCount += 1;
+        if (
+          now - (u.lastSeenAt || 0) >= COMEBACK_INACTIVITY_MS &&
+          (!u.lastReminderEmailSentAt || now - u.lastReminderEmailSentAt >= COMEBACK_COOLDOWN_MS)
+        ) {
+          eligibleNow += 1;
+        }
+      }
+
+      res.status(200).json({
+        ok: true,
+        smtpConfigured: hasValidSmtpConfig(),
+        trackedUsers: reminderUsersMap.size,
+        optedInCount,
+        eligibleNow,
+        inactivityHours: Math.round(COMEBACK_INACTIVITY_MS / 3_600_000),
+        cooldownHours: Math.round(COMEBACK_COOLDOWN_MS / 3_600_000),
+        lastRunAt: lastComebackEmailRunAt,
+        lastRunSentCount: lastComebackEmailSentCount,
+        totalSentCount: totalComebackEmailSentCount,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load reminder status.',
+      });
+    }
+  });
+
+  app.post('/api/admin/reminder-emails/run', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (!authUser) {
+        res.status(401).json({ ok: false, error: 'Unauthorized: admin sign-in required.' });
+        return;
+      }
+      const isAdmin =
+        authUser.email === PRIMARY_ADMIN_EMAIL &&
+        authUser.emailVerified &&
+        authUser.isGoogleProvider;
+      if (!isAdmin) {
+        res.status(403).json({ ok: false, error: 'Forbidden: verified administrator required.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const testTo = typeof body.testTo === 'string' ? body.testTo.trim() : '';
+
+      if (testTo) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testTo)) {
+          res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
+          return;
+        }
+        const featured = Array.from(persistentTrackSeoIndex.values())
+          .map((e) => e.track)
+          .find((t) => t && !t.isDraft && !t.isDeranked);
+        const artworkUrl =
+          typeof featured?.coverArt === 'string' &&
+          featured.coverArt.startsWith('http') &&
+          !featured.coverArt.startsWith('data:')
+            ? featured.coverArt
+            : undefined;
+        const result = await dispatchLowervibeEmail({
+          to: testTo,
+          requireRealSmtp: true,
+          template: {
+            templateId: 'comeback_digest',
+            recipientEmail: testTo,
+            recipientName: 'LOWERVIBE Member',
+            language: body.language === 'ny' ? 'ny' : 'en',
+            origin: getRequestOrigin(req),
+            slotLabel: 'Your Daily Mix',
+            trackTitle: featured?.title ? String(featured.title) : 'Fresh Independent Pick',
+            artistName: featured?.artistName ? String(featured.artistName) : 'LOWERVIBE Artist',
+            genre: featured?.genre ? String(featured.genre) : 'Afro-Fusion',
+            artworkUrl,
+            ctaUrl: featured?.id ? `/tracks/${encodeURIComponent(String(featured.id))}` : '/discover',
+          },
+        });
+        res.status(result.ok ? 200 : 502).json({
+          ok: result.ok,
+          mode: result.mode,
+          error: result.error || null,
+        });
+        return;
+      }
+
+      const batchResult = await dispatchScheduledComebackEmails({
+        force: Boolean(body.force),
+        limit: 25,
+      });
+      res.status(batchResult.smtpConfigured ? 200 : 400).json({
+        ok: batchResult.smtpConfigured,
+        ...batchResult,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to execute reminder email run.',
+      });
+    }
+  });
 
   app.get('/api/push/vapid-public-key', (_req, res) => {
     res.status(200).json({

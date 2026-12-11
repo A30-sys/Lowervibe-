@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, ArrowUp, Pause, Play } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Loader2, Pause, Play } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -21,6 +21,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
     tracks,
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     togglePlayPause,
     selectedCountry,
@@ -126,6 +127,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
         {rankedTracks.map((track, idx) => {
           const liveRank = idx + 1;
           const isCurrent = currentTrack?.id === track.id;
+          const isCurrentLoading = isCurrent && isBuffering;
           const isCurrentPlaying = isCurrent && isPlaying;
           const rankMovement =
             typeof track.chartRank === 'number' && track.chartRank > 0
@@ -173,11 +175,13 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
                 />
                 <div
                   className={`absolute inset-0 bg-black/45 flex items-center justify-center transition-opacity ${
-                    isCurrentPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    isCurrentPlaying || isCurrentLoading ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                   }`}
                 >
                   <div className="w-8 h-8 rounded-full bg-[var(--lv-accent)] text-[#0A0B0A] flex items-center justify-center">
-                    {isCurrentPlaying ? (
+                    {isCurrentLoading ? (
+                      <Loader2 className="w-4 h-4 animate-lv-spin text-[#0A0B0A]" />
+                    ) : isCurrentPlaying ? (
                       <Pause className="w-4 h-4 fill-[#0A0B0A]" />
                     ) : (
                       <Play className="w-4 h-4 fill-[#0A0B0A] ml-0.5" />

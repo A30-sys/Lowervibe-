@@ -1,13 +1,25 @@
-import { ArrowRight, Disc3 } from 'lucide-react';
+import { ArrowRight, Clock, Disc3 } from 'lucide-react';
 import React, { useMemo } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { matchesLocationFilter } from '../../data/regions';
+import { getTrackDurationSeconds } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 
 interface VibeTrendsShelfProps {
   onFilterVibe: (category: string) => void;
+}
+
+function formatGenrePlayDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  }
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
 export const VibeTrendsShelf: React.FC<VibeTrendsShelfProps> = ({ onFilterVibe }) => {
@@ -25,16 +37,21 @@ export const VibeTrendsShelf: React.FC<VibeTrendsShelfProps> = ({ onFilterVibe }
 
     const byGenre = new Map<
       string,
-      { name: string; count: number; totalPlays: number; localScore: number }
+      { name: string; totalDurationSeconds: number; totalPlays: number; localScore: number }
     >();
 
     for (const track of publicTracks) {
       const name = normalizeGenreCategory(track.genre);
       if (!name || name === 'Other') continue;
-      const existing = byGenre.get(name) || { name, count: 0, totalPlays: 0, localScore: 0 };
+      const existing = byGenre.get(name) || {
+        name,
+        totalDurationSeconds: 0,
+        totalPlays: 0,
+        localScore: 0,
+      };
       const plays = track.plays || 0;
       const isLocal = hasCountryScope && matchesLocationFilter(track.region, selectedCountry);
-      existing.count += 1;
+      existing.totalDurationSeconds += getTrackDurationSeconds(track);
       existing.totalPlays += plays;
       existing.localScore += plays + (isLocal ? 100 + plays : 0) + 1;
       byGenre.set(name, existing);
@@ -81,11 +98,9 @@ export const VibeTrendsShelf: React.FC<VibeTrendsShelfProps> = ({ onFilterVibe }
           >
             <div className="flex items-center justify-between gap-2">
               <Disc3 className="w-4 h-4 text-[var(--lv-violet)] shrink-0" />
-              <span className="text-[11px] font-mono text-[var(--lv-muted)] tabular-nums">
-                {genre.count}{' '}
-                {genre.count === 1
-                  ? t('song_singular', 'song')
-                  : t('song_plural', 'songs')}
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--lv-accent-text)] tabular-nums">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>{formatGenrePlayDuration(genre.totalDurationSeconds)}</span>
               </span>
             </div>
             <div className="font-bold text-sm text-[var(--lv-text)] line-clamp-1">

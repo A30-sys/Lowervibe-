@@ -71,6 +71,7 @@ interface QueuedAlbumTrack {
   probedDuration: number | null;
   bpm: string;
   mood: string;
+  genre: string;
   lyrics: string;
   detectedLanguage?: string;
   isRecognizingLyrics?: boolean;
@@ -278,6 +279,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         probedDuration: null,
         bpm: '',
         mood: '',
+        genre: '',
         lyrics: '',
         detectedLanguage: undefined,
         isRecognizingLyrics: false,
@@ -395,6 +397,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         probedDuration: null,
         bpm: '',
         mood: '',
+        genre: '',
         lyrics: '',
         detectedLanguage: undefined,
         isRecognizingLyrics: false,
@@ -674,6 +677,13 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
           }
         }
 
+        const rowGenre = row.genre.trim()
+          ? normalizeGenreCategory(row.genre.trim())
+          : canonicalGenre;
+        if (rowGenre !== canonicalGenre) {
+          await upsertGenre(rowGenre, { region }).catch(() => {});
+        }
+
         const savedTrack = await saveNewTrack({
           id: trackId,
           title: row.title.trim(),
@@ -707,11 +717,11 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             checksum: row.extractedMeta?.audioChecksum,
             verifiedSource: storageAudioPath || row.audioFile ? 'cloud_media_storage' : 'https_stream',
           },
-          genre: canonicalGenre,
+          genre: rowGenre,
           mood: rowMood || undefined,
           region,
           vibeTags: [
-            canonicalGenre,
+            rowGenre,
             ...(rowMood ? [rowMood] : []),
             albumTitle.trim(),
           ].filter(Boolean),
@@ -1321,7 +1331,20 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
 
                 {row.isExpanded && (
                   <div className="pt-2 border-t border-[var(--border)] space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <div className="space-y-1 sm:col-span-2 lg:col-span-1">
+                        <label className="text-[11px] font-semibold text-[var(--text-muted)]">
+                          {isNy ? 'Mtundu wa nyimboyi' : 'Track Genre'}
+                        </label>
+                        <GenreSelectOrCustom
+                          value={row.genre || genre}
+                          onChange={(nextGenre) =>
+                            updateQueuedTrack(row.localId, { genre: nextGenre })
+                          }
+                          onCustomGenreCreated={(name) => upsertGenre(name, { region }).catch(() => {})}
+                          className="w-full min-h-[38px] px-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                        />
+                      </div>
                       <div className="space-y-1">
                         <label className="text-[11px] font-semibold text-[var(--text-muted)]">
                           BPM

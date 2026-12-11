@@ -8,7 +8,9 @@ import {
   Heart,
   LayoutGrid,
   LayoutList,
+  Loader2,
   Music,
+  Pause,
   Play,
   RotateCcw,
   Search,
@@ -55,6 +57,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     isCatalogLoaded,
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     togglePlayPause,
     featuredVibe,
@@ -415,12 +418,24 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               />
               <button
                 type="button"
-                onClick={() => playTrack(featuredRecord)}
-                className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                onClick={() =>
+                  currentTrack?.id === featuredRecord.id ? togglePlayPause() : playTrack(featuredRecord)
+                }
+                className={`absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity cursor-pointer ${
+                  currentTrack?.id === featuredRecord.id && (isPlaying || isBuffering)
+                    ? 'opacity-100'
+                    : 'opacity-0 group-hover:opacity-100'
+                }`}
                 aria-label={`Play ${featuredRecord.title}`}
               >
                 <div className="w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg">
-                  <Play className="w-6 h-6 fill-current ml-0.5" />
+                  {currentTrack?.id === featuredRecord.id && isBuffering ? (
+                    <Loader2 className="w-6 h-6 animate-lv-spin" />
+                  ) : currentTrack?.id === featuredRecord.id && isPlaying ? (
+                    <Pause className="w-6 h-6 fill-current" />
+                  ) : (
+                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                  )}
                 </div>
               </button>
             </div>
@@ -484,8 +499,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   }
                   className="px-6 py-3 rounded-full font-bold text-xs text-[var(--accent-contrast)] bg-[var(--accent)] hover:brightness-105 transition shadow-sm flex items-center gap-2 cursor-pointer min-h-[44px]"
                 >
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                  <span>{currentTrack?.id === featuredRecord.id && isPlaying ? t('pause') : t('play')}</span>
+                  {currentTrack?.id === featuredRecord.id && isBuffering ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-lv-spin" />
+                      <span>{isNy ? 'Ikutsegula...' : 'Loading...'}</span>
+                    </>
+                  ) : currentTrack?.id === featuredRecord.id && isPlaying ? (
+                    <>
+                      <Pause className="w-4 h-4 fill-current" />
+                      <span>{t('pause')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                      <span>{t('play')}</span>
+                    </>
+                  )}
                 </button>
 
                 {(() => {

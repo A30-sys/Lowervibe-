@@ -8,6 +8,7 @@ import {
   Heart,
   Info,
   ListMusic,
+  Loader2,
   Moon,
   Music2,
   Pause,
@@ -83,8 +84,9 @@ const ResumeSongCard: React.FC<{
   onSelectArtist,
 }) => {
   const { t } = useLanguage();
-  const { setActiveDetailTrack } = useAudio();
+  const { setActiveDetailTrack, isBuffering } = useAudio();
   const { currentTime } = usePlaybackTime();
+  const isCurrentLoading = isCurrent && isBuffering;
   const isCurrentPlaying = isCurrent && isPlaying;
   const elapsed = isCurrent ? currentTime : listenedSec;
   const safeDuration = Math.max(1, durationSec);
@@ -141,12 +143,14 @@ const ResumeSongCard: React.FC<{
         </div>
         <div
           className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
-            isCurrentPlaying
+            isCurrentPlaying || isCurrentLoading
               ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
               : 'bg-[var(--surface-2)] text-[var(--text)]'
           }`}
         >
-          {isCurrentPlaying ? (
+          {isCurrentLoading ? (
+            <Loader2 className="w-4 h-4 animate-lv-spin" />
+          ) : isCurrentPlaying ? (
             <Pause className="w-4 h-4 fill-current" />
           ) : (
             <Play className="w-4 h-4 fill-current ml-0.5" />
@@ -198,7 +202,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
   playAllLabel,
   minItems = 3,
 }) => {
-  const { setActiveDetailTrack } = useAudio();
+  const { setActiveDetailTrack, isBuffering } = useAudio();
   if (items.length < minItems) return null;
 
   return (
@@ -225,6 +229,7 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
       <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
         {items.map((track) => {
           const isCurrent = currentTrackId === track.id;
+          const isCurrentLoading = isCurrent && isBuffering;
           const isCurrentPlaying = isCurrent && isPlaying;
           return (
             <LongPressDiv
@@ -248,12 +253,14 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
                 />
                 <div
                   className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 ${
-                    isCurrentPlaying
+                    isCurrentPlaying || isCurrentLoading
                       ? 'opacity-100 scale-100'
                       : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                   }`}
                 >
-                  {isCurrentPlaying ? (
+                  {isCurrentLoading ? (
+                    <Loader2 className="w-5 h-5 animate-lv-spin" />
+                  ) : isCurrentPlaying ? (
                     <Pause className="w-5 h-5 fill-current" />
                   ) : (
                     <Play className="w-5 h-5 fill-current ml-0.5" />
@@ -314,6 +321,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     playHistory,
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     playTrackList,
     togglePlayPause,
@@ -1180,7 +1188,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   }}
                   className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap"
                 >
-                  {isSessionPlaying ? (
+                  {isSessionTrackActive && isBuffering ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-lv-spin" />
+                  ) : isSessionPlaying ? (
                     <Pause className="w-3.5 h-3.5 fill-current" />
                   ) : (
                     <Play className="w-3.5 h-3.5 fill-current" />
@@ -1337,6 +1347,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
             {recommendedTracks.map((track) => {
               const isCurrent = currentTrack?.id === track.id;
+              const isCurrentLoading = isCurrent && isBuffering;
               const isCurrentPlaying = isCurrent && isPlaying;
               return (
                 <div
@@ -1357,12 +1368,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     />
                     <div
                       className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shadow-lg transition-all duration-150 ${
-                        isCurrentPlaying
+                        isCurrentPlaying || isCurrentLoading
                           ? 'opacity-100 scale-100'
                           : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                       }`}
                     >
-                      {isCurrentPlaying ? (
+                      {isCurrentLoading ? (
+                        <Loader2 className="w-5 h-5 animate-lv-spin" />
+                      ) : isCurrentPlaying ? (
                         <Pause className="w-5 h-5 fill-current" />
                       ) : (
                         <Play className="w-5 h-5 fill-current ml-0.5" />

@@ -18,6 +18,7 @@ export interface RouteMatch {
     | 'login'
     | 'register'
     | 'forgot_password'
+    | 'auth_action'
     | 'account'
     | 'search'
     | 'terms'
@@ -85,6 +86,9 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   }
   if (cleanPath === '/forgot-password') {
     return { route: 'forgot_password', params: {}, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath === '/auth/action' || cleanPath === '/__/auth/action') {
+    return { route: 'auth_action', params: {}, pathname: cleanPath, searchQuery, hash };
   }
 
   // Dedicated Standalone Administration Page Routes (/administrationside) & legacy aliases

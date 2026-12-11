@@ -20,6 +20,7 @@ const NOINDEX_ROUTES = new Set([
   'login',
   'register',
   'forgot_password',
+  'auth_action',
   'account',
   'thank_you',
   'not_found',

@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
+  Clock,
   Download,
   Eye,
   EyeOff,
@@ -48,7 +49,7 @@ import { fetchTrackLyrics, ResolvedTrackLyrics } from '../services/lyricsService
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
 import { ExtractedPalette, extractDominantColor } from '../utils/colorExtract';
-import { formatTime, getTrackLikeCount, isTrackLikedByUser } from '../utils/formatters';
+import { formatTime, getTrackDurationSeconds, getTrackLikeCount, isTrackLikedByUser } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
 import { triggerHaptic } from '../utils/haptics';
 import { parseLrc } from '../utils/lrcParser';
@@ -156,6 +157,7 @@ export const FullscreenPlayerModal: React.FC = () => {
   });
   const [openDrawer, setOpenDrawer] = useState<'sleep' | 'speed' | 'quality' | null>(null);
   const [isLyricsExpanded, setIsLyricsExpanded] = useState(false);
+  const [expandedColumn, setExpandedColumn] = useState<'lyrics' | 'queue' | 'comments' | null>(null);
   const [resolvedLyrics, setResolvedLyrics] = useState<ResolvedTrackLyrics | null>(null);
   const [isFetchingLyrics, setIsFetchingLyrics] = useState(false);
   const [lyricsRetryTick, setLyricsRetryTick] = useState(0);
@@ -650,10 +652,40 @@ export const FullscreenPlayerModal: React.FC = () => {
   );
   const commentsAllowed = currentTrack.allowComments !== false;
 
-  const tabs: { id: 'playing' | 'queue' | 'lyrics' | 'comments'; label: string }[] = [
+  const queueDisplayList = queue.length > 0 ? queue : tracks.filter((t) => t.id !== currentTrack.id);
+  const queuePlaybackSeconds = queue.reduce(
+    (sum, item) => sum + getTrackDurationSeconds(item),
+    0
+  );
+  const displayQueueTotalSeconds = queueDisplayList.reduce(
+    (sum, item) => sum + getTrackDurationSeconds(item),
+    0
+  );
+  const formatQueueDuration = (totalSecs: number) => {
+    const safe = Math.max(0, Math.round(totalSecs));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    if (hrs > 0) {
+      return `${hrs}:${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  };
+
+  const tabs: { id: 'playing' | 'lyrics' | 'queue' | 'comments'; label: string }[] = [
     { id: 'playing', label: isNy ? 'Ikulira' : 'Playing' },
-    { id: 'queue', label: isNy ? `Mndandanda (${queue.length})` : `Queue (${queue.length})` },
     { id: 'lyrics', label: t('lyrics') },
+    {
+      id: 'queue',
+      label:
+        queue.length > 0 && queuePlaybackSeconds > 0
+          ? isNy
+            ? `Mndandanda · ${formatQueueDuration(queuePlaybackSeconds)}`
+            : `Queue · ${formatQueueDuration(queuePlaybackSeconds)}`
+          : isNy
+          ? 'Mndandanda'
+          : 'Queue',
+    },
     {
       id: 'comments',
       label: isNy
@@ -662,11 +694,32 @@ export const FullscreenPlayerModal: React.FC = () => {
     },
   ];
 
+  const handleSelectTab = (tabId: 'playing' | 'lyrics' | 'queue' | 'comments') => {
+    triggerHaptic('tap');
+    if (tabId === 'playing') {
+      setExpandedColumn(null);
+      setActiveTab('playing');
+      return;
+    }
+    if (activeTab === tabId) {
+      setExpandedColumn((prev) => (prev === tabId ? null : tabId));
+    } else {
+      setExpandedColumn(null);
+      setActiveTab(tabId);
+    }
+  };
+
+  const handleToggleExpandColumn = (col: 'lyrics' | 'queue' | 'comments') => {
+    triggerHaptic('tap');
+    setExpandedColumn((prev) => (prev === col ? null : col));
+  };
+
   const handleToggleExpandLyrics = () => {
     triggerHaptic('tap');
     setIsLyricsExpanded((prev) => {
       const next = !prev;
       if (next && activeTab !== 'playing') {
+        setExpandedColumn(null);
         setActiveTab('playing');
       }
       return next;
@@ -797,22 +850,29 @@ export const FullscreenPlayerModal: React.FC = () => {
               <ChevronDown className="w-5 h-5" />
             </button>
 
-          {/* Clean Tab Switcher (no horizontal clipping) */}
+          {/* Clean Tab Switcher with smooth animated active scale */}
           <div className="flex items-center gap-1 bg-white/10 p-1 rounded-2xl border border-white/10 overflow-x-auto scrollbar-none max-w-full">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer min-h-[36px] ${
-                  activeTab === tab.id
-                    ? 'bg-[#C6FF3D] text-[#0A0B0A] font-bold'
-                    : 'text-white/75 hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            {tabs.map((tab) => {
+              const isTabActive = activeTab === tab.id;
+              const isColumnTab = tab.id !== 'playing';
+              const isTabExpanded = isColumnTab && expandedColumn === tab.id && isTabActive;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer min-h-[36px] active:scale-95 ${
+                    isTabActive
+                      ? `bg-[#C6FF3D] text-[#0A0B0A] font-bold shadow-[0_4px_14px_rgba(198,255,61,0.28)] ${
+                          isTabExpanded ? 'scale-[1.06] px-3.5' : 'scale-[1.02]'
+                        }`
+                      : 'text-white/75 hover:text-white hover:bg-white/[0.06] scale-100'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           <button
@@ -828,7 +888,13 @@ export const FullscreenPlayerModal: React.FC = () => {
       </div>
 
       {/* Main Content */}
-      <div className="relative z-10 w-full max-w-lg mx-auto my-auto py-4">
+      <div
+        className={`relative z-10 w-full mx-auto transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          activeTab !== 'playing' && expandedColumn === activeTab
+            ? 'max-w-2xl my-2 flex-1 flex flex-col py-1'
+            : 'max-w-lg my-auto py-4'
+        }`}
+      >
         {activeTab === 'playing' && (
           <div className="space-y-5">
             {/* Interactive 3-Card Cover Carousel (shows previous & next song artwork on swipe) */}
@@ -1102,12 +1168,20 @@ export const FullscreenPlayerModal: React.FC = () => {
               <button
                 type="button"
                 onClick={togglePlayPause}
-                className="w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 active:scale-95 transition cursor-pointer shadow-xl"
-                title={isBuffering ? 'Reconnecting stream...' : isPlaying ? t('pause') : t('play')}
-                aria-label={isBuffering ? 'Reconnecting stream...' : isPlaying ? t('pause') : t('play')}
+                className={`relative w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 active:scale-95 transition cursor-pointer shadow-xl ${
+                  isBuffering ? 'ring-2 ring-[#C6FF3D]/40' : ''
+                }`}
+                title={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
               >
-                {isPlaying && isBuffering ? (
-                  <Loader2 className="w-7 h-7 animate-spin text-[#0A0B0A]" />
+                {isBuffering ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -inset-1 rounded-full border-2 border-[#0A0B0A]/20 border-t-[#C6FF3D] animate-lv-spin pointer-events-none"
+                    />
+                    <Loader2 className="w-7 h-7 animate-lv-spin text-[#0A0B0A]" />
+                  </>
                 ) : isPlaying ? (
                   <Pause className="w-7 h-7 fill-[#0A0B0A]" />
                 ) : (
@@ -1439,11 +1513,99 @@ export const FullscreenPlayerModal: React.FC = () => {
           </div>
         )}
 
-        {/* QUEUE & CROSSFADE TAB */}
+        {/* SYNCED LYRICS TAB (Exchanged position with Queue — grows smoothly on tap) */}
+        {activeTab === 'lyrics' && (
+          <div
+            key={`lyrics-col-${expandedColumn === 'lyrics' ? 'expanded' : 'compact'}`}
+            className={`rounded-[24px] bg-[#131513] border flex flex-col gap-2.5 sm:gap-3 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              expandedColumn === 'lyrics'
+                ? 'lv-column-expand flex-1 h-[calc(100dvh-148px)] p-4 sm:p-6 border-[#C6FF3D]/35 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+                : 'lv-column-grow p-3.5 sm:p-5 h-[clamp(260px,58dvh,620px)] sm:h-[clamp(320px,65dvh,680px)] border-white/10'
+            }`}
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => handleToggleExpandColumn('lyrics')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleToggleExpandColumn('lyrics');
+                }
+              }}
+              className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0 cursor-pointer group/colheader"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-white min-w-0">
+                <AlignLeft className="w-4 h-4 text-[#C6FF3D] shrink-0 transition-transform duration-300 group-hover/colheader:scale-110" />
+                <span className="truncate">
+                  {parsedLyrics.isSynced
+                    ? t('synced_lyrics', 'Synced Lyrics')
+                    : t('lyrics', 'Lyrics')}
+                </span>
+                {parsedLyrics.isSynced && (
+                  <span className="text-[11px] font-mono text-white/55 tabular-nums shrink-0">
+                    · {parsedLyrics.lines.length}
+                  </span>
+                )}
+                {lyricsSource === 'lrclib' && (
+                  <span className="text-[10px] font-mono text-white/50 shrink-0">· LRCLIB</span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={() => handleToggleExpandColumn('lyrics')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white/85 hover:text-white transition cursor-pointer min-h-[38px]"
+                  title={expandedColumn === 'lyrics' ? (isNy ? 'Chepetsani' : 'Shrink column') : (isNy ? 'Kuzani' : 'Grow column')}
+                  aria-label={expandedColumn === 'lyrics' ? 'Shrink lyrics column' : 'Grow lyrics column'}
+                >
+                  {expandedColumn === 'lyrics' ? (
+                    <Minimize2 className="w-3.5 h-3.5 text-[#C6FF3D]" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5 text-[#C6FF3D]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleExpandLyrics}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] cursor-pointer min-h-[38px]"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>{t('expand_lyrics', 'Expand Lyrics')}</span>
+                </button>
+              </div>
+            </div>
+
+            <SyncedLyricsStage
+              trackId={currentTrack.id}
+              trackTitle={currentTrack.title}
+              trackArtist={currentTrack.artistName}
+              parsedLyrics={parsedLyrics}
+              lyricsSource={lyricsSource}
+              isFetchingLyrics={isFetchingLyrics}
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={effectiveDuration}
+              batterySaverActive={batterySaverActive}
+              variant={expandedColumn === 'lyrics' ? 'expanded' : 'tab'}
+              onSeekTo={seekTo}
+              onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
+            />
+          </div>
+        )}
+
+        {/* QUEUE & CROSSFADE TAB (Time-only, grows smoothly on tap) */}
         {activeTab === 'queue' && (
-          <div className="rounded-[24px] bg-[#131513] border border-white/10 p-4 flex flex-col gap-4 max-h-[68vh]">
+          <div
+            key={`queue-col-${expandedColumn === 'queue' ? 'expanded' : 'compact'}`}
+            className={`rounded-[24px] bg-[#131513] border flex flex-col gap-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              expandedColumn === 'queue'
+                ? 'lv-column-expand flex-1 h-[calc(100dvh-148px)] p-4 sm:p-6 border-[#C6FF3D]/35 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+                : 'lv-column-grow p-4 max-h-[68vh] border-white/10'
+            }`}
+          >
             {/* Real Crossfade Control (0-12s, default Off) */}
-            <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+            <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-2 shrink-0">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-white">
                   {isNy ? 'Kusakaniza pakati pa nyimbo' : 'Crossfade'}
@@ -1469,89 +1631,124 @@ export const FullscreenPlayerModal: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex items-center justify-between">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => handleToggleExpandColumn('queue')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleToggleExpandColumn('queue');
+                }
+              }}
+              className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10 shrink-0 cursor-pointer group/colheader"
+            >
               <div className="flex items-center gap-2 text-xs font-bold text-white">
-                <ListMusic className="w-4 h-4 text-[#C6FF3D]" />
+                <ListMusic className="w-4 h-4 text-[#C6FF3D] transition-transform duration-300 group-hover/colheader:scale-110" />
                 <span>{t('up_next')}</span>
+                {displayQueueTotalSeconds > 0 && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#C6FF3D] tabular-nums">
+                    <Clock className="w-3 h-3" />
+                    <span>{formatQueueDuration(displayQueueTotalSeconds)}</span>
+                  </span>
+                )}
               </div>
-              {queue.length > 0 && (
+              <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                {queue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearQueue}
+                    className="text-xs font-semibold text-white/65 hover:text-white cursor-pointer"
+                  >
+                    {isNy ? 'Fufutani mndandanda' : 'Clear queue'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={clearQueue}
-                  className="text-xs font-semibold text-white/65 hover:text-white cursor-pointer"
+                  onClick={() => handleToggleExpandColumn('queue')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] transition cursor-pointer min-h-[36px]"
+                  title={expandedColumn === 'queue' ? (isNy ? 'Chepetsani' : 'Shrink queue') : (isNy ? 'Kuzani' : 'Grow queue')}
+                  aria-label={expandedColumn === 'queue' ? 'Shrink queue column' : 'Grow queue column'}
                 >
-                  {isNy ? 'Fufutani mndandanda' : 'Clear queue'}
+                  {expandedColumn === 'queue' ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
                 </button>
-              )}
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
-              {(queue.length > 0 ? queue : tracks.filter((t) => t.id !== currentTrack.id)).length === 0 ? (
+              {queueDisplayList.length === 0 ? (
                 <div className="py-10 text-center text-xs text-white/60">
                   {t('queue_empty')}
                 </div>
               ) : (
-                (queue.length > 0 ? queue : tracks.filter((t) => t.id !== currentTrack.id)).map(
-                  (t, idx, arr) => {
-                    const isCustomQueue = queue.length > 0;
-                    return (
-                      <div
-                        key={t.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 transition"
+                queueDisplayList.map((t, idx, arr) => {
+                  const isCustomQueue = queue.length > 0;
+                  const trackSeconds = getTrackDurationSeconds(t);
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between gap-2 p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 transition"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => playTrack(t)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                       >
-                        <button
-                          type="button"
-                          onClick={() => playTrack(t)}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          <SafeImage
-                            src={t.coverArt || DEFAULT_ARTWORK_SVG}
-                            alt={t.title}
-                            fallbackSrc={DEFAULT_ARTWORK_SVG}
-                            referrerPolicy="no-referrer"
-                            containerClassName="w-10 h-10 rounded-xl shrink-0 border border-white/10"
-                            className="w-full h-full object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-white line-clamp-1">{t.title}</p>
-                            <p className="text-[11px] text-white/60 truncate">{t.artistName}</p>
-                          </div>
-                        </button>
+                        <SafeImage
+                          src={t.coverArt || DEFAULT_ARTWORK_SVG}
+                          alt={t.title}
+                          fallbackSrc={DEFAULT_ARTWORK_SVG}
+                          referrerPolicy="no-referrer"
+                          containerClassName="w-10 h-10 rounded-xl shrink-0 border border-white/10"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-white line-clamp-1">{t.title}</p>
+                          <p className="text-[11px] text-white/60 truncate">{t.artistName}</p>
+                        </div>
+                      </button>
 
-                        {isCustomQueue && (
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => reorderQueue(idx, idx - 1)}
-                              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/60 hover:text-white disabled:opacity-25 cursor-pointer"
-                              aria-label="Move up"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === arr.length - 1}
-                              onClick={() => reorderQueue(idx, idx + 1)}
-                              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/60 hover:text-white disabled:opacity-25 cursor-pointer"
-                              aria-label="Move down"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeFromQueue(idx)}
-                              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/60 hover:text-[#FF5C6C] cursor-pointer"
-                              aria-label="Remove from queue"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-                )
+                      <span className="font-mono text-[11px] text-white/75 tabular-nums shrink-0 px-1.5">
+                        {formatTime(trackSeconds)}
+                      </span>
+
+                      {isCustomQueue && (
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => reorderQueue(idx, idx - 1)}
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/60 hover:text-white disabled:opacity-25 cursor-pointer"
+                            aria-label="Move up"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === arr.length - 1}
+                            onClick={() => reorderQueue(idx, idx + 1)}
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/60 hover:text-white disabled:opacity-25 cursor-pointer"
+                            aria-label="Move down"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFromQueue(idx)}
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/60 hover:text-[#FF5C6C] cursor-pointer"
+                            aria-label="Remove from queue"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -1661,11 +1858,19 @@ export const FullscreenPlayerModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={togglePlayPause}
-                      className="w-12 h-12 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center cursor-pointer shadow-lg"
-                      aria-label={isPlaying ? t('pause') : t('play')}
+                      className={`relative w-12 h-12 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center cursor-pointer shadow-lg ${
+                        isBuffering ? 'ring-2 ring-[#C6FF3D]/40' : ''
+                      }`}
+                      aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
                     >
-                      {isPlaying && isBuffering ? (
-                        <Loader2 className="w-5 h-5 animate-spin text-[#0A0B0A]" />
+                      {isBuffering ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="absolute -inset-1 rounded-full border-2 border-[#0A0B0A]/20 border-t-[#C6FF3D] animate-lv-spin pointer-events-none"
+                          />
+                          <Loader2 className="w-5 h-5 animate-lv-spin text-[#0A0B0A]" />
+                        </>
                       ) : isPlaying ? (
                         <Pause className="w-5 h-5 fill-[#0A0B0A]" />
                       ) : (
@@ -1693,62 +1898,48 @@ export const FullscreenPlayerModal: React.FC = () => {
           </div>
         )}
 
-        {/* SYNCED LYRICS TAB */}
-        {activeTab === 'lyrics' && (
-          <div className="rounded-[24px] bg-[#131513] border border-white/10 p-3.5 sm:p-5 h-[clamp(260px,58dvh,620px)] sm:h-[clamp(320px,65dvh,680px)] flex flex-col gap-2.5 sm:gap-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0">
-              <div className="flex items-center gap-2 text-xs font-bold text-white min-w-0">
-                <AlignLeft className="w-4 h-4 text-[#C6FF3D] shrink-0" />
-                <span className="truncate">
-                  {parsedLyrics.isSynced
-                    ? t('synced_lyrics', 'Synced Lyrics')
-                    : t('lyrics', 'Lyrics')}
-                </span>
-                {parsedLyrics.isSynced && (
-                  <span className="text-[11px] font-mono text-white/55 tabular-nums shrink-0">
-                    · {parsedLyrics.lines.length}
-                  </span>
-                )}
-                {lyricsSource === 'lrclib' && (
-                  <span className="text-[10px] font-mono text-white/50 shrink-0">· LRCLIB</span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleToggleExpandLyrics}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] cursor-pointer min-h-[40px]"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>{t('expand_lyrics', 'Expand Lyrics')}</span>
-                </button>
-              </div>
-            </div>
-
-            <SyncedLyricsStage
-              trackId={currentTrack.id}
-              trackTitle={currentTrack.title}
-              trackArtist={currentTrack.artistName}
-              parsedLyrics={parsedLyrics}
-              lyricsSource={lyricsSource}
-              isFetchingLyrics={isFetchingLyrics}
-              isPlaying={isPlaying}
-              currentTime={currentTime}
-              duration={effectiveDuration}
-              batterySaverActive={batterySaverActive}
-              variant="tab"
-              onSeekTo={seekTo}
-              onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
-            />
-          </div>
-        )}
-
-        {/* COMMENTS TAB */}
+        {/* COMMENTS TAB (Grows smoothly on tap) */}
         {activeTab === 'comments' && (
-          <div className="rounded-[24px] bg-[#131513] border border-white/10 p-4 flex flex-col gap-3 max-h-[68vh]">
-            <div className="flex items-center gap-2 text-xs font-bold text-white pb-2 border-b border-white/10">
-              <MessageSquare className="w-4 h-4 text-[#7C5CFF]" />
-              <span>{isNy ? 'Ndemanga za omvera' : 'Listener notes'}</span>
+          <div
+            key={`comments-col-${expandedColumn === 'comments' ? 'expanded' : 'compact'}`}
+            className={`rounded-[24px] bg-[#131513] border flex flex-col gap-3 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              expandedColumn === 'comments'
+                ? 'lv-column-expand flex-1 h-[calc(100dvh-148px)] p-4 sm:p-6 border-[#7C5CFF]/45 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+                : 'lv-column-grow p-4 max-h-[68vh] border-white/10'
+            }`}
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => handleToggleExpandColumn('comments')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleToggleExpandColumn('comments');
+                }
+              }}
+              className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 shrink-0 cursor-pointer group/colheader"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <MessageSquare className="w-4 h-4 text-[#7C5CFF] transition-transform duration-300 group-hover/colheader:scale-110" />
+                <span>{isNy ? 'Ndemanga za omvera' : 'Listener notes'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleExpandColumn('comments');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] transition cursor-pointer min-h-[36px]"
+                title={expandedColumn === 'comments' ? (isNy ? 'Chepetsani' : 'Shrink comments') : (isNy ? 'Kuzani' : 'Grow comments')}
+                aria-label={expandedColumn === 'comments' ? 'Shrink comments column' : 'Grow comments column'}
+              >
+                {expandedColumn === 'comments' ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2.5 min-h-[180px]">

@@ -31,6 +31,7 @@ import {
 } from 'firebase/firestore';
 import { LEGAL_CONFIG } from '../config/legalConfig';
 import { auth, db, formatFirebaseError, googleAuthProvider } from './firebase';
+import { fetchPublicEmailStatus } from './emailService';
 import { durableSetDoc, durableUpdateDoc } from './reliableSync';
 import { ActiveSessionRecord, AdminConfig, ArtistApplication, User, UserRole } from '../types';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
@@ -349,7 +350,10 @@ export async function registerUserAccount(
     });
 
     try {
-      await sendEmailVerification(fbUser);
+      const emailStatus = await fetchPublicEmailStatus();
+      if (!emailStatus.smtpConfigured) {
+        await sendEmailVerification(fbUser);
+      }
     } catch (verifyErr) {
       console.warn('Verification email note:', verifyErr);
     }
@@ -590,7 +594,11 @@ export async function loginUserAccount(
   }
 }
 
-export async function resendVerificationEmail(): Promise<{ success: boolean; error?: string }> {
+export async function resendVerificationEmail(): Promise<{
+  success: boolean;
+  error?: string;
+  customSmtpHandled?: boolean;
+}> {
   if (!auth.currentUser) {
     return { success: false, error: 'Sign in first so we know where to send the verification email.' };
   }
@@ -598,6 +606,11 @@ export async function resendVerificationEmail(): Promise<{ success: boolean; err
   if (rateError) return { success: false, error: rateError };
 
   try {
+    const emailStatus = await fetchPublicEmailStatus();
+    if (emailStatus.smtpConfigured) {
+      recordFailedAttempt(`resend:${auth.currentUser.uid}`, 3, 60_000);
+      return { success: true, customSmtpHandled: true };
+    }
     await sendEmailVerification(auth.currentUser);
     recordFailedAttempt(`resend:${auth.currentUser.uid}`, 3, 60_000);
     return { success: true };

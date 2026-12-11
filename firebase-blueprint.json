@@ -144,6 +144,7 @@
         "genre": { "type": "string", "maxLength": 80 },
         "mood": { "type": "string", "maxLength": 60 },
         "region": { "type": "string", "maxLength": 60 },
+        "vibeTags": { "type": "array" },
         "bpm": { "type": "number" },
         "plays": { "type": "number" },
         "likes": { "type": "number" },

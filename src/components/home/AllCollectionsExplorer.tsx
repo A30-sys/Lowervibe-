@@ -313,19 +313,10 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
   };
 
   const filterTabs: { id: CollectionCategoryFilter; label: string }[] = [
-    { id: 'all', label: isNy ? `Zonse (${collections.length})` : `All (${collections.length})` },
-    {
-      id: 'playlists',
-      label: `${isNy ? 'Mindandanda' : 'Playlists'} (${collections.filter((c) => c.kind === 'playlist').length})`,
-    },
-    {
-      id: 'albums',
-      label: `${isNy ? 'Ma Albamu' : 'Albums'} (${collections.filter((c) => c.kind === 'album').length})`,
-    },
-    {
-      id: 'mixes',
-      label: `${isNy ? 'Zosakaniza' : 'Mixes'} (${collections.filter((c) => c.kind === 'mix').length})`,
-    },
+    { id: 'all', label: isNy ? 'Zonse' : 'All' },
+    { id: 'playlists', label: isNy ? 'Mindandanda' : 'Playlists' },
+    { id: 'albums', label: isNy ? 'Ma Albamu' : 'Albums' },
+    { id: 'mixes', label: isNy ? 'Zosakaniza' : 'Mixes' },
   ];
 
   return (

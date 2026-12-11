@@ -1,4 +1,4 @@
-import { Pause, Play } from 'lucide-react';
+import { Loader2, Pause, Play } from 'lucide-react';
 import React, { useMemo } from 'react';
 import { useAudio } from '../../context/AudioContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -25,6 +25,7 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
     isCatalogLoaded,
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     togglePlayPause,
     setActiveDetailTrack,
@@ -74,6 +75,7 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
       <div className="flex items-stretch gap-3.5 overflow-x-auto pb-2 scrollbar-none snap-x snap-mandatory">
         {newReleases.map((track) => {
           const isCurrent = currentTrack?.id === track.id;
+          const isCurrentLoading = isCurrent && isBuffering;
           const isCurrentPlaying = isCurrent && isPlaying;
 
           return (
@@ -99,12 +101,14 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
 
                 <div
                   className={`absolute bottom-2.5 right-2.5 w-12 h-12 rounded-full bg-[var(--lv-accent)] text-[#0A0B0A] flex items-center justify-center shadow-lg transition-all duration-150 ${
-                    isCurrentPlaying
+                    isCurrentPlaying || isCurrentLoading
                       ? 'opacity-100 scale-100'
                       : 'opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
                   }`}
                 >
-                  {isCurrentPlaying ? (
+                  {isCurrentLoading ? (
+                    <Loader2 className="w-5 h-5 animate-lv-spin text-[#0A0B0A]" />
+                  ) : isCurrentPlaying ? (
                     <Pause className="w-5 h-5 fill-[#0A0B0A]" />
                   ) : (
                     <Play className="w-5 h-5 fill-[#0A0B0A] ml-0.5" />

@@ -1,4 +1,4 @@
-import { Heart, ListPlus, Pause, Play, Share2 } from 'lucide-react';
+import { Heart, ListPlus, Loader2, Pause, Play, Share2 } from 'lucide-react';
 import React from 'react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
@@ -22,6 +22,7 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
   const {
     currentTrack,
     isPlaying,
+    isBuffering,
     playTrack,
     togglePlayPause,
     setActiveShareTrack,
@@ -34,6 +35,7 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
   const { currentUser, toggleLikeTrack } = useAuth();
   const { showToast } = useToast();
   const isCurrent = currentTrack?.id === track.id;
+  const isLoadingThis = isCurrent && isBuffering;
   const isPlayingThis = isCurrent && isPlaying;
   const isLiked = isTrackLikedByUser(track, currentUser);
   const { isPressing, bind: longPressBind } = useLongPress({
@@ -88,13 +90,15 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
           type="button"
           onClick={handlePlayClick}
           className={`absolute bottom-3 right-3 w-12 h-12 rounded-full flex items-center justify-center transition-all duration-150 shadow-lg cursor-pointer ${
-            isPlayingThis
+            isPlayingThis || isLoadingThis
               ? 'bg-[var(--lv-accent)] text-[#0A0B0A] opacity-100 scale-100'
               : 'bg-[var(--lv-accent)] text-[#0A0B0A] opacity-95 sm:opacity-0 sm:translate-y-1 sm:group-hover:opacity-100 sm:group-hover:translate-y-0'
           }`}
-          aria-label={isPlayingThis ? 'Pause' : 'Play'}
+          aria-label={isLoadingThis ? 'Loading audio' : isPlayingThis ? 'Pause' : 'Play'}
         >
-          {isPlayingThis ? (
+          {isLoadingThis ? (
+            <Loader2 className="w-5 h-5 animate-lv-spin text-[#0A0B0A]" />
+          ) : isPlayingThis ? (
             <Pause className="w-5 h-5 fill-[#0A0B0A]" />
           ) : (
             <Play className="w-5 h-5 fill-[#0A0B0A] ml-0.5" />

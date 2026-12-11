@@ -421,7 +421,14 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         recipientName: displayName,
         language,
       }).then((otpRes) => {
-        if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
+        if (otpRes.ok && otpRes.mode === 'smtp') {
+          setEmailPreviewUrl(null);
+          setInfo(
+            isNy
+              ? `Nambala ya manambala 6 yatumizidwa ku ${cleanEmail}.`
+              : `Your 6-digit security code was sent directly to ${cleanEmail}.`
+          );
+        } else if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
           setEmailPreviewUrl(otpRes.previewUrl);
         } else if (!otpRes.ok && otpRes.error) {
           setError(otpRes.error);
@@ -429,8 +436,8 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
       });
       showToast(
         isNy
-          ? 'Akaunti yapangidwa! Tsimikizirani imelo yanu kapena lowani pa LOWERVIBE.'
-          : 'Account created! Check your inbox for your 6-digit code & verification link.'
+          ? 'Akaunti yapangidwa! Yang\'anani imelo yanu kuti mulowetse nambala ya manambala 6.'
+          : 'Account created! Check your inbox for your 6-digit verification code.'
       );
     } else {
       setError(res.error || (isNy ? 'Sitinathe kupanga akaunti yanu.' : 'Could not create your account.'));
@@ -497,6 +504,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const handleResendVerification = async () => {
     if (resendSeconds > 0) return;
     setError('');
+    setInfo('');
     setLoading(true);
     const [fbRes, otpRes] = await Promise.all([
       resendVerification(),
@@ -509,18 +517,35 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         : Promise.resolve(null),
     ]);
     setLoading(false);
-    if (fbRes.success || otpRes?.ok) {
+    if (otpRes?.ok || fbRes.success) {
       setResendSeconds(60);
-      if (otpRes?.ok && otpRes.mode === 'ethereal_free' && typeof otpRes.previewUrl === 'string' && otpRes.previewUrl) {
+      if (otpRes?.ok && otpRes.mode === 'smtp') {
+        setEmailPreviewUrl(null);
+        setInfo(
+          isNy
+            ? 'Nambala yatsopano ya manambala 6 yatumizidwa ku imelo yanu.'
+            : 'A fresh 6-digit verification code was delivered to your inbox.'
+        );
+      } else if (otpRes?.ok && otpRes.mode === 'ethereal_free' && typeof otpRes.previewUrl === 'string' && otpRes.previewUrl) {
         setEmailPreviewUrl(otpRes.previewUrl);
+        setInfo(
+          isNy
+            ? 'SMTP sinayikidwebe. Tsegulani chithunzi cha imelo pansipa kuti muwone nambalayo.'
+            : 'Custom SMTP is not connected yet — open the preview link below to read your code.'
+        );
+      } else {
+        setInfo(
+          isNy
+            ? 'Nambala yatsopano ndi ulalo zatumizidwa ku imelo yanu.'
+            : 'A fresh verification email was sent to your inbox.'
+        );
       }
-      setInfo(
-        isNy
-          ? 'Nambala yatsopano ndi ulalo zatumizidwa ku imelo yanu.'
-          : 'A fresh 6-digit code and verification link were sent to your inbox.'
-      );
     } else {
-      setError(fbRes.error || (isNy ? 'Sitinathe kutumizanso imelo yotsimikizira.' : 'Could not resend verification email.'));
+      setError(
+        otpRes?.error ||
+          fbRes.error ||
+          (isNy ? 'Sitinathe kutumizanso imelo yotsimikizira.' : 'Could not resend verification email.')
+      );
     }
   };
 

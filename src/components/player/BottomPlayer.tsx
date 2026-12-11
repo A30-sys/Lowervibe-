@@ -3,6 +3,7 @@ import {
   AlignLeft,
   ChevronUp,
   Heart,
+  Loader2,
   Maximize2,
   Pause,
   Play,
@@ -260,6 +261,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   const {
     currentTrack,
     isPlaying,
+    isBuffering,
     playbackState,
     isMiniPlayerVisible,
     volume,
@@ -1044,11 +1046,21 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('confirm');
                   togglePlayPause();
                 }}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer shadow-md shrink-0"
-                title={isPlaying ? t('pause') : t('play')}
-                aria-label={isPlaying ? t('pause') : t('play')}
+                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer shadow-md shrink-0 ${
+                  isBuffering ? 'ring-2 ring-[var(--accent)]/40' : ''
+                }`}
+                title={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
               >
-                {isPlaying ? (
+                {isBuffering ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -inset-0.5 rounded-full border-2 border-[var(--accent-contrast)]/20 border-t-[var(--accent)] animate-lv-spin pointer-events-none"
+                    />
+                    <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-lv-spin" />
+                  </>
+                ) : isPlaying ? (
                   <Pause className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
                 ) : (
                   <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current ml-0.5" />

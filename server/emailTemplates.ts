@@ -2,6 +2,7 @@ export type LowervibeEmailTemplateId =
   | 'otp_verification'
   | 'welcome_listener'
   | 'password_reset'
+  | 'login_alert'
   | 'artist_status'
   | 'artist_verified'
   | 'monetization_status'
@@ -12,7 +13,11 @@ export type LowervibeEmailTemplateId =
   | 'support_contact'
   | 'platform_announcement';
 
-export type AuthEmailTemplateId = 'otp_verification' | 'welcome_listener' | 'password_reset';
+export type AuthEmailTemplateId =
+  | 'otp_verification'
+  | 'welcome_listener'
+  | 'password_reset'
+  | 'login_alert';
 
 export interface AuthEmailCustomization {
   eyebrow: string;
@@ -73,6 +78,8 @@ export interface LowervibeEmailTemplateInput {
   status?: string;
   reason?: string;
   trackTitle?: string;
+  genre?: string;
+  durationText?: string;
   collectionName?: string;
   collectionReason?: string;
   amountMwk?: number;
@@ -81,6 +88,13 @@ export interface LowervibeEmailTemplateInput {
   txRef?: string;
   payoutMethodLabel?: string;
   slotLabel?: string;
+  // Login detector convenience fields
+  loginDevice?: string;
+  loginBrowser?: string;
+  loginLocation?: string;
+  loginMethod?: string;
+  loginTime?: string;
+  isSecurityAlert?: boolean;
 }
 
 export interface RenderedLowervibeEmail {
@@ -142,7 +156,7 @@ function sanitizeOptionalArtworkUrl(rawUrl: unknown, origin: string): string | n
   return null;
 }
 
-const DEFAULT_ACCENT_HEX = '#C6FF4A';
+const DEFAULT_ACCENT_HEX = '#84CC16';
 
 export function sanitizeHexColor(raw: unknown, fallback: string = DEFAULT_ACCENT_HEX): string {
   const candidate = String(raw ?? '').trim();
@@ -154,52 +168,65 @@ export function sanitizeHexColor(raw: unknown, fallback: string = DEFAULT_ACCENT
 
 function getContrastingTextColor(hex: string): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return '#080908';
+  if (clean.length !== 6) return '#0A0D0A';
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance >= 0.56 ? '#080908' : '#FFFFFF';
+  return luminance >= 0.58 ? '#0A0D0A' : '#FFFFFF';
 }
 
 export const DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS: AuthEmailTemplatesConfig = {
   otp_verification: {
-    eyebrow: 'ACCOUNT VERIFICATION',
-    subject: 'Verify your LOWERVIBE account',
-    headline: 'Confirm your email to enter LOWERVIBE',
+    eyebrow: 'Verification Code',
+    subject: 'Your LOWERVIBE verification code',
+    headline: 'Confirm your email address',
     introText:
-      'Welcome to LOWERVIBE. Enter the 6-digit security code below or open the verification link to activate your account and sync playlists across devices.',
-    ctaLabel: 'Verify Email Address',
+      'Enter this 6-digit security code inside LOWERVIBE to finish verifying your account and keep your library synced across devices.',
+    ctaLabel: 'Open LOWERVIBE',
     securityNote:
-      'If you did not create a LOWERVIBE account, you can safely ignore this email—no changes will be made.',
+      'Never share this security code with anyone. If you did not create a LOWERVIBE account, you can safely ignore this message.',
     footerNote:
-      'LOWERVIBE Media House · Nsanje Boma, Malawi · Independent Music Platform',
+      'LOWERVIBE Music · Nsanje Boma, Malawi · Account Security',
     accentHex: '#C6FF4A',
   },
   welcome_listener: {
-    eyebrow: 'WELCOME TO LOWERVIBE',
-    subject: 'Your LOWERVIBE account is ready — press play',
-    headline: 'Welcome to the sound, {name}',
+    eyebrow: 'Account Active',
+    subject: 'Welcome to LOWERVIBE Music, {name}',
+    headline: 'Your account is verified and ready',
     introText:
-      'Your LOWERVIBE account is active. Stream independent Malawian and African artists, follow your favorite creators, save tracks for zero-data offline listening, and build shared playlists.',
-    ctaLabel: 'Open LOWERVIBE',
+      'Stream independent Malawian and African artists, follow creators you love, save tracks offline, and sync playlists seamlessly.',
+    ctaLabel: 'Start Listening',
     securityNote:
-      'You received this welcome note because an account was registered with this email address.',
+      'You received this confirmation because your email address was verified on LOWERVIBE.',
     footerNote:
-      'LOWERVIBE Media House · Nsanje Boma, Malawi · Independent Music Platform',
+      'LOWERVIBE Music · Nsanje Boma, Malawi · Independent Music Platform',
     accentHex: '#C6FF4A',
   },
   password_reset: {
-    eyebrow: 'PASSWORD RESET',
+    eyebrow: 'Password Security',
     subject: 'Reset your LOWERVIBE password',
-    headline: 'Create a new LOWERVIBE password',
+    headline: 'Choose a new password',
     introText:
-      'We received a request to reset the password for your LOWERVIBE account. Select the button below to choose a fresh password and regain access securely.',
+      'We received a request to reset the password for your LOWERVIBE account. Select the button below to choose a fresh password.',
     ctaLabel: 'Reset Password',
     securityNote:
-      'For your protection, this reset link expires automatically and works once. If you did not request a reset, ignore this email and your current password remains unchanged.',
+      'For your protection, password reset access expires automatically and works only once. If you did not request this change, ignore this email—your account remains secure.',
     footerNote:
-      'LOWERVIBE Media House · Nsanje Boma, Malawi · Independent Music Platform',
+      'LOWERVIBE Music · Nsanje Boma, Malawi · Account Security',
+    accentHex: '#C6FF4A',
+  },
+  login_alert: {
+    eyebrow: 'Login Detector',
+    subject: 'New sign-in detected on your LOWERVIBE account',
+    headline: 'We noticed a new sign-in',
+    introText:
+      'Your LOWERVIBE account was just accessed from a device or browser we have not seen before. Confirm the sign-in details below.',
+    ctaLabel: 'Review Security & Sessions',
+    securityNote:
+      'If this was you, no action is needed. If you do not recognize this device or location, open Account Security immediately and change your password.',
+    footerNote:
+      'LOWERVIBE Security · Automatic Sign-In Protection',
     accentHex: '#C6FF4A',
   },
 };
@@ -233,13 +260,14 @@ export function sanitizeAuthEmailTemplatesConfig(raw: unknown): AuthEmailTemplat
     otp_verification: sanitizeAuthEmailCustomization('otp_verification', obj.otp_verification),
     welcome_listener: sanitizeAuthEmailCustomization('welcome_listener', obj.welcome_listener),
     password_reset: sanitizeAuthEmailCustomization('password_reset', obj.password_reset),
+    login_alert: sanitizeAuthEmailCustomization('login_alert', obj.login_alert),
   };
 }
 
 function resolveDefaults(input: LowervibeEmailTemplateInput) {
   const isNy = input.language === 'ny';
   const origin = input.origin || DEFAULT_ORIGIN;
-  const name = (input.recipientName || input.artistName || (isNy ? 'Womvera wa LOWERVIBE' : 'LOWERVIBE Listener')).trim();
+  const name = (input.recipientName || input.artistName || (isNy ? 'Womvera' : 'Listener')).trim();
   const track = (input.trackTitle || '').trim();
   const artist = (input.artistName || '').trim();
   const status = (input.status || '').trim().toLowerCase();
@@ -255,57 +283,79 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     : [];
   let ctaLabel = input.ctaLabel || '';
   let ctaUrl = input.ctaUrl || '/';
+  let secondaryCtaLabel = input.secondaryCtaLabel || '';
+  let secondaryCtaUrl = input.secondaryCtaUrl || '';
   const metaRows: EmailMetaRow[] = Array.isArray(input.metaRows) ? [...input.metaRows] : [];
   const highlights: EmailHighlightItem[] = Array.isArray(input.highlights) ? [...input.highlights] : [];
 
   let securityNote = input.securityNote || '';
-  const accentHex = sanitizeHexColor(input.accentHex, DEFAULT_ACCENT_HEX);
+  const accentHex = sanitizeHexColor(input.accentHex, '#C6FF4A');
   const accentContrast = getContrastingTextColor(accentHex);
 
   switch (input.templateId) {
     case 'otp_verification': {
       const mins = input.codeExpiresMinutes || 10;
+      const effectiveOtp = (input.code || input.otpCode || '').trim();
       eyebrow =
         input.eyebrow ||
-        (isNy ? 'CHITETEZO CHA LOWERVIBE' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.eyebrow);
+        (isNy ? 'Nambala Yachitetezo' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.eyebrow);
       subject =
         subject ||
-        (isNy ? 'Nambala Yanu Yotsimikizira pa LOWERVIBE' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.subject);
+        (effectiveOtp && !input.firebasePlaceholderMode
+          ? isNy
+            ? `${effectiveOtp} ndi nambala yanu ya LOWERVIBE`
+            : `${effectiveOtp} is your LOWERVIBE verification code`
+          : isNy
+          ? 'Tsimikizirani imelo yanu pa LOWERVIBE'
+          : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.subject);
       preheader =
         preheader ||
-        (isNy
-          ? `Gwiritsani ntchito nambala ya manambala 6 mkati mwa mphindi ${mins}.`
-          : `Confirm your LOWERVIBE account within ${mins} minutes.`);
+        (effectiveOtp && !input.firebasePlaceholderMode
+          ? isNy
+            ? `Nambala yanu ndi ${effectiveOtp}. Itha ntchito pakatha mphindi ${mins}.`
+            : `Use code ${effectiveOtp} inside LOWERVIBE. Expires in ${mins} minutes.`
+          : isNy
+          ? 'Tsimikizirani akaunti yanu ya LOWERVIBE.'
+          : 'Confirm your LOWERVIBE email address.');
       headline =
         headline ||
         (isNy ? 'Tsimikizirani imelo yanu' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.headline);
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
-          isNy
-            ? `Moni ${name}, lowetsani nambala ya chitetezo ili m'munsiyi kuti mutsimikizire imelo yanu pa LOWERVIBE:`
-            : `Hello ${name}, ${DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.introText}`,
+          input.firebasePlaceholderMode
+            ? isNy
+              ? 'Moni, dinani batani lili m’munsiyi kuti mutsimikizire imelo yanu ndikuyamba kugwiritsa ntchito LOWERVIBE.'
+              : 'Hello, select the button below to confirm your email address and activate your LOWERVIBE account.'
+            : isNy
+            ? `Moni ${name}, lowetsani nambala ya chitetezo ili m’munsiyi kuti mutsimikizire akaunti yanu ya LOWERVIBE.`
+            : `Hi ${name}, ${DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.introText}`,
         ];
       }
       if (metaRows.length === 0) {
         metaRows.push({
           label: isNy ? 'Akaunti' : 'Account',
-          value:
-            input.firebasePlaceholderMode
-              ? '%EMAIL%'
-              : input.recipientEmail || (isNy ? 'Womvera wa LOWERVIBE' : 'LOWERVIBE Member'),
+          value: input.firebasePlaceholderMode
+            ? '%EMAIL%'
+            : input.recipientEmail || (isNy ? 'Womvera' : 'LOWERVIBE Member'),
         });
         metaRows.push({
-          label: isNy ? 'Nthawi yokhala' : 'Expires in',
+          label: isNy ? 'Nthawi Yokhala' : 'Code Lifetime',
           value: isNy ? `Mphindi ${mins}` : `${mins} minutes`,
         });
       }
       ctaLabel =
         ctaLabel ||
-        (isNy ? 'Tsegulani LOWERVIBE' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.ctaLabel);
+        (input.firebasePlaceholderMode
+          ? isNy
+            ? 'Tsimikizirani Imelo'
+            : 'Verify Email Address'
+          : isNy
+          ? 'Tsegulani LOWERVIBE'
+          : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.ctaLabel);
       securityNote =
         securityNote ||
         (isNy
-          ? 'Ngati simunapange akaunti ya LOWERVIBE, musadandaule—ingonyalanyazani imeloyi.'
+          ? 'Musagawire nambalayi ndi aliyense. Ngati simunapange akaunti ya LOWERVIBE, nyalanyazani imeloyi.'
           : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.otp_verification.securityNote);
       break;
     }
@@ -313,15 +363,15 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     case 'welcome_listener': {
       eyebrow =
         input.eyebrow ||
-        (isNy ? 'TAKULANDIRANI KU LOWERVIBE' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.eyebrow);
+        (isNy ? 'Akaunti Yavomerezedwa' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.eyebrow);
       subject =
         subject ||
-        (isNy ? 'Takulandirani ku LOWERVIBE Music!' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.subject);
+        (isNy ? 'Takulandirani ku LOWERVIBE Music, {name}' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.subject);
       preheader =
         preheader ||
         (isNy
-          ? 'Mverani nyimbo popanda intaneti, mawu ogwirizana (LRC), ndi ma albamu.'
-          : 'Stream offline-ready music, synced LRC lyrics, and full album drops.');
+          ? 'Mverani nyimbo popanda intaneti, mawu ogwirizana, ndi ma albamu.'
+          : 'Your account is active—stream independent releases and save tracks offline.');
       headline = (
         headline ||
         (isNy ? `Takulandirani, ${name}` : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.headline)
@@ -329,18 +379,24 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
           isNy
-            ? 'Akaunti yanu ya LOWERVIBE yakonzeka. Tsopano mukhoza kusunga nyimbo pafoni yanu kuti muzimvera popanda ma bando, kutsatira oimba am\'dziko muno ndi Africa, ndikupanga mindandanda yanu.'
+            ? 'Akaunti yanu ya LOWERVIBE yakonzeka. Tsopano mutha kusunga nyimbo kuti muzimvera popanda ma bando, kutsatira oimba am’dziko muno, ndikupanga mindandanda yanu.'
             : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.introText,
         ];
       }
+      if (metaRows.length === 0 && input.recipientEmail) {
+        metaRows.push({
+          label: isNy ? 'Imelo Yanu' : 'Verified Email',
+          value: input.recipientEmail,
+        });
+      }
       ctaLabel =
         ctaLabel ||
-        (isNy ? 'Yambani Kumvera Tsopano' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.ctaLabel);
+        (isNy ? 'Yambani Kumvera' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.ctaLabel);
       ctaUrl = input.ctaUrl || '/discover';
       securityNote =
         securityNote ||
         (isNy
-          ? 'Mwalandira imeloyi chifukwa mwalembetsa akaunti yanu pa LOWERVIBE.'
+          ? 'Mwalandira uthengawu chifukwa mwalembetsa akaunti pa LOWERVIBE.'
           : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.welcome_listener.securityNote);
       break;
     }
@@ -348,7 +404,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     case 'password_reset': {
       eyebrow =
         input.eyebrow ||
-        (isNy ? 'KUKONZANSO MAWU ACHINSINSI' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.eyebrow);
+        (isNy ? 'Chitetezo cha Mawu Achinsinsi' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.eyebrow);
       subject =
         subject ||
         (isNy
@@ -357,34 +413,33 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
       preheader =
         preheader ||
         (isNy
-          ? 'Dinani batani ili m\'munsiyi kuti mupange mawu achinsinsi atsopano pa akaunti yanu.'
-          : 'Use the secure link inside to set a new password for your LOWERVIBE account.');
+          ? 'Dinani batani ili kuti musankhe mawu achinsinsi atsopano.'
+          : 'Use the secure button inside to set a new password for your LOWERVIBE account.');
       headline =
         headline ||
-        (isNy ? 'Pangani mawu achinsinsi atsopano' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.headline);
+        (isNy ? 'Sankhani mawu achinsinsi atsopano' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.headline);
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
           isNy
-            ? `Moni ${name}, talandira pempho lobwezeretsa mawu achinsinsi a akaunti yanu ya LOWERVIBE. Dinani batani lili m'munsiyi kuti musankhe mawu achinsinsi atsopano.`
+            ? `Moni ${name}, talandira pempho lobwezeretsa mawu achinsinsi a akaunti yanu ya LOWERVIBE. Dinani batani lili m’munsiyi kuti mukhazikitse mawu achinsinsi atsopano.`
             : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.introText,
         ];
       }
       if (metaRows.length === 0) {
         metaRows.push({
           label: isNy ? 'Akaunti' : 'Account',
-          value:
-            input.firebasePlaceholderMode
-              ? '%EMAIL%'
-              : input.recipientEmail || name,
+          value: input.firebasePlaceholderMode
+            ? '%EMAIL%'
+            : input.recipientEmail || name,
         });
         metaRows.push({
-          label: isNy ? 'Pulatifomu' : 'Service',
-          value: input.firebasePlaceholderMode ? '%APP_NAME%' : 'LOWERVIBE Auth',
+          label: isNy ? 'Nthawi' : 'Requested',
+          value: input.firebasePlaceholderMode ? '%APP_NAME%' : new Date().toUTCString().replace(' GMT', ' UTC'),
         });
       }
       ctaLabel =
         ctaLabel ||
-        (isNy ? 'Konzani Mawu Achinsinsi' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.ctaLabel);
+        (isNy ? 'Bwezeretsani Mawu Achinsinsi' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.password_reset.ctaLabel);
       ctaUrl = input.ctaUrl || '/forgot-password';
       securityNote =
         securityNote ||
@@ -394,10 +449,71 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
       break;
     }
 
+    case 'login_alert': {
+      eyebrow =
+        input.eyebrow ||
+        (isNy ? 'Chenjezo la Chitetezo' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert.eyebrow);
+      subject =
+        subject ||
+        (isNy
+          ? `Kulowa kwatsopano kwapezeka pa akaunti yanu ya LOWERVIBE`
+          : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert.subject);
+      preheader =
+        preheader ||
+        (isNy
+          ? `Kulowa kwatsopano kuchokera ku ${input.loginDevice || 'foni kapena kompyuta yatsopano'}.`
+          : `New sign-in on ${input.loginDevice || 'an unrecognized device'}. Check your activity.`);
+      headline =
+        headline ||
+        (isNy ? 'Tazindikira kulowa kwatsopano' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert.headline);
+      if (bodyParagraphs.length === 0) {
+        bodyParagraphs = [
+          isNy
+            ? `Moni ${name}, akaunti yanu ya LOWERVIBE yatsegulidwa kuchokera pa chipangizo chatsopano. Onani zambiri pansipa:`
+            : `Hi ${name}, ${DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert.introText}`,
+        ];
+      }
+      if (metaRows.length === 0) {
+        if (input.recipientEmail) {
+          metaRows.push({ label: isNy ? 'Akaunti' : 'Account', value: input.recipientEmail });
+        }
+        metaRows.push({
+          label: isNy ? 'Chipangizo' : 'Device',
+          value: input.loginDevice || 'Web Browser Session',
+        });
+        if (input.loginBrowser) {
+          metaRows.push({ label: isNy ? 'Msakatuli' : 'Browser', value: input.loginBrowser });
+        }
+        metaRows.push({
+          label: isNy ? 'Malo / IP' : 'Location / IP',
+          value: input.loginLocation || 'Unrecognized Network',
+        });
+        if (input.loginMethod) {
+          metaRows.push({ label: isNy ? 'Njira Yolowera' : 'Sign-in Method', value: input.loginMethod });
+        }
+        metaRows.push({
+          label: isNy ? 'Nthawi' : 'Time',
+          value: input.loginTime || new Date().toUTCString().replace(' GMT', ' UTC'),
+        });
+      }
+      ctaLabel =
+        ctaLabel ||
+        (isNy ? 'Yang’anani Chitetezo' : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert.ctaLabel);
+      ctaUrl = input.ctaUrl || '/account';
+      secondaryCtaLabel = input.secondaryCtaLabel || (isNy ? 'Sinthani Mawu Achinsinsi' : 'Reset Password');
+      secondaryCtaUrl = input.secondaryCtaUrl || '/forgot-password';
+      securityNote =
+        securityNote ||
+        (isNy
+          ? 'Ngati anali inu, simukufunika kuchita kalikonse. Ngati simukudziwa chipangizochi, sinthani mawu achinsinsi anu nthawi yomweyo.'
+          : DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS.login_alert.securityNote);
+      break;
+    }
+
     case 'artist_status': {
       const approved = status === 'approved';
       const rejected = status === 'rejected';
-      eyebrow = isNy ? 'SITUDIYO YA OIMBA' : 'LOWERVIBE CREATOR STUDIO';
+      eyebrow = isNy ? 'Situdiyo ya Oimba' : 'Creator Studio';
       subject =
         subject ||
         (approved
@@ -422,20 +538,20 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
             ? 'Pempho likufuna kuwonedwanso'
             : 'Application needs updates before approval'
           : isNy
-          ? 'Pempho lanu likuyang\'aniridwa'
+          ? 'Pempho lanu likuyang’aniridwa'
           : 'We received your artist creator request');
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
           approved
             ? isNy
-              ? 'Tsamba lanu la woimba latsegulidwa. Tsopano mutha kukweza nyimbo, ma EP ndi ma albamu, kuwonjezera mawu a LRC, ndi kuyang\'ana omvera anu nthawi yomweyo.'
+              ? 'Tsamba lanu la woimba latsegulidwa. Tsopano mutha kukweza nyimbo, ma EP ndi ma albamu, kuwonjezera mawu a LRC, ndi kuyang’ana omvera anu nthawi yomweyo.'
               : 'Your creator page is active. You can now publish singles, EPs, and full albums, sync LRC lyrics to your beat, and monitor real listener analytics.'
             : rejected
             ? isNy
               ? `Pempho lanu silinavomerezedwe pakadali pano.${input.reason ? ` Chifukwa: ${input.reason}` : ''} Mutha kukonza zambiri zanu ndikuyesanso.`
               : `Your application could not be approved yet.${input.reason ? ` Note: ${input.reason}` : ''} You can update your profile details and apply again.`
             : isNy
-            ? 'Zikomo chifukwa cholemba kuti mukhale woimba pa LOWERVIBE. Gulu lathu lidzayang\'ana zambiri zanu posachedwa.'
+            ? 'Zikomo chifukwa cholemba kuti mukhale woimba pa LOWERVIBE. Gulu lathu lidzayang’ana zambiri zanu posachedwa.'
             : 'Thank you for applying to LOWERVIBE Creator Studio. We are reviewing your rights declaration and profile details.',
         ];
       }
@@ -447,13 +563,13 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     }
 
     case 'artist_verified': {
-      eyebrow = isNy ? 'CHIZINDIKIRO CHOVOMEREZEKA' : 'VERIFIED CREATOR';
+      eyebrow = isNy ? 'Chizindikiro Chovomerezeka' : 'Verified Creator';
       subject = subject || (isNy ? `Ndinu Ovomerezedwa tsopano pa LOWERVIBE${artist ? ` — ${artist}` : ''}` : `Verified Badge Issued${artist ? ` for ${artist}` : ''} — LOWERVIBE`);
       headline = headline || (isNy ? 'Chizindikiro cha Verified chavomerezedwa' : 'Your Verified Badge is now live');
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
           isNy
-            ? `Zikomo ${artist || name}! Mwafika pa zoyenera za oimba ndipo mbiri yanu tsopano ikuwonetsa baji yakuda ya Verified.`
+            ? `Zikomo ${artist || name}! Mwafika pa zoyenera za oimba ndipo mbiri yanu tsopano ikuwonetsa baji ya Verified.`
             : `Congratulations ${artist || name}! Your catalog and listener milestones unlocked the official Verified artist badge across all pages and share cards.`,
         ];
       }
@@ -464,7 +580,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
 
     case 'monetization_status': {
       const approved = status === 'approved';
-      eyebrow = isNy ? 'MALIPIRO A OIMBA' : 'CREATOR MONETIZATION';
+      eyebrow = isNy ? 'Malipiro a Oimba' : 'Creator Monetization';
       subject =
         subject ||
         (approved
@@ -491,7 +607,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
               : 'You can now connect Airtel Money, TNM Mpamba, or USDT payout accounts and request MWK withdrawals in Studio -> Withdrawals.'
             : input.reason ||
               (isNy
-                ? 'Chonde pitani ku Situdiyo kuti muwone zofunikira kapena ndemanga za oyang\'anira.'
+                ? 'Chonde pitani ku Situdiyo kuti muwone zofunikira kapena ndemanga za oyang’anira.'
                 : 'Open Artist Studio to review monetization criteria and administrator notes.'),
         ];
       }
@@ -506,7 +622,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
       const amountDisplay =
         input.amountLabel ||
         `${Number(input.netAmountMwk || input.amountMwk || 0).toLocaleString()} MWK`;
-      eyebrow = isNy ? 'MALIPIRO A MWK' : 'LOWERVIBE PAYOUTS';
+      eyebrow = isNy ? 'Malipiro a MWK' : 'LOWERVIBE Payouts';
       subject =
         subject ||
         (paid
@@ -544,15 +660,12 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
               ? `Sitikanatha kutumiza malipiro anu.${input.reason ? ` Chifukwa: ${input.reason}` : ''}`
               : `We could not complete your payout request.${input.reason ? ` Reason: ${input.reason}` : ''}`
             : isNy
-            ? 'Pempho lanu lalowa m\'ndandanda wa malipiro ndipo lili ndi chizindikiro chotsimikizira.'
+            ? 'Pempho lanu lalowa m’ndandanda wa malipiro ndipo lili ndi chizindikiro chotsimikizira.'
             : 'Your withdrawal request has been verified against your real play ledger and queued for settlement.',
         ];
       }
       if (input.amountLabel || input.netAmountMwk || input.amountMwk) {
-        metaRows.push({
-          label: isNy ? 'Ndalama' : 'Net Payout',
-          value: amountDisplay,
-        });
+        metaRows.push({ label: isNy ? 'Ndalama' : 'Net Payout', value: amountDisplay });
       }
       if (input.payoutToken) metaRows.push({ label: isNy ? 'Chizindikiro' : 'Payout Token', value: input.payoutToken });
       if (input.txRef) metaRows.push({ label: isNy ? 'Nambala ya TX' : 'Reference', value: input.txRef });
@@ -563,7 +676,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     }
 
     case 'new_release_alert': {
-      eyebrow = isNy ? 'NYIMBO YATSOPANO' : 'NEW MUSIC DROP';
+      eyebrow = isNy ? 'Nyimbo Yatsopano' : 'New Music Drop';
       subject =
         subject ||
         (track
@@ -586,58 +699,81 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     }
 
     case 'comeback_digest': {
-      const slot = input.slotLabel || (isNy ? 'Zokumbukira za Lero' : 'Daily Listening Recap');
-      eyebrow = isNy ? 'BWERERANI PA LOWERVIBE' : 'LOWERVIBE COMEBACK PICK';
+      const slot = input.slotLabel || (isNy ? 'Zokumbukira za Lero' : 'Your Daily Mix');
+      eyebrow = isNy ? 'Nyimbo Zanu za Lero' : 'Fresh For You';
       subject =
         subject ||
         (track
           ? isNy
-            ? `${slot}: "${track}" ikukuyembekezerani pa LOWERVIBE`
-            : `${slot}: "${track}" is ready on LOWERVIBE`
+            ? `${slot}: "${track}"${artist ? ` ya ${artist}` : ''} ikukuyembekezerani`
+            : `${slot}: "${track}"${artist ? ` by ${artist}` : ''} is waiting on LOWERVIBE`
           : isNy
-          ? 'Nyimbo zanu za lero zikukuyembekezerani pa LOWERVIBE'
-          : 'Come back to LOWERVIBE — Your curated mix is warmed up');
-      headline = headline || (isNy ? `Moni ${name}, pitilizani kumvera` : `Hey ${name}, your sound is queued`);
+          ? 'Bwererani mumvere nyimbo zanu za lero pa LOWERVIBE'
+          : 'Come back to LOWERVIBE — fresh tracks are queued for you');
+      headline =
+        headline ||
+        (track
+          ? isNy
+            ? `Moni ${name}, mverani "${track}" tsopano`
+            : `Hey ${name}, "${track}" is ready to play`
+          : isNy
+          ? `Moni ${name}, pitilizani kumvera`
+          : `Hey ${name}, fresh sounds are waiting`);
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
-          isNy
-            ? 'Nyimbo zatsopano zam\'mawa ndi za usiku, mindandanda yokhala ndi zithunzi zophatikizidwa, ndi ma albamu am\'dera lanu zakukonzerani lero.'
-            : 'Fresh independent tracks, stacked community playlists, and your morning-to-night session picks are synced and ready whenever you press play.',
+          track
+            ? isNy
+              ? `Nyimbo zatsopano zam’mawa ndi za usiku pamodzi ndi "${track}"${artist ? ` ya ${artist}` : ''} zakukonzerani pa LOWERVIBE. Dinani batani ili kuti mumvere tsopano.`
+              : `Your personalized mix and featured pick "${track}"${artist ? ` by ${artist}` : ''} are warmed up and ready on LOWERVIBE. Press play anytime—even offline after saving.`
+            : isNy
+            ? 'Nyimbo zatsopano zam’mawa ndi za usiku, mindandanda yosankhidwa, ndi ma albamu am’dera lanu zakukonzerani lero.'
+            : 'Fresh independent tracks, community playlists, and your morning-to-night rotation are synced and ready whenever you press play.',
         ];
       }
-      ctaLabel = ctaLabel || (isNy ? 'Tsegulani & Mverani' : 'Open & Press Play');
+      if (track && metaRows.length === 0) {
+        metaRows.push({ label: isNy ? 'Nyimbo' : 'Featured Pick', value: track });
+        if (artist) metaRows.push({ label: isNy ? 'Woimba' : 'Artist', value: artist });
+        if (input.genre) metaRows.push({ label: isNy ? 'Mtundu' : 'Genre', value: input.genre });
+        if (input.durationText) metaRows.push({ label: isNy ? 'Utali' : 'Duration', value: input.durationText });
+      }
+      ctaLabel = ctaLabel || (isNy ? 'Tsegulani & Mverani' : 'Listen on LOWERVIBE');
       ctaUrl = input.ctaUrl || '/';
+      securityNote =
+        securityNote ||
+        (isNy
+          ? 'Mutha kusintha kapena kuyimitsa mauthenga a chikumbutso nthawi iliyonse mu Akaunti -> Chidziwitso.'
+          : 'Manage your reminder frequency or unsubscribe anytime in Account -> Notifications.');
       break;
     }
 
     case 'playlist_shared': {
       const col = input.collectionName || input.trackTitle || (isNy ? 'Mndandanda wa Nyimbo' : 'LOWERVIBE Collection');
-      eyebrow = isNy ? 'MNDANDANDA WOSANKHIDWA' : 'PLAYLIST & COLLECTION';
+      eyebrow = isNy ? 'Mndandanda Wosankhidwa' : 'Playlist & Collection';
       subject = subject || `${col} — LOWERVIBE`;
       headline = headline || col;
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
           input.collectionReason ||
             (isNy
-              ? `Mverani "${col}" pa LOWERVIBE — zosankha zam\'ndandanda weniweni zokhala ndi nyimbo zosiyanasiyana.`
+              ? `Mverani "${col}" pa LOWERVIBE — zosankha zam’ndandanda weniweni zokhala ndi nyimbo zosiyanasiyana.`
               : `Explore "${col}" on LOWERVIBE — curated from live catalog tracks and ready for uninterrupted listening or offline sync.`),
         ];
       }
       if (input.collectionReason && bodyParagraphs[0] !== input.collectionReason) {
-        metaRows.push({ label: isNy ? 'Cholinga cha Mndandanda' : 'Collection Purpose', value: input.collectionReason });
+        metaRows.push({ label: isNy ? 'Cholinga' : 'Collection Purpose', value: input.collectionReason });
       }
       ctaLabel = ctaLabel || (isNy ? 'Onani Mndandanda' : 'Listen to Collection');
       break;
     }
 
     case 'support_contact': {
-      eyebrow = isNy ? 'THANDIZO LA LOWERVIBE' : 'LOWERVIBE SUPPORT DESK';
+      eyebrow = isNy ? 'Thandizo la LOWERVIBE' : 'Support Desk';
       subject = subject || (isNy ? 'Uthenga wanu walandiridwa ku LOWERVIBE Support' : 'Support message received — LOWERVIBE');
       headline = headline || (isNy ? 'Takulandirani, uthenga wanu wafika' : 'We received your message');
       if (bodyParagraphs.length === 0) {
         bodyParagraphs = [
           isNy
-            ? `Zikomo ${name} chifukwa chotilembera. Gulu lathu la ku Nsanje Boma likuyang'ana nkhani yanu ndipo tidzakuyankhani posachedwa.`
+            ? `Zikomo ${name} chifukwa chotilembera. Gulu lathu la ku Nsanje Boma likuyang’ana nkhani yanu ndipo tidzakuyankhani posachedwa.`
             : `Thanks for reaching out, ${name}. Our team has logged your request and will follow up directly at ${input.recipientEmail || 'your email'}.`,
         ];
       }
@@ -651,7 +787,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
 
     case 'platform_announcement':
     default: {
-      eyebrow = isNy ? 'CHIDZIWITSO CHA LOWERVIBE' : 'LOWERVIBE UPDATE';
+      eyebrow = isNy ? 'Chidziwitso cha LOWERVIBE' : 'Platform Update';
       subject = subject || (isNy ? 'Uthenga wochokera ku LOWERVIBE' : 'Platform Update from LOWERVIBE');
       headline = headline || (isNy ? 'Zatsopano pa LOWERVIBE' : 'What is new on LOWERVIBE');
       if (bodyParagraphs.length === 0) {
@@ -670,7 +806,10 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
   const safeCtaUrl = input.firebasePlaceholderMode
     ? '%LINK%'
     : sanitizeEmailActionUrl(ctaUrl, origin);
-  const safeSecondaryUrl = input.secondaryCtaUrl ? sanitizeEmailActionUrl(input.secondaryCtaUrl, origin) : null;
+  const safeSecondaryUrl =
+    input.firebasePlaceholderMode || !secondaryCtaUrl
+      ? null
+      : sanitizeEmailActionUrl(secondaryCtaUrl, origin);
   const safeArtwork = sanitizeOptionalArtworkUrl(input.artworkUrl, origin);
 
   const applyTokens = (str: string): string => (str ? str.replace(/\{name\}/g, name) : '');
@@ -685,7 +824,7 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     bodyParagraphs: bodyParagraphs.map(applyTokens),
     ctaLabel: applyTokens(ctaLabel),
     safeCtaUrl,
-    secondaryCtaLabel: applyTokens(input.secondaryCtaLabel || ''),
+    secondaryCtaLabel: applyTokens(secondaryCtaLabel),
     safeSecondaryUrl,
     safeArtwork,
     metaRows,
@@ -696,8 +835,8 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
     footerNote: applyTokens(
       input.footerNote ||
         (isNy
-          ? 'LOWERVIBE Media House · Nsanje Boma, TA Ngabu, M1 Road, Malawi. Imelo yaulere yotumizidwa kuchokera ku dongosolo la LOWERVIBE.'
-          : 'LOWERVIBE Media House · Nsanje Boma, TA Ngabu, M1 Road, Malawi · Independent Music Platform')
+          ? 'LOWERVIBE Music · Nsanje Boma, TA Ngabu, M1 Road, Malawi'
+          : 'LOWERVIBE Music · Nsanje Boma, TA Ngabu, M1 Road, Malawi')
     ),
   };
 }
@@ -706,14 +845,20 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
   const data = resolveDefaults(input);
   const year = new Date().getFullYear();
 
+  const effectiveCode = (input.code || input.otpCode || '').trim();
+  const formattedCode = /^\d{6}$/.test(effectiveCode)
+    ? `${effectiveCode.slice(0, 3)} ${effectiveCode.slice(3)}`
+    : effectiveCode;
+
+  // High-trust clean details table (light executive aesthetic — crisp in Gmail Web, Android, iOS, Outlook)
   const metaHtml =
     data.metaRows.length > 0
-      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background:#141815;border:1px solid rgba(255,255,255,0.12);border-radius:14px;overflow:hidden;">
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0 0;background:#F7F9F6;border:1px solid #E3E8E0;border-radius:12px;">
           ${data.metaRows
             .map(
               (row, i) => `<tr>
-                <td style="padding:11px 16px;font-size:12px;color:#9CA39E;font-family:monospace;border-top:${i === 0 ? 'none' : '1px solid rgba(255,255,255,0.08)'};width:38%;">${escapeEmailHtml(row.label)}</td>
-                <td style="padding:11px 16px;font-size:13px;font-weight:700;color:#F5F7F2;border-top:${i === 0 ? 'none' : '1px solid rgba(255,255,255,0.08)'};word-break:break-word;">${escapeEmailHtml(row.value)}</td>
+                <td style="padding:11px 16px;font-size:12px;font-weight:600;color:#5D675E;border-top:${i === 0 ? 'none' : '1px solid #E3E8E0'};width:36%;vertical-align:top;">${escapeEmailHtml(row.label)}</td>
+                <td style="padding:11px 16px;font-size:13px;font-weight:700;color:#111612;border-top:${i === 0 ? 'none' : '1px solid #E3E8E0'};word-break:break-word;">${escapeEmailHtml(row.value)}</td>
               </tr>`
             )
             .join('')}
@@ -722,16 +867,16 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
 
   const highlightsHtml =
     data.highlights.length > 0
-      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0;">
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:18px 0 0;">
           ${data.highlights
             .slice(0, 5)
             .map((item) => {
               const itemUrl = item.url ? sanitizeEmailActionUrl(item.url, data.origin) : null;
               return `<tr>
-                <td style="padding:10px 14px;background:#141815;border:1px solid rgba(255,255,255,0.08);border-radius:12px;">
-                  <div style="font-size:14px;font-weight:700;color:#FFFFFF;">${escapeEmailHtml(item.title)}</div>
-                  ${item.subtitle ? `<div style="font-size:12px;color:#9CA39E;margin-top:2px;">${escapeEmailHtml(item.subtitle)}</div>` : ''}
-                  ${itemUrl ? `<div style="margin-top:6px;"><a href="${escapeEmailHtml(itemUrl)}" style="font-size:12px;font-weight:700;color:${data.accentHex};text-decoration:none;">Listen &rarr;</a></div>` : ''}
+                <td style="padding:12px 14px;background:#F7F9F6;border:1px solid #E3E8E0;border-radius:12px;">
+                  <div style="font-size:14px;font-weight:700;color:#111612;">${escapeEmailHtml(item.title)}</div>
+                  ${item.subtitle ? `<div style="font-size:12px;color:#5D675E;margin-top:3px;">${escapeEmailHtml(item.subtitle)}</div>` : ''}
+                  ${itemUrl ? `<div style="margin-top:7px;"><a href="${escapeEmailHtml(itemUrl)}" style="font-size:12px;font-weight:700;color:#111612;text-decoration:underline;">${data.isNy ? 'Mverani tsopano' : 'Listen now'} &rarr;</a></div>` : ''}
                 </td>
               </tr>
               <tr><td style="height:8px;"></td></tr>`;
@@ -740,25 +885,53 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
         </table>`
       : '';
 
-  const effectiveCode = input.code || input.otpCode;
-
-  const codeHtml = effectiveCode
-    ? `<div style="margin:22px 0;padding:22px 18px;background:#141815;border:1px solid ${data.accentHex};border-radius:16px;text-align:center;">
-        <div style="font-size:10px;font-family:monospace;letter-spacing:0.16em;text-transform:uppercase;color:#9CA39E;margin-bottom:8px;">${data.isNy ? 'NAMBALA YACHITETEZO' : 'ONE-TIME SECURITY CODE'}</div>
-        <div style="font-family:monospace;font-size:34px;font-weight:800;letter-spacing:0.26em;color:${data.accentHex};">${escapeEmailHtml(effectiveCode)}</div>
-      </div>`
+  const codeHtml = formattedCode
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:22px 0 4px;">
+        <tr>
+          <td style="padding:22px 18px;background:#0D120E;border-radius:14px;text-align:center;">
+            <div style="font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0.18em;text-transform:uppercase;color:#A8B2A9;margin-bottom:10px;">
+              ${data.isNy ? 'Nambala Yotsimikizira' : 'One-Time Verification Code'}
+            </div>
+            <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:0.22em;color:${data.accentHex};line-height:1.2;">
+              ${escapeEmailHtml(formattedCode)}
+            </div>
+            <div style="font-size:11px;color:#8E988F;margin-top:8px;">
+              ${data.isNy ? 'Itha ntchito pakatha mphindi 10' : 'Valid for 10 minutes'}
+            </div>
+          </td>
+        </tr>
+      </table>`
     : '';
 
   const securityHtml = data.securityNote
-    ? `<div style="margin:18px 0 0;padding:13px 15px;background:#121512;border:1px solid rgba(255,255,255,0.08);border-left:3px solid ${data.accentHex};border-radius:12px;font-size:12px;line-height:1.55;color:#A7AEA3;">
+    ? `<div style="margin:20px 0 0;padding:13px 15px;background:#F7F9F6;border:1px solid #E3E8E0;border-left:3px solid ${data.accentHex};border-radius:10px;font-size:12px;line-height:1.6;color:#4B554C;">
         ${escapeEmailHtml(data.securityNote)}
       </div>`
     : '';
 
   const artworkHtml = data.safeArtwork
     ? `<div style="margin:0 0 20px;">
-        <img src="${escapeEmailHtml(data.safeArtwork)}" alt="${escapeEmailHtml(data.headline)}" width="100%" style="max-width:480px;max-height:240px;object-fit:cover;border-radius:16px;display:block;border:1px solid rgba(255,255,255,0.1);" />
+        <img src="${escapeEmailHtml(data.safeArtwork)}" alt="${escapeEmailHtml(data.headline)}" width="504" style="width:100%;max-width:504px;max-height:240px;object-fit:cover;border-radius:12px;display:block;border:1px solid #E3E8E0;" />
       </div>`
+    : '';
+
+  // Note: NO raw "Direct link: https://..." clutter in HTML body — clean primary button + optional secondary button only!
+  const ctaHtml = data.ctaLabel
+    ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 4px;">
+        <tr>
+          <td style="border-radius:12px;background:${data.accentHex};">
+            <a href="${escapeEmailHtml(data.safeCtaUrl)}" style="display:inline-block;padding:13px 24px;font-size:14px;font-weight:800;color:${data.accentContrast};text-decoration:none;border-radius:12px;">${escapeEmailHtml(data.ctaLabel)}</a>
+          </td>
+          ${
+            data.safeSecondaryUrl && data.secondaryCtaLabel
+              ? `<td style="width:10px;"></td>
+                 <td style="border-radius:12px;border:1px solid #CBD4C7;background:#F7F9F6;">
+                   <a href="${escapeEmailHtml(data.safeSecondaryUrl)}" style="display:inline-block;padding:13px 18px;font-size:13px;font-weight:700;color:#111612;text-decoration:none;border-radius:12px;">${escapeEmailHtml(data.secondaryCtaLabel)}</a>
+                 </td>`
+              : ''
+          }
+        </tr>
+      </table>`
     : '';
 
   const html = `<!doctype html>
@@ -766,25 +939,24 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <meta name="supported-color-schemes" content="light" />
   <title>${escapeEmailHtml(data.subject)}</title>
 </head>
-<body style="margin:0;padding:0;background:#080908;color:#F5F7F2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeEmailHtml(data.preheader)}</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#080908;padding:28px 12px;">
+<body style="margin:0;padding:0;background:#F2F4F0;color:#111612;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeEmailHtml(data.preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F2F4F0;padding:28px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#0E110E;border:1px solid rgba(255,255,255,0.12);border-radius:24px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#FFFFFF;border:1px solid #DCE2D8;border-radius:18px;overflow:hidden;box-shadow:0 6px 24px rgba(13,18,14,0.06);">
           <tr>
-            <td style="height:4px;background:${data.accentHex};font-size:0;line-height:0;">&nbsp;</td>
-          </tr>
-          <tr>
-            <td style="padding:24px 28px 20px;border-bottom:1px solid rgba(255,255,255,0.08);background:linear-gradient(135deg,#121810 0%,#0E110E 100%);">
+            <td style="padding:20px 28px;background:#0D120E;border-bottom:3px solid ${data.accentHex};">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
-                  <td>
-                    <span style="display:inline-block;padding:6px 11px;border-radius:10px;background:${data.accentHex};color:${data.accentContrast};font-weight:900;font-size:12px;letter-spacing:0.12em;">LOWERVIBE</span>
+                  <td style="vertical-align:middle;">
+                    <span style="display:inline-block;padding:5px 11px;border-radius:8px;background:${data.accentHex};color:${data.accentContrast};font-weight:900;font-size:12px;letter-spacing:0.12em;">LOWERVIBE</span>
                   </td>
-                  <td align="right" style="font-size:11px;font-family:monospace;letter-spacing:0.14em;color:${data.accentHex};text-transform:uppercase;">
+                  <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;letter-spacing:0.08em;color:#D6DDD4;text-transform:uppercase;">
                     ${escapeEmailHtml(data.eyebrow)}
                   </td>
                 </tr>
@@ -792,43 +964,26 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
             </td>
           </tr>
           <tr>
-            <td style="padding:28px;">
+            <td style="padding:30px 28px 26px;">
               ${artworkHtml}
-              <h1 style="margin:0 0 14px;font-size:24px;line-height:1.25;font-weight:800;color:#FFFFFF;">${escapeEmailHtml(data.headline)}</h1>
+              <h1 style="margin:0 0 12px;font-size:22px;line-height:1.28;font-weight:800;color:#111612;letter-spacing:-0.015em;">${escapeEmailHtml(data.headline)}</h1>
               ${data.bodyParagraphs
                 .map(
                   (p) =>
-                    `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#C7CCC4;">${escapeEmailHtml(p)}</p>`
+                    `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#39423A;">${escapeEmailHtml(p)}</p>`
                 )
                 .join('')}
               ${codeHtml}
               ${metaHtml}
               ${highlightsHtml}
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0 8px;">
-                <tr>
-                  <td style="border-radius:14px;background:${data.accentHex};">
-                    <a href="${escapeEmailHtml(data.safeCtaUrl)}" style="display:inline-block;padding:13px 22px;font-size:14px;font-weight:800;color:${data.accentContrast};text-decoration:none;border-radius:14px;">${escapeEmailHtml(data.ctaLabel)}</a>
-                  </td>
-                  ${
-                    data.safeSecondaryUrl && data.secondaryCtaLabel
-                      ? `<td style="width:10px;"></td>
-                         <td style="border-radius:14px;border:1px solid rgba(255,255,255,0.2);background:#161A16;">
-                           <a href="${escapeEmailHtml(data.safeSecondaryUrl)}" style="display:inline-block;padding:13px 18px;font-size:13px;font-weight:700;color:#F5F7F2;text-decoration:none;border-radius:14px;">${escapeEmailHtml(data.secondaryCtaLabel)}</a>
-                         </td>`
-                      : ''
-                  }
-                </tr>
-              </table>
-              <p style="margin:14px 0 0;font-size:11px;color:#7E857C;word-break:break-all;">
-                ${data.isNy ? 'Ulalo wachindunji:' : 'Direct link:'} <a href="${escapeEmailHtml(data.safeCtaUrl)}" style="color:${data.accentHex};">${escapeEmailHtml(data.safeCtaUrl)}</a>
-              </p>
+              ${ctaHtml}
               ${securityHtml}
             </td>
           </tr>
           <tr>
-            <td style="padding:18px 28px;background:#0A0C0A;border-top:1px solid rgba(255,255,255,0.08);font-size:11px;line-height:1.6;color:#7E857C;">
+            <td style="padding:18px 28px;background:#F7F9F6;border-top:1px solid #E3E8E0;font-size:11px;line-height:1.6;color:#687369;">
               <div>${escapeEmailHtml(data.footerNote)}</div>
-              <div style="margin-top:6px;">&copy; ${year} LOWERVIBE Media House &middot; Independent Music Platform</div>
+              <div style="margin-top:4px;">&copy; ${year} LOWERVIBE Media House &middot; Trusted Independent Music Platform</div>
             </td>
           </tr>
         </table>
@@ -846,7 +1001,7 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
     ...data.bodyParagraphs,
   ];
   if (effectiveCode) {
-    textLines.push('', `Code: ${effectiveCode}`);
+    textLines.push('', `Verification Code: ${effectiveCode}`);
   }
   if (data.metaRows.length > 0) {
     textLines.push('', ...data.metaRows.map((m) => `${m.label}: ${m.value}`));
@@ -857,13 +1012,13 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
       ...data.highlights.map((h) => `- ${h.title}${h.subtitle ? ` (${h.subtitle})` : ''}${h.url ? ` -> ${sanitizeEmailActionUrl(h.url, data.origin)}` : ''}`)
     );
   }
-  textLines.push('', `${data.ctaLabel}: ${data.safeCtaUrl}`, '', data.footerNote);
+  textLines.push('', `${data.ctaLabel}: ${data.safeCtaUrl}`, '', data.securityNote, '', data.footerNote);
 
   return {
     templateId: input.templateId,
     subject: data.subject,
     preheader: data.preheader,
     html,
-    text: textLines.join('\n'),
+    text: textLines.filter((line) => line !== undefined).join('\n'),
   };
 }
