@@ -1,0 +1,47 @@
+{
+  "packageId": "app.web.lowervibemusic.twa",
+  "host": "lowervibemusic.web.app",
+  "name": "LOWERVIBE",
+  "launcherName": "LOWERVIBE",
+  "display": "standalone",
+  "themeColor": "#0A0B0A",
+  "navigationColor": "#0A0B0A",
+  "navigationColorDark": "#0A0B0A",
+  "navigationDividerColor": "#0A0B0A",
+  "navigationDividerColorDark": "#0A0B0A",
+  "backgroundColor": "#0A0B0A",
+  "enableNotifications": true,
+  "startUrl": "/?pwa=main",
+  "iconUrl": "https://lowervibemusic.web.app/icons/pwa-512x512.png",
+  "maskableIconUrl": "https://lowervibemusic.web.app/icons/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 280,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "lowervibe"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Discover Charts",
+      "shortName": "Charts",
+      "url": "https://lowervibemusic.web.app/charts",
+      "chosenIconUrl": "https://lowervibemusic.web.app/icons/pwa-192x192.png"
+    },
+    {
+      "name": "Offline Library",
+      "shortName": "Library",
+      "url": "https://lowervibemusic.web.app/library",
+      "chosenIconUrl": "https://lowervibemusic.web.app/icons/pwa-192x192.png"
+    }
+  ],
+  "fallbackType": "customtabs",
+  "features": {
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "orientation": "portrait-primary",
+  "fingerprints": [],
+  "webManifestUrl": "https://lowervibemusic.web.app/manifest.json"
+}

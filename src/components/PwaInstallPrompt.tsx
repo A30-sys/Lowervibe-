@@ -6,6 +6,7 @@ import {
   Lock,
   MoreVertical,
   Music,
+  RefreshCw,
   Share,
   ShieldCheck,
   Smartphone,
@@ -15,35 +16,42 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
-import {
-  CREATOR_PWA_INSTALLED_KEY,
-  MAIN_PWA_INSTALLED_KEY,
-  PwaAppTarget,
-  setActivePwaManifest,
-} from '../utils/pwaManifest';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
+import { useToast } from '../context/ToastContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { triggerHaptic } from '../utils/haptics';
+import { PwaAppTarget, setActivePwaManifest } from '../utils/pwaManifest';
 
 const SESSION_DISMISS_MAIN_KEY = 'lowervibe_install_dismissed_main_session_v1';
 const SESSION_DISMISS_CREATOR_KEY = 'lowervibe_install_dismissed_creator_session_v1';
-const BRAND_LOGO_SRC =
-  '/assets/aistudio/hf_20261027_065809_f2446c35-920d-4d5a-a97a-dcfad0262ef1_802ab9c5.png';
+const APP_ICON_SRC = '/icons/pwa-192x192.png';
 
 export const PwaInstallPrompt: React.FC = () => {
   const { currentUser, isArtist, isAdmin, updateUserSettings } = useAuth();
   const { language, t } = useLanguage();
-  const { currentRoute, navigate, searchParams } = useRouter();
+  const { currentRoute, navigate } = useRouter();
+  const { showToast } = useToast();
   const isNy = language === 'ny';
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [showPrompt, setShowPrompt] = useState(false);
+
+  const {
+    isInstallable,
+    isMainInstalled,
+    isCreatorInstalled,
+    isStandalone,
+    isIOS,
+    swUpdateReady,
+    install,
+    applyUpdate,
+  } = usePWAInstall();
+
+  const [showTopBar, setShowTopBar] = useState(false);
+  const [showGuideSheet, setShowGuideSheet] = useState(false);
   const [targetApp, setTargetApp] = useState<PwaAppTarget>('main');
-  const [platformTab, setPlatformTab] = useState<'android' | 'ios'>('android');
-  const [mainInstalled, setMainInstalled] = useState(false);
-  const [creatorInstalled, setCreatorInstalled] = useState(false);
+  const [platformTab, setPlatformTab] = useState<'android' | 'ios'>(() =>
+    isIOS ? 'ios' : 'android'
+  );
   const [installNotice, setInstallNotice] = useState<string | null>(null);
+  const [isPrompting, setIsPrompting] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   const isApprovedArtist = Boolean(
     currentUser &&
@@ -54,82 +62,12 @@ export const PwaInstallPrompt: React.FC = () => {
   );
 
   useEffect(() => {
-    let active = true;
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    const isCreatorStandalone = isStandalone && searchParams.get('standalone') === 'artist';
-    const isMainStandalone = isStandalone && !isCreatorStandalone;
+    setPlatformTab(isIOS ? 'ios' : 'android');
+  }, [isIOS]);
 
-    if (isMainStandalone) {
-      try {
-        localStorage.setItem(MAIN_PWA_INSTALLED_KEY, 'true');
-      } catch {}
-    }
-    if (isCreatorStandalone) {
-      try {
-        localStorage.setItem(CREATOR_PWA_INSTALLED_KEY, 'true');
-      } catch {}
-    }
-
-    const storedMainInstalled =
-      isMainStandalone || localStorage.getItem(MAIN_PWA_INSTALLED_KEY) === 'true';
-    const storedCreatorInstalled =
-      isCreatorStandalone || localStorage.getItem(CREATOR_PWA_INSTALLED_KEY) === 'true';
-
-    setMainInstalled(storedMainInstalled);
-    setCreatorInstalled(storedCreatorInstalled);
-
-    // Check Android Chrome getInstalledRelatedApps if supported so previously installed PWAs stay hidden forever
-    const navWithRelated = window.navigator as Navigator & {
-      getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
-    };
-    if (!storedMainInstalled && typeof navWithRelated.getInstalledRelatedApps === 'function') {
-      navWithRelated
-        .getInstalledRelatedApps()
-        .then((apps) => {
-          if (!active || !Array.isArray(apps) || apps.length === 0) return;
-          try {
-            localStorage.setItem(MAIN_PWA_INSTALLED_KEY, 'true');
-          } catch {}
-          setMainInstalled(true);
-          setShowPrompt(false);
-          window.dispatchEvent(new Event('lowervibe:pwa-installed'));
-        })
-        .catch(() => {});
-    }
-
-    const ua = window.navigator.userAgent.toLowerCase();
-    const isIosDevice = /iphone|ipad|ipod/.test(ua);
-    setPlatformTab(isIosDevice ? 'ios' : 'android');
-
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setDeferredPrompt(null);
-      setShowPrompt(false);
-      setTargetApp((currentTarget) => {
-        if (currentTarget === 'creator') {
-          setCreatorInstalled(true);
-          try {
-            localStorage.setItem(CREATOR_PWA_INSTALLED_KEY, 'true');
-          } catch {}
-        } else {
-          setMainInstalled(true);
-          try {
-            localStorage.setItem(MAIN_PWA_INSTALLED_KEY, 'true');
-          } catch {}
-        }
-        window.dispatchEvent(new Event('lowervibe:pwa-installed'));
-        return currentTarget;
-      });
-    };
-
+  useEffect(() => {
     const handleOpenInstallModal = (e: Event) => {
-      const detail = (e as CustomEvent<{ target?: PwaAppTarget }>).detail;
+      const detail = (e as CustomEvent<{ target?: PwaAppTarget; direct?: boolean }>).detail;
       const nextTarget: PwaAppTarget = detail?.target === 'creator' ? 'creator' : 'main';
       setTargetApp(nextTarget);
       if (nextTarget === 'main' || isApprovedArtist) {
@@ -138,14 +76,17 @@ export const PwaInstallPrompt: React.FC = () => {
         setActivePwaManifest('main');
       }
       setInstallNotice(null);
-      setShowPrompt(true);
+      setShowTopBar(true);
+      setShowGuideSheet(true);
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('lowervibe:open-install-prompt', handleOpenInstallModal);
+    return () => {
+      window.removeEventListener('lowervibe:open-install-prompt', handleOpenInstallModal);
+    };
+  }, [isApprovedArtist]);
 
-    // Pop up automatically on every visit until the user actually installs the app; then vanish forever
+  useEffect(() => {
     const skipAutoRoutes = new Set([
       'login',
       'register',
@@ -155,44 +96,42 @@ export const PwaInstallPrompt: React.FC = () => {
       'admin_dashboard',
       'admin_access_denied',
     ]);
-    let autoTimer: number | undefined;
 
-    if (!isStandalone && !skipAutoRoutes.has(currentRoute.route)) {
-      if (currentRoute.route === 'studio' && isApprovedArtist) {
-        let dismissedThisSession = false;
-        try {
-          dismissedThisSession = sessionStorage.getItem(SESSION_DISMISS_CREATOR_KEY) === 'true';
-        } catch {}
-        if (!storedCreatorInstalled && !dismissedThisSession) {
-          autoTimer = window.setTimeout(() => {
-            setTargetApp('creator');
-            setActivePwaManifest('creator');
-            setShowPrompt(true);
-          }, 1200);
-        }
-      } else {
-        let dismissedThisSession = false;
-        try {
-          dismissedThisSession = sessionStorage.getItem(SESSION_DISMISS_MAIN_KEY) === 'true';
-        } catch {}
-        if (!storedMainInstalled && !dismissedThisSession) {
-          autoTimer = window.setTimeout(() => {
-            setTargetApp('main');
-            setActivePwaManifest('main');
-            setShowPrompt(true);
-          }, 1700);
-        }
-      }
+    if (isStandalone || skipAutoRoutes.has(currentRoute.route)) {
+      setShowTopBar(false);
+      return;
     }
 
-    return () => {
-      active = false;
-      if (autoTimer) window.clearTimeout(autoTimer);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-      window.removeEventListener('lowervibe:open-install-prompt', handleOpenInstallModal);
-    };
-  }, [isApprovedArtist, currentUser?.id, currentRoute.route, searchParams]);
+    const wantCreator = currentRoute.route === 'studio' && isApprovedArtist;
+    const desiredTarget: PwaAppTarget = wantCreator ? 'creator' : 'main';
+    const alreadyInstalled = wantCreator ? isCreatorInstalled : isMainInstalled;
+    const dismissKey = wantCreator ? SESSION_DISMISS_CREATOR_KEY : SESSION_DISMISS_MAIN_KEY;
+
+    let dismissedThisSession = false;
+    try {
+      dismissedThisSession = sessionStorage.getItem(dismissKey) === 'true';
+    } catch {}
+
+    if (alreadyInstalled || dismissedThisSession) {
+      setShowTopBar(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setTargetApp(desiredTarget);
+      setActivePwaManifest(desiredTarget);
+      setShowTopBar(true);
+    }, wantCreator ? 650 : 900);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isStandalone,
+    isApprovedArtist,
+    isMainInstalled,
+    isCreatorInstalled,
+    currentRoute.route,
+    currentUser?.id,
+  ]);
 
   const handleSelectTarget = (next: PwaAppTarget) => {
     setTargetApp(next);
@@ -222,371 +161,502 @@ export const PwaInstallPrompt: React.FC = () => {
     }
   };
 
-  const handleInstallClick = async () => {
-    if (targetApp === 'creator' && !isApprovedArtist) return;
-
-    setActivePwaManifest(targetApp);
-    await requestDeviceAlertsIfSupported();
-
-    if (deferredPrompt) {
-      try {
-        await deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
-        if (choice.outcome === 'accepted') {
-          if (targetApp === 'creator') {
-            setCreatorInstalled(true);
-            try {
-              localStorage.setItem(CREATOR_PWA_INSTALLED_KEY, 'true');
-            } catch {}
-          } else {
-            setMainInstalled(true);
-            try {
-              localStorage.setItem(MAIN_PWA_INSTALLED_KEY, 'true');
-            } catch {}
-          }
-          window.dispatchEvent(new Event('lowervibe:pwa-installed'));
-          setShowPrompt(false);
-          setDeferredPrompt(null);
-          return;
-        }
-      } catch {
-        // Fallback to browser steps
-      }
-      setDeferredPrompt(null);
+  const handleInstallClick = async (fromTopBar = false) => {
+    triggerHaptic('tap');
+    if (targetApp === 'creator' && !isApprovedArtist) {
+      setShowGuideSheet(true);
+      return;
     }
 
-    const appLabel = targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE';
-    setInstallNotice(
-      platformTab === 'ios'
-        ? isNy
-          ? `Mu Safari, dinani batani la Share pansipa ndipo sankhani "Add to Home Screen" kuti muike ${appLabel}.`
-          : `In Safari, tap Share below and choose "Add to Home Screen" to install ${appLabel}.`
-        : isNy
-        ? `Mu Chrome, tsegulani menyu ya ⋮ ndipo dinani "Install app" kapena "Add to Home screen" ya ${appLabel}.`
-        : `In Chrome, open the ⋮ menu and tap "Install app" or "Add to Home screen" for ${appLabel}.`
-    );
+    setIsPrompting(true);
+    try {
+      setActivePwaManifest(targetApp);
+      const outcome = await install(targetApp);
+      if (outcome === 'accepted') {
+        triggerHaptic('confirm');
+        await requestDeviceAlertsIfSupported();
+        setShowTopBar(false);
+        setShowGuideSheet(false);
+        showToast(
+          isNy
+            ? 'LOWERVIBE App ikuikidwa pa foni yanu!'
+            : `${targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'} is installing on your device!`,
+          'success'
+        );
+        return;
+      }
+
+      await requestDeviceAlertsIfSupported();
+      const appLabel = targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE';
+      setInstallNotice(
+        platformTab === 'ios'
+          ? isNy
+            ? `Mu Safari, dinani batani la Share ndipo sankhani "Add to Home Screen" kuti muike ${appLabel}.`
+            : `In Safari, tap Share below and choose "Add to Home Screen" to install ${appLabel}.`
+          : isNy
+          ? `Mu Chrome, dinani ⋮ pamwamba kumanja ndipo sankhani "Install app" ya ${appLabel}.`
+          : `In Chrome, tap the ⋮ menu and select "Install app" or "Add to Home screen" for ${appLabel}.`
+      );
+      if (fromTopBar) {
+        setShowGuideSheet(true);
+      }
+    } finally {
+      setIsPrompting(false);
+    }
   };
 
   const handleDismiss = () => {
+    triggerHaptic('tap');
     try {
       const sessionKey =
         targetApp === 'creator' ? SESSION_DISMISS_CREATOR_KEY : SESSION_DISMISS_MAIN_KEY;
       sessionStorage.setItem(sessionKey, 'true');
     } catch {}
-    setShowPrompt(false);
+    setShowTopBar(false);
+    setShowGuideSheet(false);
   };
 
-  if (!showPrompt) return null;
+  // Show live app update bar from the top when a new release is ready
+  if (swUpdateReady && !updateDismissed && !showGuideSheet) {
+    return (
+      <div
+        className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[520px] z-[65] lv-top-pop-down"
+        role="region"
+        aria-label={isNy ? 'Zosintha za pulogalamu' : 'App update available'}
+      >
+        <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[var(--surface)]/98 backdrop-blur-md border border-[var(--accent)]/50 shadow-[0_14px_38px_rgba(0,0,0,0.42)]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={APP_ICON_SRC}
+              alt="LOWERVIBE"
+              className="w-9 h-9 rounded-xl object-cover border border-[var(--border)] shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[var(--text)] truncate">
+                {isNy ? 'Pulogalamu ya LOWERVIBE yakonzedwa' : 'New LOWERVIBE update ready'}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                {isNy ? 'Dinani kuti mubwezeretse mawonekedwe atsopano' : 'Tap to load the latest app speed & features'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('confirm');
+                applyUpdate();
+              }}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{isNy ? 'Konza' : 'Update'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpdateDismissed(true)}
+              aria-label={t('close', 'Close')}
+              className="min-w-[44px] min-h-[44px] rounded-xl text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const isTargetInstalled = targetApp === 'creator' ? creatorInstalled : mainInstalled;
+  if (!showTopBar && !showGuideSheet) return null;
+
+  const isTargetInstalled = targetApp === 'creator' ? isCreatorInstalled : isMainInstalled;
   const isCreatorLocked = targetApp === 'creator' && !isApprovedArtist;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm animate-fadeIn"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Install LOWERVIBE WebApps"
-    >
-      <div className="relative w-full max-w-md bg-[var(--surface)] border border-[var(--border-strong)] rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-[var(--text)] max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-14 h-12 rounded-2xl bg-white border border-[var(--border-strong)] shadow-sm shrink-0 overflow-hidden flex items-center justify-center px-1">
+    <>
+      {/* Top-of-Platform Pop-Down App Install Bar */}
+      {showTopBar && !showGuideSheet && !isStandalone && (
+        <div
+          className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
+          role="region"
+          aria-label={isNy ? 'Ikani LOWERVIBE App' : 'Install LOWERVIBE App'}
+        >
+          <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[var(--surface)]/[0.98] backdrop-blur-md border border-[var(--accent)]/45 shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
+            <button
+              type="button"
+              onClick={() => setShowGuideSheet(true)}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            >
               <img
-                src={BRAND_LOGO_SRC}
+                src={APP_ICON_SRC}
                 alt={targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}
-                className="w-full h-full object-cover object-[50%_52.5%] scale-[1.25]"
+                className="w-10 h-10 rounded-xl object-cover border border-[var(--border-strong)] shadow-xs shrink-0"
               />
-            </div>
-            <div className="min-w-0">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold inline-flex items-center gap-1">
-                {targetApp === 'creator' ? (
-                  <>
-                    <ShieldCheck className="w-3 h-3" />
-                    <span>
-                      {isApprovedArtist
-                        ? isNy
-                          ? 'Pulogalamu Yovomerezeka ya Woimba'
-                          : 'Approved Creator App'
-                        : isNy
-                        ? 'Ikufuna Kuvomerezedwa ndi Situdiyo'
-                        : 'Requires Studio Approval'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Headphones className="w-3 h-3" />
-                    <span>{isNy ? 'Pulogalamu Yaikulu ya Omvera' : 'Listener Main App'}</span>
-                  </>
-                )}
-              </span>
-              <h3 className="text-base font-bold text-[var(--text)] font-heading leading-tight">
-                {targetApp === 'creator' ? 'LOWERVIBE Creator' : t('install_app')}
-              </h3>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="p-2 text-[var(--text-muted)] hover:text-[var(--text)] rounded-xl hover:bg-[var(--surface-2)] transition cursor-pointer shrink-0"
-            aria-label={t('close')}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Dual App Selector */}
-        <div className="p-1 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            onClick={() => handleSelectTarget('main')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-              targetApp === 'main'
-                ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-            }`}
-          >
-            <Headphones className="w-3.5 h-3.5" />
-            <span>LOWERVIBE</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectTarget('creator')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-              targetApp === 'creator'
-                ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-            }`}
-          >
-            {isApprovedArtist ? <Music className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-            <span>{t('creator_app')}</span>
-          </button>
-        </div>
-
-        {isCreatorLocked ? (
-          <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--violet)]">
-                <Lock className="w-4 h-4 shrink-0" />
-                <span>
-                  {currentUser?.applicationStatus === 'pending'
-                    ? t('studio_pending_badge')
-                    : isNy
-                    ? 'Lembani mu Situdiyo kuti mutsegule LOWERVIBE Creator'
-                    : 'Apply in Studio to unlock LOWERVIBE Creator'}
-                </span>
-              </div>
-              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                {currentUser?.applicationStatus === 'pending'
-                  ? isNy
-                    ? 'Pempho lanu la woimba likudikira kuvomerezedwa ndi Oyang\'anira. Mukavomerezedwa, mutha kuika pulogalamu yapadera ya LOWERVIBE Creator.'
-                    : 'Your artist application is waiting for Administrator approval. Once approved, you can install and use the separate LOWERVIBE Creator app on top of the main LOWERVIBE app.'
-                  : isNy
-                  ? 'Omvera atha kuika pulogalamu yaikulu ya LOWERVIBE tsopano. Kuti muike LOWERVIBE Creator, lembani ku Situdiyo ndi kudikira chilolezo.'
-                  : 'Listeners can install the main LOWERVIBE app right now to explore all music. To install LOWERVIBE Creator, apply in Artist Creator Studio and wait for Admin approval.'}
-              </p>
-            </div>
-
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleSelectTarget('main')}
-                className="flex-1 py-3 px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold cursor-pointer min-h-[44px]"
-              >
-                {isNy ? 'Ikani Pulogalamu Yaikulu' : 'Install Main App'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowPrompt(false);
-                  navigate(currentUser ? '/artistcreator' : '/register');
-                }}
-                className="flex-1 py-3 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer min-h-[44px]"
-              >
-                {currentUser?.applicationStatus === 'pending'
-                  ? isNy
-                    ? 'Onani Momwe Zayendera'
-                    : 'Check Approval'
-                  : currentUser
-                  ? t('apply_in_studio')
-                  : t('create_account')}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              {targetApp === 'creator'
-                ? isNy
-                  ? 'Tsegulani LOWERVIBE Creator mwachindunji kuti mukweze nyimbo, muone chiwerengero ndi kutenga ndalama — komanso sungani pulogalamu yaikulu ya LOWERVIBE.'
-                  : 'Launch directly into your dedicated LOWERVIBE Creator app for uploads, analytics, and withdrawals — plus keep the main LOWERVIBE app installed.'
-                : isNy
-                ? 'Ikani LOWERVIBE pa foni yanu kuti mupeze nyimbo mwachangu, mumvere popanda intaneti ndikupeza phokoso la zidziwitso pa nyimbo zatsopano.'
-                : 'Install LOWERVIBE on your home screen to explore music faster, stream offline saves, and receive real-time sound alerts for artist releases and updates.'}
-            </p>
-
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--text)]">
-              <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                <span>
-                  {targetApp === 'creator'
-                    ? isNy
-                      ? 'Pulogalamu ya Woimba'
-                      : 'Dedicated Creator App'
-                    : isNy
-                    ? 'Nyimbo & Popanda Intaneti'
-                    : 'Full Discovery & Offline'}
-                </span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[var(--violet)] shrink-0" />
-                <span>
-                  {targetApp === 'creator'
-                    ? isNy
-                      ? 'Zidziwitso za Situdiyo'
-                      : 'Studio & Payout Alerts'
-                    : isNy
-                    ? 'Zidziwitso Zaphokoso'
-                    : 'Sound Update Alerts'}
-                </span>
-              </div>
-            </div>
-
-            <div className="p-1 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setPlatformTab('android');
-                  setInstallNotice(null);
-                }}
-                className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  platformTab === 'android'
-                    ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border-strong)] shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                {isNy ? 'Android / Kompyuta' : 'Android / Desktop'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPlatformTab('ios');
-                  setInstallNotice(null);
-                }}
-                className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  platformTab === 'ios'
-                    ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border-strong)] shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-              >
-                iPhone &amp; iPad
-              </button>
-            </div>
-
-            {platformTab === 'android' ? (
-              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
-                <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
-                  <MoreVertical className="w-3.5 h-3.5" />
-                  {isNy ? 'Ikani' : 'Install'}{' '}
-                  {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}:
+              <div className="min-w-0">
+                <div className="text-xs sm:text-[13px] font-extrabold text-[var(--text)] font-heading truncate">
+                  {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE App'}
                 </div>
-                <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
-                  <li>
-                    {isNy ? 'Tsegulani mu' : 'Open in'}{' '}
-                    <strong className="text-[var(--text)]">Chrome</strong>{' '}
-                    {isNy ? 'kapena Edge.' : 'or Edge.'}
-                  </li>
-                  <li>
-                    {isNy ? 'Dinani' : 'Tap'}{' '}
-                    <strong className="text-[var(--text)]">
-                      {isNy ? 'Ikani' : 'Install'}
-                    </strong>{' '}
-                    {isNy ? 'pansipa (kapena dinani' : 'below (or tap'}{' '}
-                    <strong className="text-[var(--text)]">⋮ → Install app</strong>).
-                  </li>
-                  <li>
-                    {isNy
-                      ? 'Lolani zidziwitso kuti muzimva phokoso la nyimbo zatsopano ndi zosintha.'
-                      : 'Allow notifications to hear real chimes for artist releases & admin updates.'}
-                  </li>
-                </ol>
-              </div>
-            ) : (
-              <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
-                <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
-                  <Share className="w-3.5 h-3.5" />
-                  {isNy ? 'Ikani pa iPhone & iPad:' : 'Install on iPhone & iPad:'}
+                <div className="text-[11px] text-[var(--text-muted)] truncate">
+                  {isNy
+                    ? 'Nyimbo popanda intaneti & phokoso la zidziwitso'
+                    : isInstallable
+                    ? '1-tap install · Offline music & lock-screen player'
+                    : 'Offline audio, lock-screen player & alerts'}
                 </div>
-                <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
-                  <li>
-                    {isNy ? 'Tsegulani tsambali mu' : 'Open this page in'}{' '}
-                    <strong className="text-[var(--text)]">Safari</strong>.
-                  </li>
-                  <li>
-                    {isNy ? 'Dinani chizindikiro cha' : 'Tap the'}{' '}
-                    <strong className="text-[var(--text)]">Share icon</strong>.
-                  </li>
-                  <li>
-                    {isNy ? 'Sankhani' : 'Choose'}{' '}
-                    <strong className="text-[var(--accent-text)]">"Add to Home Screen"</strong>.
-                  </li>
-                </ol>
               </div>
-            )}
+            </button>
 
-            {isTargetInstalled && (
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-500 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={isPrompting}
+                onClick={() => void handleInstallClick(true)}
+                className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs hover:brightness-95 active:scale-95 transition disabled:opacity-70"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}{' '}
-                  {isNy ? 'waikidwa kale pa chipangizochi.' : 'is marked as installed on this device.'}
+                  {isPrompting
+                    ? isNy
+                      ? 'Ikuyamba...'
+                      : 'Opening...'
+                    : isNy
+                    ? 'Ikani App'
+                    : 'Install App'}
                 </span>
-              </div>
-            )}
+              </button>
 
-            {installNotice && (
-              <div className="p-2.5 rounded-xl bg-[var(--accent)]/10 border border-[var(--accent)]/30 text-[11px] text-[var(--accent-text)] flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{installNotice}</span>
-              </div>
-            )}
-
-            <div className="flex gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={handleDismiss}
-                className="flex-1 py-3 rounded-xl bg-[var(--surface-2)] hover:border-[var(--border-strong)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold transition cursor-pointer min-h-[44px]"
+                className="min-w-[44px] min-h-[44px] rounded-xl text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] flex items-center justify-center transition cursor-pointer shrink-0"
+                aria-label={t('close', 'Close')}
               >
-                {t('maybe_later')}
+                <X className="w-4 h-4" />
               </button>
-
-              {platformTab === 'android' ? (
-                <button
-                  type="button"
-                  onClick={handleInstallClick}
-                  className="flex-1 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{targetApp === 'creator' ? t('creator_app') : t('install_app')}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await requestDeviceAlertsIfSupported();
-                    handleDismiss();
-                  }}
-                  className="flex-1 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{isNy ? 'Zatheka' : 'Done'}</span>
-                </button>
-              )}
             </div>
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top-Anchored Full App Installation Sheet (1-Tap Native + Dual App + iOS/Android Steps) */}
+      {showGuideSheet && (
+        <div
+          className="fixed inset-0 z-[70] flex items-start justify-center pt-[calc(env(safe-area-inset-top,0px)+10px)] px-3 sm:px-6 pb-6 bg-black/70 backdrop-blur-sm animate-fadeIn overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Install LOWERVIBE App"
+          onClick={() => setShowGuideSheet(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md bg-[var(--surface)] border border-[var(--border-strong)] rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-[var(--text)] lv-top-pop-down"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={APP_ICON_SRC}
+                  alt={targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}
+                  className="w-12 h-12 rounded-2xl object-cover border border-[var(--border-strong)] shadow-sm shrink-0"
+                />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold inline-flex items-center gap-1">
+                    {targetApp === 'creator' ? (
+                      <>
+                        <ShieldCheck className="w-3 h-3" />
+                        <span>
+                          {isApprovedArtist
+                            ? isNy
+                              ? 'Pulogalamu ya Woimba'
+                              : 'Approved Creator App'
+                            : isNy
+                            ? 'Ikufuna Kuvomerezedwa ndi Situdiyo'
+                            : 'Requires Studio Approval'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Headphones className="w-3 h-3" />
+                        <span>{isNy ? 'Pulogalamu Yaikulu ya Foni' : 'Real Mobile & Desktop App'}</span>
+                      </>
+                    )}
+                  </span>
+                  <h3 className="text-base font-bold text-[var(--text)] font-heading leading-tight">
+                    {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'Install LOWERVIBE App'}
+                  </h3>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDismiss}
+                className="min-w-[44px] min-h-[44px] text-[var(--text-muted)] hover:text-[var(--text)] rounded-xl hover:bg-[var(--surface-2)] transition cursor-pointer shrink-0 flex items-center justify-center"
+                aria-label={t('close', 'Close')}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Dual App Selector */}
+            <div className="p-1 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => handleSelectTarget('main')}
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  targetApp === 'main'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Headphones className="w-3.5 h-3.5" />
+                <span>LOWERVIBE</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectTarget('creator')}
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  targetApp === 'creator'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                {isApprovedArtist ? <Music className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                <span>{t('creator_app', 'Creator App')}</span>
+              </button>
+            </div>
+
+            {isCreatorLocked ? (
+              <div className="space-y-4">
+                <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--violet)]">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      {currentUser?.applicationStatus === 'pending'
+                        ? t('studio_pending_badge', 'Pending approval')
+                        : isNy
+                        ? 'Lembani mu Situdiyo kuti mutsegule LOWERVIBE Creator'
+                        : 'Apply in Studio to unlock LOWERVIBE Creator'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                    {currentUser?.applicationStatus === 'pending'
+                      ? isNy
+                        ? 'Pempho lanu la woimba likudikira kuvomerezedwa ndi Oyang\'anira. Mukavomerezedwa, mutha kuika pulogalamu yapadera ya LOWERVIBE Creator.'
+                        : 'Your artist application is waiting for Administrator approval. Once approved, you can install the separate LOWERVIBE Creator app directly onto your home screen.'
+                      : isNy
+                      ? 'Omvera atha kuika pulogalamu yaikulu ya LOWERVIBE tsopano. Kuti muike LOWERVIBE Creator, lembani ku Situdiyo ndi kudikira chilolezo.'
+                      : 'Listeners can install the main LOWERVIBE app right now to explore all music. To install LOWERVIBE Creator, apply in Artist Creator Studio and wait for Admin approval.'}
+                  </p>
+                </div>
+
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTarget('main')}
+                    className="flex-1 py-3 px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold cursor-pointer min-h-[44px]"
+                  >
+                    {isNy ? 'Ikani Pulogalamu Yaikulu' : 'Install Main App'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGuideSheet(false);
+                      navigate(currentUser ? '/artistcreator' : '/register');
+                    }}
+                    className="flex-1 py-3 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer min-h-[44px]"
+                  >
+                    {currentUser?.applicationStatus === 'pending'
+                      ? isNy
+                        ? 'Onani Momwe Zayendera'
+                        : 'Check Approval'
+                      : currentUser
+                      ? t('apply_in_studio', 'Apply in Studio')
+                      : t('create_account', 'Create Account')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  {targetApp === 'creator'
+                    ? isNy
+                      ? 'Ikani LOWERVIBE Creator pa foni yanu ngati pulogalamu yeniyeni kuti mukweze nyimbo, muone chiwerengero ndi kutenga ndalama mwachangu.'
+                      : 'Install LOWERVIBE Creator onto your home screen as a standalone app for uploads, real-time analytics, and payouts.'
+                    : isNy
+                    ? 'Ikani pulogalamu ya LOWERVIBE pa foni kapena kompyuta yanu — ikugwira ntchito popanda browser bar, ikusunga nyimbo popanda intaneti ndipo ikubweretsa zidziwitso zaphokoso.'
+                    : 'Install LOWERVIBE directly onto your home screen or desktop — full-screen app window, lock-screen controls, offline playback, and live chime alerts.'}
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--text)]">
+                  <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                    <span>
+                      {targetApp === 'creator'
+                        ? isNy
+                          ? 'Pulogalamu ya Woimba'
+                          : 'Standalone Studio'
+                        : isNy
+                        ? 'Full Screen & Offline'
+                        : 'Native Shell & Offline'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[var(--violet)] shrink-0" />
+                    <span>
+                      {targetApp === 'creator'
+                        ? isNy
+                          ? 'Zidziwitso za Situdiyo'
+                          : 'Studio & Payout Alerts'
+                        : isNy
+                        ? 'Zidziwitso Zaphokoso'
+                        : 'Lock-Screen Alerts'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-1 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlatformTab('android');
+                      setInstallNotice(null);
+                    }}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      platformTab === 'android'
+                        ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border-strong)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {isNy ? 'Android / Kompyuta' : 'Android / Desktop'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlatformTab('ios');
+                      setInstallNotice(null);
+                    }}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      platformTab === 'ios'
+                        ? 'bg-[var(--surface)] text-[var(--text)] border border-[var(--border-strong)] shadow-xs'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    iPhone &amp; iPad
+                  </button>
+                </div>
+
+                {platformTab === 'android' ? (
+                  <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
+                    <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
+                      <MoreVertical className="w-3.5 h-3.5" />
+                      {isNy ? 'Momwe mungaikire' : 'Install'}{' '}
+                      {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}:
+                    </div>
+                    <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
+                      <li>
+                        {isNy ? 'Tsegulani mu' : 'Open in'}{' '}
+                        <strong className="text-[var(--text)]">Chrome</strong>{' '}
+                        {isNy ? 'kapena Edge.' : 'or Edge.'}
+                      </li>
+                      <li>
+                        {isNy ? 'Dinani' : 'Tap'}{' '}
+                        <strong className="text-[var(--text)]">
+                          {isNy ? 'Ikani App' : 'Install App'}
+                        </strong>{' '}
+                        {isNy ? 'pansipa (kapena dinani' : 'below (or open'}{' '}
+                        <strong className="text-[var(--text)]">⋮ → Install app</strong>).
+                      </li>
+                      <li>
+                        {isNy
+                          ? 'Lolani zidziwitso kuti muzilandira phokoso la nyimbo zatsopano ndi lock-screen.'
+                          : 'Allow notifications to get real release chimes & lock-screen player controls.'}
+                      </li>
+                    </ol>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
+                    <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
+                      <Share className="w-3.5 h-3.5" />
+                      {isNy ? 'Ikani pa iPhone & iPad:' : 'Install on iPhone & iPad:'}
+                    </div>
+                    <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
+                      <li>
+                        {isNy ? 'Tsegulani tsambali mu' : 'Open this page in'}{' '}
+                        <strong className="text-[var(--text)]">Safari</strong>.
+                      </li>
+                      <li>
+                        {isNy ? 'Dinani chizindikiro cha' : 'Tap the'}{' '}
+                        <strong className="text-[var(--text)]">Share icon</strong>.
+                      </li>
+                      <li>
+                        {isNy ? 'Sankhani' : 'Choose'}{' '}
+                        <strong className="text-[var(--accent-text)]">"Add to Home Screen"</strong>.
+                      </li>
+                    </ol>
+                  </div>
+                )}
+
+                {isTargetInstalled && (
+                  <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-500 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}{' '}
+                      {isNy ? 'waikidwa kale pa chipangizochi.' : 'is installed on this device.'}
+                    </span>
+                  </div>
+                )}
+
+                {installNotice && (
+                  <div className="p-2.5 rounded-xl bg-[var(--accent)]/10 border border-[var(--accent)]/30 text-[11px] text-[var(--accent-text)] flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{installNotice}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleDismiss}
+                    className="flex-1 py-3 rounded-xl bg-[var(--surface-2)] hover:border-[var(--border-strong)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold transition cursor-pointer min-h-[44px]"
+                  >
+                    {t('maybe_later', 'Maybe later')}
+                  </button>
+
+                  {platformTab === 'android' ? (
+                    <button
+                      type="button"
+                      disabled={isPrompting}
+                      onClick={() => void handleInstallClick(false)}
+                      className="flex-1 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px] disabled:opacity-70"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        {targetApp === 'creator'
+                          ? t('creator_app', 'Creator App')
+                          : isInstallable
+                          ? isNy
+                            ? 'Ikani Tsopano'
+                            : 'Install Now'
+                          : t('install_app', 'Install App')}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await requestDeviceAlertsIfSupported();
+                        handleDismiss();
+                      }}
+                      className="flex-1 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{isNy ? 'Zatheka' : 'Done'}</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 };

@@ -1,10 +1,10 @@
 /**
- * LOWERVIBE PWA Service Worker
- * Supports dual installable WebApps (Main & Creator), offline shell caching,
- * lock-screen push/periodic cadence notifications, and notification click navigation.
+ * LOWERVIBE App Service Worker
+ * Supports dual installable apps (LOWERVIBE & LOWERVIBE Creator), offline shell caching,
+ * lock-screen push/periodic cadence notifications, instant updates, and click navigation.
  */
 
-const CACHE_NAME = 'lowervibe-cache-v15';
+const CACHE_NAME = 'lowervibe-cache-v16';
 const CADENCE_STATE_CACHE_KEY = '/_lv_cadence_state.json';
 const PRECACHE_ASSETS = [
   '/',
@@ -12,6 +12,7 @@ const PRECACHE_ASSETS = [
   '/manifest.json',
   '/manifest-creator.json',
   '/apple-touch-icon.png',
+  '/favicon.ico',
   '/icons/icon-192.svg',
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
@@ -169,7 +170,6 @@ async function deliverScheduledCadenceNotification() {
       data: { url },
     });
 
-    // Keep last 14 delivery keys so state stays tiny
     const pruned = {};
     const entries = Object.entries(delivered).slice(-14);
     for (const [k, v] of entries) {
@@ -183,6 +183,11 @@ async function deliverScheduledCadenceNotification() {
 self.addEventListener('message', (event) => {
   const payload = event.data;
   if (!payload || typeof payload !== 'object') return;
+
+  if (payload.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
 
   if (payload.type === 'LOWERVIBE_SYNC_CADENCE' && payload.payload) {
     event.waitUntil(
@@ -325,6 +330,7 @@ self.addEventListener('notificationclick', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  if (event.request.headers.has('range')) return;
 
   let url;
   try {
@@ -333,10 +339,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin traffic, /api/ routes, live manifests, internal cadence cache, or Vite dev source imports
+  // Never intercept cross-origin traffic, /api/ routes, .well-known, live manifests, internal cadence cache, or Vite dev source imports
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/') ||
@@ -366,20 +373,17 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse.clone());
-              });
-            }
-          })
-          .catch(() => {});
-        return cachedResponse;
-      }
+      const fetchPromise = fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => cachedResponse);
 
-      return fetch(event.request);
+      return cachedResponse || fetchPromise;
     })
   );
 });

@@ -1465,3 +1465,31 @@ html.battery-saver .backdrop-blur-xl {
   contain-intrinsic-size: 1px 420px;
 }
 
+@keyframes lv-top-pop-down-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -105%, 0) scale(0.97);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, 4px, 0) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lv-top-pop-down {
+  animation: lv-top-pop-down-kf 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (display-mode: window-controls-overlay) {
+  .lv-wco-header {
+    padding-top: env(titlebar-area-y, 0px);
+    padding-right: calc(100% - env(titlebar-area-width, 100%) - env(titlebar-area-x, 0px));
+  }
+}
+
+

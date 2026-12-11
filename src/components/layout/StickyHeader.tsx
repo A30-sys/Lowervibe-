@@ -47,11 +47,8 @@ import {
   setSavedNotificationSoundProfile,
   showDeviceNotification,
 } from '../../utils/notificationSound';
-import {
-  CREATOR_PWA_INSTALLED_KEY,
-  MAIN_PWA_INSTALLED_KEY,
-  openPwaInstallPrompt,
-} from '../../utils/pwaManifest';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 
 interface StickyHeaderProps {
@@ -83,7 +80,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
     enablePushNotifications,
   } = useNotifications();
   const { showToast } = useToast();
-  const { currentRoute, navigate, searchParams } = useRouter();
+  const { currentRoute, navigate } = useRouter();
   const { syncWholePlatform, isSyncing } = usePlatformSync();
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -92,8 +89,13 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   const [soundProfile, setSoundProfile] = useState<NotificationSoundProfileId>(() =>
     getSavedNotificationSoundProfile()
   );
-  const [isMainPwaStandalone, setIsMainPwaStandalone] = useState(false);
-  const [isCreatorPwaInstalled, setIsCreatorPwaInstalled] = useState(false);
+  const {
+    isInstallable: hasNativeInstallPrompt,
+    isMainInstalled: isMainPwaStandalone,
+    isCreatorInstalled: isCreatorPwaInstalled,
+    isCreatorStandalone,
+    install: triggerDirectInstall,
+  } = usePWAInstall();
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
@@ -106,39 +108,24 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
         currentUser.role === 'artist' ||
         currentUser.applicationStatus === 'approved')
   );
-  const isCreatorStandalone =
-    typeof window !== 'undefined' &&
-    (window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true) &&
-    searchParams.get('standalone') === 'artist';
 
-  useEffect(() => {
-    const syncInstalledState = () => {
-      const standalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-      const creatorStandalone = standalone && searchParams.get('standalone') === 'artist';
-      const mainStandalone = standalone && !creatorStandalone;
-      setIsMainPwaStandalone(
-        mainStandalone || localStorage.getItem(MAIN_PWA_INSTALLED_KEY) === 'true'
-      );
-      setIsCreatorPwaInstalled(
-        creatorStandalone || localStorage.getItem(CREATOR_PWA_INSTALLED_KEY) === 'true'
-      );
-    };
-
-    syncInstalledState();
-
-    const handleInstalled = () => {
-      syncInstalledState();
-    };
-    window.addEventListener('appinstalled', handleInstalled);
-    window.addEventListener('lowervibe:pwa-installed', syncInstalledState);
-    return () => {
-      window.removeEventListener('appinstalled', handleInstalled);
-      window.removeEventListener('lowervibe:pwa-installed', syncInstalledState);
-    };
-  }, [searchParams]);
+  const handleHeaderInstallTap = async (target: 'main' | 'creator') => {
+    triggerHaptic('tap');
+    if (hasNativeInstallPrompt) {
+      const outcome = await triggerDirectInstall(target);
+      if (outcome === 'accepted') {
+        triggerHaptic('confirm');
+        showToast(
+          language === 'ny'
+            ? 'Pulogalamu ya LOWERVIBE ikuikidwa!'
+            : `Installing ${target === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}...`,
+          'success'
+        );
+        return;
+      }
+    }
+    openPwaInstallPrompt(target);
+  };
 
   useEffect(() => {
     if (!isNotifOpen) return;
@@ -368,7 +355,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   const totalBadgeCount = unreadCount;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[var(--bg)]/[0.97] pt-[env(safe-area-inset-top,0px)] border-b border-[var(--border)] transition-colors duration-200">
+    <header className="sticky top-0 z-40 w-full bg-[var(--bg)]/[0.97] pt-[env(safe-area-inset-top,0px)] lv-wco-header border-b border-[var(--border)] transition-colors duration-200">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left: Brand Logo only */}
         <div className="flex items-center gap-4 shrink-0">
@@ -405,25 +392,27 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
           {canInstallArtistApp && !isCreatorStandalone && !isCreatorPwaInstalled ? (
             <button
               type="button"
-              onClick={() => openPwaInstallPrompt('creator')}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 rounded-2xl bg-[var(--surface)] text-[var(--accent-text)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-bold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+              onClick={() => void handleHeaderInstallTap('creator')}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] hover:brightness-95 transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-extrabold whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
               title={t('creator_app', 'Creator App')}
               aria-label={t('creator_app', 'Creator App')}
             >
               <Download className="w-4 h-4 shrink-0" />
-              <span className="hidden lg:inline">{t('creator_app', 'Creator App')}</span>
+              <span className="sm:hidden">{language === 'ny' ? 'App' : 'App'}</span>
+              <span className="hidden sm:inline">{t('creator_app', 'Creator App')}</span>
             </button>
           ) : (
             !isMainPwaStandalone && (
               <button
                 type="button"
-                onClick={() => openPwaInstallPrompt('main')}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 rounded-2xl bg-[var(--surface)] text-[var(--accent-text)] border border-[var(--border)] hover:border-[var(--border-strong)] transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-bold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                onClick={() => void handleHeaderInstallTap('main')}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] hover:brightness-95 transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-extrabold whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 title={t('install_app', 'Install App')}
                 aria-label={t('install_app', 'Install App')}
               >
                 <Download className="w-4 h-4 shrink-0" />
-                <span className="hidden lg:inline">{t('install_app', 'Install App')}</span>
+                <span className="sm:hidden">{language === 'ny' ? 'Ikani' : 'Get App'}</span>
+                <span className="hidden sm:inline">{t('install_app', 'Install App')}</span>
               </button>
             )
           )}

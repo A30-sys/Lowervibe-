@@ -2602,7 +2602,7 @@ export const AccountView: React.FC = () => {
           </div>
 
           <div className="pt-2 text-center text-xs text-[var(--text-muted)]">
-            LOWERVIBE Web Platform
+            LOWERVIBE App Platform
           </div>
         </SettingsGroup>
       </div>

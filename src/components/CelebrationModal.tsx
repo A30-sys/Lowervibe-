@@ -53,7 +53,7 @@ export const CelebrationModal: React.FC<CelebrationModalProps> = ({ onGoToStudio
           <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed max-w-sm mx-auto">
             {isNy
               ? 'Akaunti yanu ya woimba yavomerezedwa! Tsopano mutha kuyika pulogalamu ya LOWERVIBE Creator, kutsegula tsamba lanu la woimba, kutumiza nyimbo, ndi kuwona malipiro.'
-              : 'Your artist account is approved! You now have exclusive access to install the standalone LOWERVIBE Artist WebApp and open your dedicated Artist Page, uploads, and Withdrawals dashboard.'}
+              : 'Your artist account is approved! You now have exclusive access to install the real standalone LOWERVIBE Creator App and open your dedicated Artist Page, uploads, and Withdrawals dashboard.'}
           </p>
         </div>
 
