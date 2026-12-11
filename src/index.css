@@ -1309,6 +1309,53 @@ html.light .lv-founder-theme {
   will-change: transform, opacity;
 }
 
+@keyframes lv-flow-float-kf {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg) scale(1);
+  }
+  33% {
+    transform: translate3d(4px, -9px, 0) rotate(2.5deg) scale(1.045);
+  }
+  66% {
+    transform: translate3d(-4px, -5px, 0) rotate(-1.5deg) scale(1.02);
+  }
+}
+
+@keyframes lv-flow-launch-kf {
+  0%, 100% {
+    transform: translate3d(-3px, 4px, 0) rotate(-3deg) scale(1);
+  }
+  50% {
+    transform: translate3d(5px, -10px, 0) rotate(3deg) scale(1.07);
+  }
+}
+
+@keyframes lv-flow-aura-kf {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.14);
+  }
+}
+
+@utility lv-flow-float {
+  animation: lv-flow-float-kf 5.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+@utility lv-flow-launch {
+  animation: lv-flow-launch-kf 3.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+@utility lv-flow-aura {
+  animation: lv-flow-aura-kf 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 .lv-longpress-active {
   transform: scale(0.975);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
@@ -1348,7 +1395,10 @@ html.battery-saver .lv-tap-burst,
 html.battery-saver .lv-review-ring,
 html.battery-saver .lv-review-bar,
 html.battery-saver .lv-column-grow,
-html.battery-saver .lv-column-expand {
+html.battery-saver .lv-column-expand,
+html.battery-saver .lv-flow-float,
+html.battery-saver .lv-flow-launch,
+html.battery-saver .lv-flow-aura {
   animation: none !important;
 }
 

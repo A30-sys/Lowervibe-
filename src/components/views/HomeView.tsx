@@ -14,9 +14,9 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Rocket,
   Shuffle,
   Sun,
-  Sunrise,
   Trophy,
   Upload,
   UserPlus,
@@ -325,6 +325,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     playTrack,
     playTrackList,
     togglePlayPause,
+    openFullscreenPlayer,
     addToQueue,
     playNextInQueue,
     toggleLikePlaylist,
@@ -344,16 +345,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const { showToast } = useToast();
   const { syncWholePlatform, isSyncing, syncStage } = usePlatformSync();
   const {
-    phase,
     isEarlyMorningWake,
-    isLaunchHours,
     isNightSession,
     activeSessionTracks,
     morningFreshupTracks,
     nightSessionTracks,
-    isCadenceSyncing,
-    runMorningFreshupSync,
-    runNightSessionSync,
   } = useDayNightCadence();
   const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
@@ -1069,124 +1065,188 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </div>
 
-      {/* Day / Night Cadence Strip: Clickable Morning & Night Sync Card */}
+      {/* Single Active Flow Card: Morning Vibe 🌞 / Launch Vibe 🚀 / Night Vibe 🌚 */}
       {activeSessionTracks.length > 0 && (() => {
+        const flowMode: 'morning' | 'launch' | 'night' = isNightSession
+          ? 'night'
+          : isEarlyMorningWake
+          ? 'morning'
+          : 'launch';
+
+        const flowMeta =
+          flowMode === 'night'
+            ? {
+                emoji: '🌚',
+                kicker: isNy ? 'Nyimbo za Usiku' : 'Night Vibe',
+                title: isNy ? 'Nyimbo za Usiku Wabata' : 'Night Session',
+                subtitle: isNy
+                  ? 'Nyimbo zofewa usiku — dinani kuti mutsegule ndi kumvera.'
+                  : 'Smooth late-night sounds — tap to open player & listen.',
+                playLabel: isNy ? 'Yambani Usiku' : 'Play Night',
+                toastText: isNy ? 'Night Vibe ikuyimba' : 'Playing Night Vibe',
+                auraClass: 'bg-indigo-500/25',
+                borderGlow: 'border-indigo-400/40 bg-indigo-500/10',
+                ambientGradient:
+                  'radial-gradient(circle at 88% 48%, rgba(129, 140, 248, 0.16) 0%, transparent 62%)',
+              }
+            : flowMode === 'morning'
+            ? {
+                emoji: '🌞',
+                kicker: isNy ? "Nyimbo za M'mawa" : 'Morning Vibe',
+                title: isNy ? "M'mawa Wabwino" : 'Morning Vibe',
+                subtitle: isNy
+                  ? "Dzukani ndi mphamvu za m'mawa — dinani kuti mutsegule ndi kumvera."
+                  : 'Bright morning energy — tap to open player & start your day.',
+                playLabel: isNy ? "Yambani M'mawa" : 'Play Morning',
+                toastText: isNy ? "Morning Vibe ikuyimba" : 'Playing Morning Vibe',
+                auraClass: 'bg-amber-400/30',
+                borderGlow: 'border-amber-400/45 bg-amber-400/10',
+                ambientGradient:
+                  'radial-gradient(circle at 88% 48%, rgba(251, 191, 36, 0.16) 0%, transparent 62%)',
+              }
+            : {
+                emoji: '🚀',
+                kicker: isNy ? 'Nyimbo za Launch' : 'Launch Vibe',
+                title: isNy ? 'Maola a Launch' : 'Launch Hours',
+                subtitle: isNy
+                  ? 'Nyimbo zamphamvu zomwe zikukwera tsopano — dinani kuti mutsegule ndi kumvera.'
+                  : 'Fresh daytime momentum — tap to open player & launch right in.',
+                playLabel: isNy ? 'Yambani Launch' : 'Play Launch',
+                toastText: isNy ? 'Launch Vibe ikuyimba' : 'Playing Launch Vibe',
+                auraClass: 'bg-[var(--accent)]/25',
+                borderGlow: 'border-[var(--accent)]/45 bg-[var(--accent)]/10',
+                ambientGradient:
+                  'radial-gradient(circle at 88% 48%, rgba(198, 255, 61, 0.14) 0%, transparent 62%)',
+              };
+
         const isSessionTrackActive = Boolean(
           currentTrack && activeSessionTracks.some((tr) => tr.id === currentTrack.id)
         );
         const isSessionPlaying = isSessionTrackActive && isPlaying;
-        const handleCardActivate = () => {
+
+        const handleOpenAndPlayFlow = (forceOpenFullscreen: boolean = true) => {
           triggerHaptic('confirm');
           if (isSessionTrackActive) {
-            togglePlayPause();
+            if (!isPlaying) {
+              togglePlayPause();
+              if (forceOpenFullscreen) {
+                openFullscreenPlayer('playing');
+              }
+            } else if (forceOpenFullscreen) {
+              openFullscreenPlayer('playing');
+            } else {
+              togglePlayPause();
+            }
             return;
           }
-          playTrackList(activeSessionTracks, 0);
-          showToast(
-            isNightSession
-              ? isNy
-                ? 'Night Session ikuyimba'
-                : 'Playing Night Session'
-              : isNy
-              ? 'Morning Freshup ikuyimba'
-              : 'Playing Morning Freshup'
-          );
+
+          if (forceOpenFullscreen) {
+            openFullscreenPlayer('playing');
+          }
+          playTrackList(activeSessionTracks, 0, {
+            expandFullscreen: forceOpenFullscreen,
+          });
+          showToast(flowMeta.toastText);
         };
 
         return (
           <section
             role="button"
             tabIndex={0}
-            aria-label={
-              isNightSession
-                ? isNy
-                  ? 'Night Session · dinani kuti muyimbe'
-                  : 'Night Session Sync · click to play'
-                : isNy
-                ? 'Morning Freshup · dinani kuti muyimbe'
-                : 'Morning Freshup Sync · click to play'
-            }
-            onClick={handleCardActivate}
+            aria-label={`${flowMeta.title} · ${flowMeta.playLabel}`}
+            onClick={() => handleOpenAndPlayFlow(true)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                handleCardActivate();
+                handleOpenAndPlayFlow(true);
               }
             }}
-            className={`group p-4 sm:p-5 rounded-[24px] border transition-all duration-200 cursor-pointer active:scale-[0.995] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`relative overflow-hidden group p-4 sm:p-5 rounded-[24px] border transition-all duration-200 cursor-pointer active:scale-[0.995] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               isSessionPlaying
                 ? 'bg-[var(--surface-2)] border-[var(--accent)]/60 shadow-md'
                 : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--accent)]/45 hover:bg-[var(--surface-2)]/75'
             }`}
           >
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5 min-w-0">
+            {/* Soft single-phase ambient tint */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-90 transition-opacity duration-500"
+              style={{ background: flowMeta.ambientGradient }}
+            />
+
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+              <div className="flex items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
                   <PlaylistArtworkCollage
                     tracks={activeSessionTracks.slice(0, 4)}
-                    alt={isNightSession ? 'Night Session' : 'Morning Freshup'}
+                    alt={flowMeta.title}
                     className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl"
                     showStackedDepth={false}
                   />
                 </div>
 
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-text)]">
-                    {isNightSession ? (
+                  <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--accent-text)]">
+                    {flowMode === 'night' ? (
                       <Moon className="w-3.5 h-3.5 shrink-0" />
-                    ) : isEarlyMorningWake ? (
-                      <Sunrise className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
+                    ) : flowMode === 'morning' ? (
                       <Sun className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Rocket className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span className="truncate">
-                      {isNightSession
-                        ? isNy
-                          ? 'Night Session · 20:00 – 05:00'
-                          : 'Night Session Sync · 20:00 – 05:00'
-                        : isLaunchHours
-                        ? isNy
-                          ? 'Morning Freshup · Launch Hours'
-                          : 'Morning Freshup · Launch Hours'
-                        : phase === 'morning_launch'
-                        ? isNy
-                          ? 'Morning Wake · 05:00 – 12:00'
-                          : 'Morning Wake · Launch Hours'
-                        : isNy
-                        ? "M'mawa Mpaka Usiku · Tsiku Lonse"
-                        : 'Morning to Night Flow'}
-                    </span>
+                    <span className="truncate">{flowMeta.kicker}</span>
                   </div>
 
                   <h2 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] truncate group-hover:text-[var(--accent-text)] transition-colors">
-                    {isNightSession
-                      ? isNy
-                        ? 'Nyimbo za Usiku Wabata'
-                        : 'Night Session Curated Mix'
-                      : isNy
-                      ? 'Kuyambitsa Tsiku ndi Mphamvu'
-                      : 'Morning Freshup & Launch Hours'}
+                    {flowMeta.title}
                   </h2>
                   <p className="text-xs text-[var(--text-muted)] line-clamp-1">
-                    {isNightSession
-                      ? isNy
-                        ? "Nyimbo zofewa usiku mpaka m'mawa kukapanga freshup — dinani kuti muyimbe."
-                        : 'Tuned for tonight until Morning Freshup at 05:00 — tap anywhere to play.'
-                      : isNy
-                      ? 'Nyimbo zatsopano zolimbikitsa tsiku lonse — dinani kuti muyimbe.'
-                      : 'Fresh morning-to-night rotation synced for your visit — tap anywhere to play.'}
+                    {flowMeta.subtitle}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                {/* Floating Interactive Phase Animation (tap to play & pop open big screen player) */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleCardActivate();
+                    handleOpenAndPlayFlow(true);
                   }}
-                  className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap"
+                  aria-label={
+                    isNy
+                      ? `Tsegulani choleretsa chachikulu cha ${flowMeta.title}`
+                      : `Open full player for ${flowMeta.title}`
+                  }
+                  title={
+                    isNy
+                      ? 'Dinani kuti muyimbe pa choleretsa chachikulu'
+                      : 'Tap animation to open full player & play'
+                  }
+                  className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border flex items-center justify-center shrink-0 cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 ${
+                    flowMeta.borderGlow
+                  } ${flowMode === 'launch' ? 'lv-flow-launch' : 'lv-flow-float'}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-1 rounded-full blur-md lv-flow-aura pointer-events-none ${flowMeta.auraClass}`}
+                  />
+                  <span
+                    className="relative z-10 text-3xl sm:text-4xl leading-none select-none drop-shadow-sm"
+                    aria-hidden="true"
+                  >
+                    {flowMeta.emoji}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenAndPlayFlow(!isSessionPlaying);
+                  }}
+                  className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap shadow-sm"
                 >
                   {isSessionTrackActive && isBuffering ? (
                     <Loader2 className="w-3.5 h-3.5 animate-lv-spin" />
@@ -1196,41 +1256,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <Play className="w-3.5 h-3.5 fill-current" />
                   )}
                   <span>
-                    {isSessionPlaying
-                      ? t('pause', 'Pause')
-                      : isNightSession
-                      ? isNy
-                        ? 'Yambani Night Session'
-                        : 'Play Night Session'
-                      : isNy
-                      ? 'Yambani Freshup'
-                      : 'Play Freshup'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isCadenceSyncing}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic('tap');
-                    if (isNightSession) {
-                      void runNightSessionSync({ manual: true, notify: true });
-                    } else {
-                      void runMorningFreshupSync({ manual: true, notifyWake: true });
-                    }
-                  }}
-                  className="px-3.5 py-2.5 rounded-2xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-text)] ${isCadenceSyncing ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isNightSession
-                      ? isNy
-                        ? 'Sync Usiku'
-                        : 'Sync Night'
-                      : isNy
-                      ? 'Freshup Tsopano'
-                      : 'Freshup Now'}
+                    {isSessionPlaying ? t('pause', 'Pause') : flowMeta.playLabel}
                   </span>
                 </button>
               </div>

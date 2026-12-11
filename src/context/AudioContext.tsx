@@ -178,7 +178,11 @@ interface AudioContextType {
       expandFullscreen?: boolean;
     }
   ) => void;
-  playTrackList: (items: Track[], startIndex?: number) => void;
+  playTrackList: (
+    items: Track[],
+    startIndex?: number,
+    options?: { expandFullscreen?: boolean }
+  ) => void;
   togglePlayPause: () => void;
   clearActiveTrack: () => void;
   seekTo: (timeInSeconds: number) => void;
@@ -2442,7 +2446,11 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     logTrackToHistory(track, startPos);
   };
 
-  const playTrackList = (items: Track[], startIndex: number = 0) => {
+  const playTrackList = (
+    items: Track[],
+    startIndex: number = 0,
+    options?: { expandFullscreen?: boolean }
+  ) => {
     const playable = items.filter((t) => !t.isDraft && !t.isDeranked);
     if (playable.length === 0) return;
     const safeIdx = Math.max(0, Math.min(playable.length - 1, startIndex));
@@ -2450,7 +2458,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const upcoming = [...playable.slice(safeIdx + 1), ...playable.slice(0, safeIdx)];
     setQueue(upcoming);
     pinPlayerSession({ queue: upcoming });
-    playTrack(head);
+    if (options?.expandFullscreen) {
+      setIsFullscreenPlayerOpen(true);
+    }
+    playTrack(head, { expandFullscreen: options?.expandFullscreen });
   };
 
   const clearActiveTrack = () => {
