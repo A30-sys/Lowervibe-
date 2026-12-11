@@ -36,7 +36,11 @@ import {
   saveAudioBlob,
   saveOfflineTrackSnapshot,
 } from '../services/audioStorage';
-import { fetchTrackLyrics } from '../services/lyricsService';
+import {
+  fetchTrackLyrics,
+  getInstantCachedTrackLyrics,
+  ResolvedTrackLyrics,
+} from '../services/lyricsService';
 import { upsertCustomGenre } from '../services/genresService';
 import {
   requestServerApprovalToken,
@@ -125,6 +129,9 @@ interface AudioContextType {
   savedTrackIds: string[];
   offlineTrackIds: string[];
   currentTrack: Track | null;
+  activeTrackLyrics: ResolvedTrackLyrics | null;
+  isLyricsLoading: boolean;
+  reloadActiveTrackLyrics: () => void;
   isPlaying: boolean;
   isBuffering: boolean;
   playbackState: PlaybackState;
@@ -938,6 +945,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isShuffling, setIsShuffling] = useState<boolean>(() => initialPinned.isShuffling);
   const [queue, setQueue] = useState<Track[]>(() => initialPinned.queue);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [activeTrackLyrics, setActiveTrackLyrics] = useState<ResolvedTrackLyrics | null>(() =>
+    initialPinned.pinned && initialPinned.track
+      ? getInstantCachedTrackLyrics(initialPinned.track)
+      : null
+  );
+  const [isLyricsLoading, setIsLyricsLoading] = useState<boolean>(false);
 
   const [crossfadeSeconds, setCrossfadeSecondsState] = useState<number>(() => {
     try {
@@ -952,12 +965,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   crossfadeSecondsRef.current = crossfadeSeconds;
   const gaplessRef = useRef(userSettings.playback.gapless);
   gaplessRef.current = userSettings.playback.gapless;
+  const repeatModeRef = useRef<RepeatMode>(repeatMode);
+  repeatModeRef.current = repeatMode;
   const isShufflingRef = useRef(isShuffling);
   isShufflingRef.current = isShuffling;
   const playSessionIdRef = useRef(0);
   const autoCrossfadedSessionRef = useRef<number | null>(null);
   const streamRecoveryAttemptedRef = useRef<number | null>(null);
-  const advanceNextTrackRef = useRef<(fadeOverrideSeconds?: number) => void>(() => {});
+  const activeTrackIdRef = useRef<string | null>(
+    initialPinned.pinned && initialPinned.track ? initialPinned.track.id : null
+  );
+  activeTrackIdRef.current = currentTrack?.id || null;
+  const lyricsAbortControllerRef = useRef<AbortController | null>(null);
+  const lastLoadedLyricsKeyRef = useRef<string>('');
+  const advanceNextTrackRef = useRef<
+    (fadeOverrideSeconds?: number, options?: { resetModesAfterNext?: boolean }) => void
+  >(() => {});
 
   const [playbackRate, setPlaybackRateState] = useState<number>(() => initialPinned.playbackRate || 1);
 
@@ -2187,7 +2210,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return;
         }
       }
-      playNextTrack();
+      advanceNextTrackRef.current();
     };
 
     const attemptStreamRecovery = async (
@@ -2323,6 +2346,94 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
+  const startTrackLyricsLoad = (
+    track: Track,
+    options?: { forceRefresh?: boolean }
+  ) => {
+    const trackKey = `${track.id}::${track.lyrics || ''}`;
+    lastLoadedLyricsKeyRef.current = trackKey;
+
+    if (lyricsAbortControllerRef.current) {
+      lyricsAbortControllerRef.current.abort();
+      lyricsAbortControllerRef.current = null;
+    }
+
+    const instant = !options?.forceRefresh ? getInstantCachedTrackLyrics(track) : null;
+    if (instant) {
+      setActiveTrackLyrics(instant);
+      if (instant.parsed.isSynced || instant.source !== 'track') {
+        setIsLyricsLoading(false);
+        return;
+      }
+    } else {
+      setActiveTrackLyrics(null);
+    }
+
+    const controller = new AbortController();
+    lyricsAbortControllerRef.current = controller;
+    setIsLyricsLoading(true);
+
+    void fetchTrackLyrics(track, {
+      forceRefresh: options?.forceRefresh,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted || activeTrackIdRef.current !== track.id) return;
+        setActiveTrackLyrics(res);
+      })
+      .catch(() => {
+        // Keep any instant lyrics fallback
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && activeTrackIdRef.current === track.id) {
+          setIsLyricsLoading(false);
+        }
+      });
+  };
+
+  const reloadActiveTrackLyrics = () => {
+    if (!currentTrack) return;
+    startTrackLyricsLoad(currentTrack, { forceRefresh: true });
+  };
+
+  useEffect(() => {
+    if (!currentTrack) {
+      if (lyricsAbortControllerRef.current) {
+        lyricsAbortControllerRef.current.abort();
+        lyricsAbortControllerRef.current = null;
+      }
+      lastLoadedLyricsKeyRef.current = '';
+      setActiveTrackLyrics(null);
+      setIsLyricsLoading(false);
+      return;
+    }
+
+    const key = `${currentTrack.id}::${currentTrack.lyrics || ''}`;
+    if (lastLoadedLyricsKeyRef.current !== key) {
+      startTrackLyricsLoad(currentTrack);
+    }
+  }, [currentTrack?.id, currentTrack?.lyrics]);
+
+  // Pre-warm the next queued track's lyrics once the current audio finishes buffering
+  useEffect(() => {
+    if (!currentTrack || isBuffering) return;
+    const upcoming = queue.find((t) => !t.isDraft && !t.isDeranked && t.id !== currentTrack.id);
+    if (!upcoming || getInstantCachedTrackLyrics(upcoming)) return;
+    const timer = window.setTimeout(() => {
+      void fetchTrackLyrics(upcoming).catch(() => {});
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [currentTrack?.id, isBuffering, queue]);
+
+  useEffect(() => {
+    return () => {
+      if (lyricsAbortControllerRef.current) {
+        lyricsAbortControllerRef.current.abort();
+        lyricsAbortControllerRef.current = null;
+      }
+    };
+  }, []);
+
   const playTrack = async (
     track: Track,
     options?: {
@@ -2330,6 +2441,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       crossfadeDurationOverride?: number;
       startAtSeconds?: number;
       expandFullscreen?: boolean;
+      queueOverride?: Track[];
+      resetPlaybackModes?: boolean;
     }
   ) => {
     // Allow anyone (including unauthenticated / guest visitors) to stream tracks immediately.
@@ -2349,10 +2462,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     // Only hit IndexedDB when the track is known to be cached offline
     const isKnownOffline = offlineTrackIds.includes(track.id);
-    setIsBuffering(!isKnownOffline);
-    const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(track.id) : null;
-    if (playSessionIdRef.current !== mySessionId) return;
-    if (!offlineBlobUrl && userSettings.dataSaver.streamWifiOnly) {
+    if (!isKnownOffline && userSettings.dataSaver.streamWifiOnly) {
       const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
       if (conn?.type && conn.type === 'cellular') {
         setIsBuffering(false);
@@ -2360,6 +2470,14 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
     }
+
+    // Start loading lyrics concurrently with audio loading so synced lyrics arrive immediately
+    activeTrackIdRef.current = track.id;
+    startTrackLyricsLoad(track);
+
+    setIsBuffering(!isKnownOffline);
+    const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(track.id) : null;
+    if (playSessionIdRef.current !== mySessionId) return;
 
     setPlaybackError(null);
 
@@ -2402,8 +2520,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsFullscreenPlayerOpen(true);
     }
 
-    let nextQueueSnapshot = queue;
-    if (queue.length === 0) {
+    let nextQueueSnapshot = options?.queueOverride ?? queue;
+    if (options?.queueOverride === undefined && queue.length === 0) {
       const available = tracks.filter((t) => !t.isDraft && !t.isDeranked && t.id !== track.id);
       const curIdx = tracks.findIndex((t) => t.id === track.id);
       if (curIdx >= 0) {
@@ -2424,8 +2542,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isPlaying: true,
       volume,
       isMuted,
-      repeatMode,
-      isShuffling,
+      repeatMode: options?.resetPlaybackModes ? 'off' : repeatModeRef.current,
+      isShuffling: options?.resetPlaybackModes ? false : isShufflingRef.current,
       playbackRate,
       queue: nextQueueSnapshot,
     });
@@ -2465,6 +2583,14 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const clearActiveTrack = () => {
+    if (lyricsAbortControllerRef.current) {
+      lyricsAbortControllerRef.current.abort();
+      lyricsAbortControllerRef.current = null;
+    }
+    lastLoadedLyricsKeyRef.current = '';
+    activeTrackIdRef.current = null;
+    setActiveTrackLyrics(null);
+    setIsLyricsLoading(false);
     audioEngine.stop();
     setIsPlaying(false);
     setCurrentTrack(null);
@@ -2592,11 +2718,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pinPlayerSession({ isMuted: next });
   };
 
+  const clearRepeatAndShuffle = () => {
+    if (repeatModeRef.current === 'off' && !isShufflingRef.current) return;
+    repeatModeRef.current = 'off';
+    isShufflingRef.current = false;
+    setRepeatMode('off');
+    setIsShuffling(false);
+    pinPlayerSession({ repeatMode: 'off', isShuffling: false });
+  };
+
   const cycleRepeatMode = () => {
     const next: RepeatMode =
       repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+    repeatModeRef.current = next;
     setRepeatMode(next);
     if (next !== 'off') {
+      isShufflingRef.current = false;
       setIsShuffling(false);
       pinPlayerSession({ repeatMode: next, isShuffling: false });
     } else {
@@ -2607,8 +2744,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const toggleLoop = cycleRepeatMode;
   const toggleShuffle = () => {
     const next = !isShuffling;
+    isShufflingRef.current = next;
     setIsShuffling(next);
     if (next) {
+      repeatModeRef.current = 'off';
       setRepeatMode('off');
       pinPlayerSession({ isShuffling: true, repeatMode: 'off' });
     } else {
@@ -2616,23 +2755,41 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const advanceToNextTrack = (fadeOverrideSeconds?: number) => {
+  const advanceToNextTrack = (
+    fadeOverrideSeconds?: number,
+    options?: { resetModesAfterNext?: boolean }
+  ) => {
+    const resetModes = Boolean(options?.resetModesAfterNext);
     const crossfadeOpt =
       typeof fadeOverrideSeconds === 'number'
-        ? { crossfade: true, crossfadeDurationOverride: fadeOverrideSeconds }
-        : { crossfade: true };
+        ? {
+            crossfade: true,
+            crossfadeDurationOverride: fadeOverrideSeconds,
+            resetPlaybackModes: resetModes,
+          }
+        : {
+            crossfade: true,
+            resetPlaybackModes: resetModes,
+          };
+
+    const wasShuffling = isShufflingRef.current;
     const available = tracks.filter((t) => !t.isDraft && !t.isDeranked);
+
     if (queue.length > 0) {
       const next = queue[0];
-      setQueue((prev) => prev.slice(1));
-      playTrack(next, crossfadeOpt);
+      const remainingQueue = queue.slice(1);
+      setQueue(remainingQueue);
+      if (resetModes) clearRepeatAndShuffle();
+      playTrack(next, { ...crossfadeOpt, queueOverride: remainingQueue });
       return;
     }
 
+    if (resetModes) clearRepeatAndShuffle();
     if (available.length === 0) return;
 
-    if (isShuffling) {
-      const others = available.length > 1 ? available.filter((t) => t.id !== currentTrack?.id) : available;
+    if (wasShuffling) {
+      const others =
+        available.length > 1 ? available.filter((t) => t.id !== currentTrack?.id) : available;
       const rand = others[Math.floor(Math.random() * others.length)];
       playTrack(rand, crossfadeOpt);
       return;
@@ -2645,7 +2802,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   advanceNextTrackRef.current = advanceToNextTrack;
 
   const playNextTrack = () => {
-    advanceToNextTrack();
+    advanceToNextTrack(undefined, { resetModesAfterNext: true });
   };
 
   const playPrevTrack = () => {
@@ -5319,6 +5476,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         savedTrackIds,
         offlineTrackIds,
         currentTrack,
+        activeTrackLyrics,
+        isLyricsLoading,
+        reloadActiveTrackLyrics,
         isPlaying,
         isBuffering,
         playbackState,

@@ -1311,22 +1311,22 @@ html.light .lv-founder-theme {
 
 @keyframes lv-flow-float-kf {
   0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(-3deg) scale(1);
+    transform: translate3d(0, 2px, 0) rotate(-4deg) scale(1);
   }
   33% {
-    transform: translate3d(4px, -9px, 0) rotate(2.5deg) scale(1.045);
+    transform: translate3d(5px, -11px, 0) rotate(4deg) scale(1.06);
   }
   66% {
-    transform: translate3d(-4px, -5px, 0) rotate(-1.5deg) scale(1.02);
+    transform: translate3d(-5px, -5px, 0) rotate(-2deg) scale(1.03);
   }
 }
 
 @keyframes lv-flow-launch-kf {
   0%, 100% {
-    transform: translate3d(-3px, 4px, 0) rotate(-3deg) scale(1);
+    transform: translate3d(-4px, 6px, 0) rotate(-5deg) scale(0.98);
   }
   50% {
-    transform: translate3d(5px, -10px, 0) rotate(3deg) scale(1.07);
+    transform: translate3d(6px, -12px, 0) rotate(6deg) scale(1.09);
   }
 }
 
@@ -1336,23 +1336,58 @@ html.light .lv-founder-theme {
     transform: scale(0.92);
   }
   50% {
-    opacity: 0.85;
-    transform: scale(1.14);
+    opacity: 0.9;
+    transform: scale(1.18);
   }
 }
 
-@utility lv-flow-float {
-  animation: lv-flow-float-kf 5.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+@keyframes lv-lyrics-rise-in-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lv-lyrics-symbol-float-kf {
+  0%, 100% {
+    transform: translate3d(0, 1px, 0) rotate(-5deg) scale(1);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate(6deg) scale(1.1);
+    opacity: 1;
+  }
+}
+
+.lv-flow-float {
+  animation: lv-flow-float-kf 4.2s ease-in-out infinite;
   will-change: transform;
 }
 
-@utility lv-flow-launch {
-  animation: lv-flow-launch-kf 3.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+.lv-flow-launch {
+  animation: lv-flow-launch-kf 3.2s ease-in-out infinite;
   will-change: transform;
 }
 
-@utility lv-flow-aura {
-  animation: lv-flow-aura-kf 4.2s ease-in-out infinite;
+.lv-flow-aura {
+  animation: lv-flow-aura-kf 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.lv-lyrics-rise-in {
+  animation: lv-lyrics-rise-in-kf 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.lv-lyrics-symbol-float {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: lv-lyrics-symbol-float-kf 2.4s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
@@ -1364,8 +1399,14 @@ html.light .lv-founder-theme {
 /* Reduced Motion & Battery Saver Overrides */
 html.reduced-motion *,
 html.reduced-motion ::before,
-html.reduced-motion ::after,
-html.battery-saver *,
+html.reduced-motion ::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html.battery-saver *:not(.lv-flow-float):not(.lv-flow-launch):not(.lv-flow-aura):not(.lv-lyrics-symbol-float):not(.lv-lyrics-rise-in),
 html.battery-saver ::before,
 html.battery-saver ::after {
   animation-duration: 0.01ms !important;
@@ -1395,10 +1436,7 @@ html.battery-saver .lv-tap-burst,
 html.battery-saver .lv-review-ring,
 html.battery-saver .lv-review-bar,
 html.battery-saver .lv-column-grow,
-html.battery-saver .lv-column-expand,
-html.battery-saver .lv-flow-float,
-html.battery-saver .lv-flow-launch,
-html.battery-saver .lv-flow-aura {
+html.battery-saver .lv-column-expand {
   animation: none !important;
 }
 

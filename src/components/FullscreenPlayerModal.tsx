@@ -45,7 +45,6 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
-import { fetchTrackLyrics, ResolvedTrackLyrics } from '../services/lyricsService';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
 import { ExtractedPalette, extractDominantColor } from '../utils/colorExtract';
@@ -63,6 +62,9 @@ export const FullscreenPlayerModal: React.FC = () => {
     tracks,
     artists,
     currentTrack,
+    activeTrackLyrics,
+    isLyricsLoading,
+    reloadActiveTrackLyrics,
     isPlaying,
     isBuffering,
     volume,
@@ -158,53 +160,19 @@ export const FullscreenPlayerModal: React.FC = () => {
   const [openDrawer, setOpenDrawer] = useState<'sleep' | 'speed' | 'quality' | null>(null);
   const [isLyricsExpanded, setIsLyricsExpanded] = useState(false);
   const [expandedColumn, setExpandedColumn] = useState<'lyrics' | 'queue' | 'comments' | null>(null);
-  const [resolvedLyrics, setResolvedLyrics] = useState<ResolvedTrackLyrics | null>(null);
-  const [isFetchingLyrics, setIsFetchingLyrics] = useState(false);
-  const [lyricsRetryTick, setLyricsRetryTick] = useState(0);
   const { active: batterySaverActive } = useBatterySaver();
 
   const effectiveDuration = Math.max(duration || 0, currentTrack?.durationSeconds || 0);
 
   const localParsedLyrics = useMemo(() => parseLrc(currentTrack?.lyrics), [currentTrack?.lyrics]);
-  const parsedLyrics =
-    resolvedLyrics && resolvedLyrics.trackId === currentTrack?.id
-      ? resolvedLyrics.parsed
-      : localParsedLyrics;
-  const lyricsSource =
-    resolvedLyrics && resolvedLyrics.trackId === currentTrack?.id
-      ? resolvedLyrics.source
-      : localParsedLyrics.hasLyrics
-      ? 'track'
-      : 'none';
-
-  useEffect(() => {
-    setLyricsRetryTick(0);
-  }, [currentTrack?.id]);
-
-  // Fetch synced lyrics whenever FullscreenPlayer opens or Lyrics tab is active
-  useEffect(() => {
-    if (!isFullscreenPlayerOpen || !currentTrack) return;
-
-    const controller = new AbortController();
-    let active = true;
-    setIsFetchingLyrics(true);
-
-    fetchTrackLyrics(currentTrack, {
-      forceRefresh: lyricsRetryTick > 0,
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (active) setResolvedLyrics(res);
-      })
-      .finally(() => {
-        if (active) setIsFetchingLyrics(false);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [isFullscreenPlayerOpen, currentTrack?.id, currentTrack?.lyrics, isLyricsExpanded, activeTab, lyricsRetryTick]);
+  const resolvedLyrics =
+    activeTrackLyrics && activeTrackLyrics.trackId === currentTrack?.id ? activeTrackLyrics : null;
+  const parsedLyrics = resolvedLyrics ? resolvedLyrics.parsed : localParsedLyrics;
+  const lyricsSource = resolvedLyrics
+    ? resolvedLyrics.source
+    : localParsedLyrics.hasLyrics
+    ? 'track'
+    : 'none';
 
   // Extract dominant color from album cover for background tint
   useEffect(() => {
@@ -477,13 +445,7 @@ export const FullscreenPlayerModal: React.FC = () => {
     pendingSlideDirRef.current = direction;
     triggerHaptic('tap');
     if (direction === 'next') {
-      if (queue.length > 0 || !isShuffling) {
-        playNextTrack();
-      } else if (nextTrackCandidate) {
-        playTrack(nextTrackCandidate, { crossfade: true });
-      } else {
-        playNextTrack();
-      }
+      playNextTrack();
     } else if (prevTrackCandidate) {
       playTrack(prevTrackCandidate, { crossfade: true });
     } else {
@@ -1582,14 +1544,14 @@ export const FullscreenPlayerModal: React.FC = () => {
               trackArtist={currentTrack.artistName}
               parsedLyrics={parsedLyrics}
               lyricsSource={lyricsSource}
-              isFetchingLyrics={isFetchingLyrics}
+              isFetchingLyrics={isLyricsLoading}
               isPlaying={isPlaying}
               currentTime={currentTime}
               duration={effectiveDuration}
               batterySaverActive={batterySaverActive}
               variant={expandedColumn === 'lyrics' ? 'expanded' : 'tab'}
               onSeekTo={seekTo}
-              onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
+              onRetryLyrics={reloadActiveTrackLyrics}
             />
           </div>
         )}
@@ -1807,14 +1769,14 @@ export const FullscreenPlayerModal: React.FC = () => {
                 trackArtist={currentTrack.artistName}
                 parsedLyrics={parsedLyrics}
                 lyricsSource={lyricsSource}
-                isFetchingLyrics={isFetchingLyrics}
+                isFetchingLyrics={isLyricsLoading}
                 isPlaying={isPlaying}
                 currentTime={currentTime}
                 duration={effectiveDuration}
                 batterySaverActive={batterySaverActive}
                 variant="expanded"
                 onSeekTo={seekTo}
-                onRetryLyrics={() => setLyricsRetryTick((n) => n + 1)}
+                onRetryLyrics={reloadActiveTrackLyrics}
               />
 
               {/* Compact Bottom Scrubber & Play Control */}

@@ -1206,39 +1206,39 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 py-1">
                 {/* Floating Interactive Phase Animation (tap to play & pop open big screen player) */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleOpenAndPlayFlow(true);
-                  }}
-                  aria-label={
-                    isNy
-                      ? `Tsegulani choleretsa chachikulu cha ${flowMeta.title}`
-                      : `Open full player for ${flowMeta.title}`
-                  }
-                  title={
-                    isNy
-                      ? 'Dinani kuti muyimbe pa choleretsa chachikulu'
-                      : 'Tap animation to open full player & play'
-                  }
-                  className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border flex items-center justify-center shrink-0 cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 ${
-                    flowMeta.borderGlow
-                  } ${flowMode === 'launch' ? 'lv-flow-launch' : 'lv-flow-float'}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-1 rounded-full blur-md lv-flow-aura pointer-events-none ${flowMeta.auraClass}`}
-                  />
-                  <span
-                    className="relative z-10 text-3xl sm:text-4xl leading-none select-none drop-shadow-sm"
-                    aria-hidden="true"
+                <div className={`relative shrink-0 ${flowMode === 'launch' ? 'lv-flow-launch' : 'lv-flow-float'}`}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenAndPlayFlow(true);
+                    }}
+                    aria-label={
+                      isNy
+                        ? `Tsegulani choleretsa chachikulu cha ${flowMeta.title}`
+                        : `Open full player for ${flowMeta.title}`
+                    }
+                    title={
+                      isNy
+                        ? 'Dinani kuti muyimbe pa choleretsa chachikulu'
+                        : 'Tap animation to open full player & play'
+                    }
+                    className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 ${flowMeta.borderGlow}`}
                   >
-                    {flowMeta.emoji}
-                  </span>
-                </button>
+                    <span
+                      aria-hidden="true"
+                      className={`absolute inset-1 rounded-full blur-md lv-flow-aura pointer-events-none ${flowMeta.auraClass}`}
+                    />
+                    <span
+                      className="relative z-10 text-3xl sm:text-4xl leading-none select-none drop-shadow-sm"
+                      aria-hidden="true"
+                    >
+                      {flowMeta.emoji}
+                    </span>
+                  </button>
+                </div>
 
                 <button
                   type="button"

@@ -1,10 +1,10 @@
 import {
   AlertCircle,
-  AlignLeft,
   ChevronUp,
   Heart,
   Loader2,
   Maximize2,
+  Music2,
   Pause,
   Play,
   RefreshCw,
@@ -260,6 +260,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
 }) => {
   const {
     currentTrack,
+    activeTrackLyrics,
     isPlaying,
     isBuffering,
     playbackState,
@@ -371,20 +372,82 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     };
   }, []);
 
-  const parsedDisplayLyrics = useMemo(() => parseLrc(displayTrack?.lyrics), [displayTrack?.lyrics]);
-  const activeLyricDisplay = useMemo(() => {
-    if (!parsedDisplayLyrics.isSynced || parsedDisplayLyrics.lines.length === 0) return null;
-    const idx = getActiveLrcIndex(parsedDisplayLyrics.lines, effectiveTime, 0.15);
+  const localParsedLyrics = useMemo(() => parseLrc(displayTrack?.lyrics), [displayTrack?.lyrics]);
+  const parsedDisplayLyrics =
+    activeTrackLyrics && activeTrackLyrics.trackId === displayTrack?.id
+      ? activeTrackLyrics.parsed
+      : localParsedLyrics;
+
+  const hasSyncedMiniLyrics = Boolean(
+    parsedDisplayLyrics.isSynced && parsedDisplayLyrics.lines.length > 0
+  );
+  const [isMiniLyricsWindowOpen, setIsMiniLyricsWindowOpen] = useState<boolean>(false);
+  const miniLyricsShownForTrackRef = useRef<string | null>(null);
+  const miniLyricsTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (miniLyricsTimerRef.current !== null) {
+      window.clearTimeout(miniLyricsTimerRef.current);
+      miniLyricsTimerRef.current = null;
+    }
+    miniLyricsShownForTrackRef.current = null;
+    setIsMiniLyricsWindowOpen(false);
+  }, [displayTrack?.id]);
+
+  useEffect(() => {
+    if (!displayTrack?.id || !hasSyncedMiniLyrics || !isPlaying) return;
+    if (miniLyricsShownForTrackRef.current === displayTrack.id) return;
+
+    miniLyricsShownForTrackRef.current = displayTrack.id;
+    setIsMiniLyricsWindowOpen(true);
+    if (miniLyricsTimerRef.current !== null) {
+      window.clearTimeout(miniLyricsTimerRef.current);
+    }
+    miniLyricsTimerRef.current = window.setTimeout(() => {
+      miniLyricsTimerRef.current = null;
+      setIsMiniLyricsWindowOpen(false);
+    }, 30_000);
+  }, [displayTrack?.id, hasSyncedMiniLyrics, isPlaying]);
+
+  useEffect(() => {
+    return () => {
+      if (miniLyricsTimerRef.current !== null) {
+        window.clearTimeout(miniLyricsTimerRef.current);
+      }
+    };
+  }, []);
+
+  const miniLyricsLines = useMemo(() => {
+    if (!hasSyncedMiniLyrics || !isMiniLyricsWindowOpen) return null;
+    const lines = parsedDisplayLyrics.lines;
+    const idx = getActiveLrcIndex(lines, effectiveTime, 0.15);
+
     if (idx < 0) {
-      return isPlaying ? { text: '🎶', isBeat: true } : null;
+      const firstNonInstIdx = lines.findIndex((l) => !l.isInstrumental && l.text.trim());
+      if (firstNonInstIdx < 0) return null;
+      const line1 = lines[firstNonInstIdx].text.trim();
+      const nextNonInst = lines
+        .slice(firstNonInstIdx + 1)
+        .find((l) => !l.isInstrumental && l.text.trim());
+      return {
+        animKey: 'intro',
+        line1,
+        line2: nextNonInst ? nextNonInst.text.trim() : '',
+      };
     }
-    const line = parsedDisplayLyrics.lines[idx];
-    if (!line) return null;
-    if (line.isInstrumental) {
-      return { text: '🎶', isBeat: true };
-    }
-    return { text: line.text, isBeat: false };
-  }, [parsedDisplayLyrics, effectiveTime, isPlaying]);
+
+    const current = lines[idx];
+    const next = lines[idx + 1];
+    const line1 = current?.isInstrumental ? '🎶' : (current?.text || '').trim();
+    const line2 = next ? (next.isInstrumental ? '🎶' : (next.text || '').trim()) : '';
+
+    if (!line1 && !line2) return null;
+    return {
+      animKey: `line-${idx}`,
+      line1: line1 || line2,
+      line2: line1 ? line2 : '',
+    };
+  }, [hasSyncedMiniLyrics, isMiniLyricsWindowOpen, parsedDisplayLyrics.lines, effectiveTime]);
 
   if (!isPlayerActive || !displayTrack) return null;
 
@@ -940,7 +1003,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 <p className="text-xs sm:text-sm font-bold text-[var(--lv-text)] line-clamp-1">
                   {displayTrack.title}
                 </p>
-                {activeLyricDisplay ? (
+                {miniLyricsLines ? (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -948,20 +1011,34 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                       triggerHaptic('tap');
                       openFullscreenPlayer('lyrics');
                     }}
-                    className="flex items-center gap-1.5 text-[11px] text-[var(--lv-accent-text)] mt-0.5 truncate max-w-full cursor-pointer text-left hover:underline"
+                    className="mt-0.5 flex items-center justify-between gap-2 w-full max-w-full cursor-pointer text-left overflow-hidden group/lyrics"
                     title={t('synced_lyrics', 'Synced Lyrics')}
                   >
-                    <AlignLeft className="w-3 h-3 shrink-0" />
-                    <span
-                      className={`truncate font-medium ${
-                        activeLyricDisplay.isBeat ? 'lv-beat-notes text-xs' : ''
-                      }`}
+                    <div
+                      key={miniLyricsLines.animKey}
+                      className="lv-lyrics-rise-in min-w-0 flex-1 space-y-0.5"
                     >
-                      {activeLyricDisplay.text}
+                      <p className="text-[11px] leading-[1.2] font-semibold text-[var(--lv-accent-text)] truncate">
+                        {miniLyricsLines.line1}
+                      </p>
+                      {miniLyricsLines.line2 && (
+                        <p className="text-[10px] leading-[1.15] text-[var(--lv-text-dim)]/80 truncate">
+                          {miniLyricsLines.line2}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="lv-lyrics-symbol-float shrink-0 text-[var(--lv-accent-text)] pr-0.5"
+                    >
+                      <Music2 className="w-3.5 h-3.5" />
                     </span>
                   </button>
                 ) : (
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--lv-muted)] mt-0.5">
+                  <div
+                    key={hasSyncedMiniLyrics ? `details-after-${displayTrack.id}` : `details-${displayTrack.id}`}
+                    className="lv-lyrics-rise-in flex items-center gap-1.5 text-[11px] text-[var(--lv-muted)] mt-0.5"
+                  >
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1167,7 +1244,9 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   title={parsedDisplayLyrics.isSynced ? t('synced_lyrics', 'Synced Lyrics') : t('lyrics', 'Lyrics')}
                   aria-label={parsedDisplayLyrics.isSynced ? t('synced_lyrics', 'Synced Lyrics') : t('lyrics', 'Lyrics')}
                 >
-                  <AlignLeft className="w-4 h-4" />
+                  <span className="lv-lyrics-symbol-float">
+                    <Music2 className="w-4 h-4" />
+                  </span>
                 </button>
               )}
 

@@ -526,7 +526,37 @@ async function resolveFromBackend(
   }
 }
 
-export async function fetchTrackLyrics(
+const inFlightLyricsRequests = new Map<string, Promise<ResolvedTrackLyrics>>();
+
+/**
+ * Synchronously resolves locally embedded or cached lyrics in 0ms so the player
+ * can display lyrics immediately while async beat-sync or remote fetch completes.
+ */
+export function getInstantCachedTrackLyrics(track?: Track | null): ResolvedTrackLyrics | null {
+  if (!track?.id) return null;
+  const localRaw = (track.lyrics || '').trim();
+  const localParsed = parseLrc(localRaw);
+
+  if (localParsed.isSynced) {
+    return buildResult(track.id, localRaw, 'track');
+  }
+
+  const cached = getCachedEntry(track.id);
+  if (cached && cached.source !== 'none' && cached.rawLyrics) {
+    return buildResult(track.id, cached.rawLyrics, cached.source, {
+      detectedLanguage: cached.detectedLanguage,
+      isChichewa: cached.isChichewa,
+    });
+  }
+
+  if (localParsed.hasLyrics) {
+    return buildResult(track.id, localRaw, 'track');
+  }
+
+  return null;
+}
+
+async function resolveTrackLyricsInternal(
   track: Track,
   options?: { forceRefresh?: boolean; signal?: AbortSignal }
 ): Promise<ResolvedTrackLyrics> {
@@ -642,14 +672,31 @@ export async function fetchTrackLyrics(
     return buildResult(track.id, artistWrittenLyrics, source);
   }
 
-  // Only if the creator has NOT added lyrics yet: check LRCLIB catalog exact match (no blind AI guessing)
-  const externalLyrics = await fetchFromLrclib(track, options?.signal);
+  // Run external LRCLIB + backend resolver concurrently to cut wait latency
+  const [externalLyrics, serverHit] = await Promise.all([
+    fetchFromLrclib(track, options?.signal).catch(() => null),
+    resolveFromBackend(track, options?.signal).catch(() => null),
+  ]);
+
+  if (externalLyrics && parseLrc(externalLyrics).isSynced) {
+    writeLocalCache(track.id, { rawLyrics: externalLyrics, source: 'lrclib', cachedAt: Date.now() });
+    return buildResult(track.id, externalLyrics, 'lrclib');
+  }
+
+  if (serverHit && parseLrc(serverHit.rawLyrics).isSynced) {
+    writeLocalCache(track.id, {
+      rawLyrics: serverHit.rawLyrics,
+      source: serverHit.source,
+      cachedAt: Date.now(),
+    });
+    return buildResult(track.id, serverHit.rawLyrics, serverHit.source);
+  }
+
   if (externalLyrics) {
     writeLocalCache(track.id, { rawLyrics: externalLyrics, source: 'lrclib', cachedAt: Date.now() });
     return buildResult(track.id, externalLyrics, 'lrclib');
   }
 
-  const serverHit = await resolveFromBackend(track, options?.signal);
   if (serverHit) {
     writeLocalCache(track.id, {
       rawLyrics: serverHit.rawLyrics,
@@ -661,6 +708,30 @@ export async function fetchTrackLyrics(
 
   writeLocalCache(track.id, { rawLyrics: '', source: 'none', cachedAt: Date.now() });
   return buildResult(track.id, '', 'none');
+}
+
+export async function fetchTrackLyrics(
+  track: Track,
+  options?: { forceRefresh?: boolean; signal?: AbortSignal }
+): Promise<ResolvedTrackLyrics> {
+  if (!options?.forceRefresh) {
+    const existing = inFlightLyricsRequests.get(track.id);
+    if (existing) {
+      return existing;
+    }
+  }
+
+  const request = resolveTrackLyricsInternal(track, options).finally(() => {
+    if (inFlightLyricsRequests.get(track.id) === request) {
+      inFlightLyricsRequests.delete(track.id);
+    }
+  });
+
+  if (!options?.forceRefresh) {
+    inFlightLyricsRequests.set(track.id, request);
+  }
+
+  return request;
 }
 
 export function prefetchTrendingLyrics(tracks: Track[]): void {
