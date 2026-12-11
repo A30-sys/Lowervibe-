@@ -1479,10 +1479,10 @@ export const FullscreenPlayerModal: React.FC = () => {
         {activeTab === 'lyrics' && (
           <div
             key={`lyrics-col-${expandedColumn === 'lyrics' ? 'expanded' : 'compact'}`}
-            className={`rounded-[24px] bg-[#131513] border flex flex-col gap-2.5 sm:gap-3 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`rounded-[24px] bg-[#F4F5F3] text-[#0A0B0A] border flex flex-col gap-2.5 sm:gap-3 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               expandedColumn === 'lyrics'
-                ? 'lv-column-expand flex-1 h-[calc(100dvh-148px)] p-4 sm:p-6 border-[#C6FF3D]/35 shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
-                : 'lv-column-grow p-3.5 sm:p-5 h-[clamp(260px,58dvh,620px)] sm:h-[clamp(320px,65dvh,680px)] border-white/10'
+                ? 'lv-column-expand flex-1 h-[calc(100dvh-148px)] p-4 sm:p-6 border-black/20 shadow-[0_24px_60px_rgba(0,0,0,0.45)]'
+                : 'lv-column-grow p-3.5 sm:p-5 h-[clamp(260px,58dvh,620px)] sm:h-[clamp(320px,65dvh,680px)] border-black/15'
             }`}
           >
             <div
@@ -1495,42 +1495,42 @@ export const FullscreenPlayerModal: React.FC = () => {
                   handleToggleExpandColumn('lyrics');
                 }
               }}
-              className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0 cursor-pointer group/colheader"
+              className="flex items-center justify-between gap-2 pb-2.5 border-b border-black/10 shrink-0 cursor-pointer group/colheader"
             >
-              <div className="flex items-center gap-2 text-xs font-bold text-white min-w-0">
-                <AlignLeft className="w-4 h-4 text-[#C6FF3D] shrink-0 transition-transform duration-300 group-hover/colheader:scale-110" />
+              <div className="flex items-center gap-2 text-xs font-bold text-[#000000] min-w-0">
+                <AlignLeft className="w-4 h-4 text-[#0A0B0A] shrink-0 transition-transform duration-300 group-hover/colheader:scale-110" />
                 <span className="truncate">
                   {parsedLyrics.isSynced
                     ? t('synced_lyrics', 'Synced Lyrics')
                     : t('lyrics', 'Lyrics')}
                 </span>
                 {parsedLyrics.isSynced && (
-                  <span className="text-[11px] font-mono text-white/55 tabular-nums shrink-0">
+                  <span className="text-[11px] font-mono text-[#0A0B0A]/65 tabular-nums shrink-0">
                     · {parsedLyrics.lines.length}
                   </span>
                 )}
                 {lyricsSource === 'lrclib' && (
-                  <span className="text-[10px] font-mono text-white/50 shrink-0">· LRCLIB</span>
+                  <span className="text-[10px] font-mono text-[#0A0B0A]/55 shrink-0">· LRCLIB</span>
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
                   onClick={() => handleToggleExpandColumn('lyrics')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white/85 hover:text-white transition cursor-pointer min-h-[38px]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/5 hover:bg-black/10 text-xs font-semibold text-[#000000] transition cursor-pointer min-h-[38px]"
                   title={expandedColumn === 'lyrics' ? (isNy ? 'Chepetsani' : 'Shrink column') : (isNy ? 'Kuzani' : 'Grow column')}
                   aria-label={expandedColumn === 'lyrics' ? 'Shrink lyrics column' : 'Grow lyrics column'}
                 >
                   {expandedColumn === 'lyrics' ? (
-                    <Minimize2 className="w-3.5 h-3.5 text-[#C6FF3D]" />
+                    <Minimize2 className="w-3.5 h-3.5 text-[#000000]" />
                   ) : (
-                    <Maximize2 className="w-3.5 h-3.5 text-[#C6FF3D]" />
+                    <Maximize2 className="w-3.5 h-3.5 text-[#000000]" />
                   )}
                 </button>
                 <button
                   type="button"
                   onClick={handleToggleExpandLyrics}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] cursor-pointer min-h-[38px]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#C6FF3D] hover:brightness-95 border border-black/15 text-xs font-bold text-[#0A0B0A] cursor-pointer min-h-[38px]"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                   <span>{t('expand_lyrics', 'Expand Lyrics')}</span>
@@ -1763,21 +1763,23 @@ export const FullscreenPlayerModal: React.FC = () => {
                 </div>
               </div>
 
-              <SyncedLyricsStage
-                trackId={currentTrack.id}
-                trackTitle={currentTrack.title}
-                trackArtist={currentTrack.artistName}
-                parsedLyrics={parsedLyrics}
-                lyricsSource={lyricsSource}
-                isFetchingLyrics={isLyricsLoading}
-                isPlaying={isPlaying}
-                currentTime={currentTime}
-                duration={effectiveDuration}
-                batterySaverActive={batterySaverActive}
-                variant="expanded"
-                onSeekTo={seekTo}
-                onRetryLyrics={reloadActiveTrackLyrics}
-              />
+              <div className="flex-1 min-h-0 flex flex-col rounded-[26px] bg-[#F4F5F3] text-[#0A0B0A] border border-black/15 p-2.5 sm:p-4 shadow-2xl">
+                <SyncedLyricsStage
+                  trackId={currentTrack.id}
+                  trackTitle={currentTrack.title}
+                  trackArtist={currentTrack.artistName}
+                  parsedLyrics={parsedLyrics}
+                  lyricsSource={lyricsSource}
+                  isFetchingLyrics={isLyricsLoading}
+                  isPlaying={isPlaying}
+                  currentTime={currentTime}
+                  duration={effectiveDuration}
+                  batterySaverActive={batterySaverActive}
+                  variant="expanded"
+                  onSeekTo={seekTo}
+                  onRetryLyrics={reloadActiveTrackLyrics}
+                />
+              </div>
 
               {/* Compact Bottom Scrubber & Play Control */}
               <div className="shrink-0 pt-3 border-t border-white/10 space-y-2.5">

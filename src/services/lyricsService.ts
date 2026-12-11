@@ -391,85 +391,101 @@ async function fetchFromLrclib(
   signal?: AbortSignal
 ): Promise<string | null> {
   const cleanTitle = cleanQueryTitle(track.title);
-  const cleanArtist = cleanQueryArtist(track.artistName);
-  if (!cleanTitle || !cleanArtist) return null;
+  const rawCleanArtist = cleanQueryArtist(track.artistName || '');
+  const isGenericArtist =
+    !rawCleanArtist || /^(?:unknown|unknown artist|various artists|n\/a|none)$/i.test(rawCleanArtist);
+  const cleanArtist = isGenericArtist ? '' : rawCleanArtist;
+  if (!cleanTitle || cleanTitle.length < 2) return null;
 
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 3800);
+  const timeoutId = window.setTimeout(() => controller.abort(), 4200);
   const onAbort = () => controller.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
-    const params = new URLSearchParams({
-      artist_name: cleanArtist,
-      track_name: cleanTitle,
-    });
-    if (track.durationSeconds && track.durationSeconds > 0) {
-      params.set('duration', String(Math.round(track.durationSeconds)));
-    }
+    if (cleanArtist) {
+      const params = new URLSearchParams({
+        artist_name: cleanArtist,
+        track_name: cleanTitle,
+      });
+      if (track.durationSeconds && track.durationSeconds > 0) {
+        params.set('duration', String(Math.round(track.durationSeconds)));
+      }
 
-    const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
+      const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
 
-    if (res.ok) {
-      const data = (await res.json()) as {
-        syncedLyrics?: string | null;
-        plainLyrics?: string | null;
-      };
-      if (data.syncedLyrics?.trim()) return data.syncedLyrics.trim();
-      if (data.plainLyrics?.trim()) return data.plainLyrics.trim();
+      if (res.ok) {
+        const data = (await res.json()) as {
+          syncedLyrics?: string | null;
+          plainLyrics?: string | null;
+        };
+        if (data.syncedLyrics?.trim()) return data.syncedLyrics.trim();
+        if (data.plainLyrics?.trim()) return data.plainLyrics.trim();
+      }
     }
 
     if (controller.signal.aborted) return null;
 
-    const searchParams = new URLSearchParams({
-      q: `${cleanArtist} ${cleanTitle}`,
-    });
-    const searchRes = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
+    const searchQueries = cleanArtist
+      ? [`${cleanArtist} ${cleanTitle}`, cleanTitle]
+      : [cleanTitle];
 
-    if (!searchRes.ok) return null;
-    const list = (await searchRes.json()) as Array<{
-      trackName?: string;
-      artistName?: string;
-      duration?: number;
-      syncedLyrics?: string | null;
-      plainLyrics?: string | null;
-    }>;
+    for (const qVal of searchQueries) {
+      const searchParams = new URLSearchParams({ q: qVal });
+      const searchRes = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
 
-    if (!Array.isArray(list) || list.length === 0) return null;
+      if (!searchRes.ok) continue;
+      const list = (await searchRes.json()) as Array<{
+        trackName?: string;
+        artistName?: string;
+        duration?: number;
+        syncedLyrics?: string | null;
+        plainLyrics?: string | null;
+      }>;
 
-    const targetTitleLower = cleanTitle.toLowerCase();
-    const targetArtistLower = cleanArtist.toLowerCase();
+      if (!Array.isArray(list) || list.length === 0) continue;
 
-    const scored = list
-      .filter((item) => Boolean(item.syncedLyrics?.trim() || item.plainLyrics?.trim()))
-      .map((item) => {
-        const itemTitle = (item.trackName || '').toLowerCase();
-        const itemArtist = (item.artistName || '').toLowerCase();
-        let score = 0;
-        if (item.syncedLyrics?.trim()) score += 40;
-        if (itemTitle === targetTitleLower) score += 35;
-        else if (itemTitle.includes(targetTitleLower) || targetTitleLower.includes(itemTitle)) score += 18;
-        if (itemArtist.includes(targetArtistLower) || targetArtistLower.includes(itemArtist)) score += 25;
-        if (
-          track.durationSeconds > 0 &&
-          typeof item.duration === 'number' &&
-          Math.abs(item.duration - track.durationSeconds) <= 6
-        ) {
-          score += 15;
-        }
-        return { item, score };
-      })
-      .sort((a, b) => b.score - a.score);
+      const targetTitleLower = cleanTitle.toLowerCase();
+      const targetArtistLower = cleanArtist.toLowerCase();
 
-    const best = scored[0];
-    if (!best || best.score < 35) return null;
-    return best.item.syncedLyrics?.trim() || best.item.plainLyrics?.trim() || null;
+      const scored = list
+        .filter((item) => Boolean(item.syncedLyrics?.trim() || item.plainLyrics?.trim()))
+        .map((item) => {
+          const itemTitle = (item.trackName || '').toLowerCase();
+          const itemArtist = (item.artistName || '').toLowerCase();
+          let score = 0;
+          if (item.syncedLyrics?.trim()) score += 40;
+          else if (item.plainLyrics?.trim()) score += 15;
+          if (itemTitle === targetTitleLower) score += 35;
+          else if (itemTitle.includes(targetTitleLower) || targetTitleLower.includes(itemTitle)) score += 18;
+          if (targetArtistLower && (itemArtist.includes(targetArtistLower) || targetArtistLower.includes(itemArtist))) {
+            score += 25;
+          }
+          if (
+            track.durationSeconds > 0 &&
+            typeof item.duration === 'number' &&
+            Math.abs(item.duration - track.durationSeconds) <= 6
+          ) {
+            score += 15;
+          }
+          return { item, score };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      const minScore = cleanArtist ? 35 : 48;
+      const best = scored[0];
+      if (best && best.score >= minScore) {
+        return best.item.syncedLyrics?.trim() || best.item.plainLyrics?.trim() || null;
+      }
+    }
+
+    return null;
   } catch {
     return null;
   } finally {
@@ -504,6 +520,8 @@ async function resolveFromBackend(
         signal: controller.signal,
       });
       if (!res.ok) return null;
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) return null;
       const json = (await res.json()) as {
         ok?: boolean;
         found?: boolean;
@@ -736,7 +754,7 @@ export async function fetchTrackLyrics(
 
 export function prefetchTrendingLyrics(tracks: Track[]): void {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-  const candidates = tracks.filter((t) => t && t.title && t.artistName).slice(0, 3);
+  const candidates = tracks.filter((t) => t && t.title).slice(0, 3);
   candidates.forEach((track, idx) => {
     window.setTimeout(() => {
       void fetchTrackLyrics(track).catch(() => {});

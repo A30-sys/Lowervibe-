@@ -28,7 +28,7 @@ import { LOWERVIBE_ICON_ARTWORK } from '../../utils/artworkFallback';
 import { useBatterySaver } from '../../utils/batterySaver';
 import { formatTime, isTrackLikedByUser } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
-import { getActiveLrcIndex, parseLrc } from '../../utils/lrcParser';
+import { getActiveLrcIndex, getPlainLyricsProgress, parseLrc } from '../../utils/lrcParser';
 import { usePinnedPlayerSession } from '../../utils/playerSessionStore';
 import { SafeImage } from '../SafeImage';
 
@@ -378,10 +378,14 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
       ? activeTrackLyrics.parsed
       : localParsedLyrics;
 
-  const hasSyncedMiniLyrics = Boolean(
-    parsedDisplayLyrics.isSynced && parsedDisplayLyrics.lines.length > 0
+  const hasMiniLyrics = Boolean(
+    parsedDisplayLyrics.hasLyrics &&
+      (parsedDisplayLyrics.isSynced
+        ? parsedDisplayLyrics.lines.length > 0
+        : parsedDisplayLyrics.plainLines.length > 0)
   );
   const [isMiniLyricsWindowOpen, setIsMiniLyricsWindowOpen] = useState<boolean>(false);
+  const [plainMiniStep, setPlainMiniStep] = useState<number>(0);
   const miniLyricsShownForTrackRef = useRef<string | null>(null);
   const miniLyricsTimerRef = useRef<number | null>(null);
 
@@ -392,10 +396,11 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     }
     miniLyricsShownForTrackRef.current = null;
     setIsMiniLyricsWindowOpen(false);
+    setPlainMiniStep(0);
   }, [displayTrack?.id]);
 
   useEffect(() => {
-    if (!displayTrack?.id || !hasSyncedMiniLyrics || !isPlaying) return;
+    if (!displayTrack?.id || !hasMiniLyrics || !isPlaying) return;
     if (miniLyricsShownForTrackRef.current === displayTrack.id) return;
 
     miniLyricsShownForTrackRef.current = displayTrack.id;
@@ -407,7 +412,17 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
       miniLyricsTimerRef.current = null;
       setIsMiniLyricsWindowOpen(false);
     }, 30_000);
-  }, [displayTrack?.id, hasSyncedMiniLyrics, isPlaying]);
+  }, [displayTrack?.id, hasMiniLyrics, isPlaying]);
+
+  useEffect(() => {
+    if (!isMiniLyricsWindowOpen || parsedDisplayLyrics.isSynced || !isPlaying) return;
+    const totalPlain = parsedDisplayLyrics.plainLines.length;
+    if (totalPlain <= 2) return;
+    const intervalId = window.setInterval(() => {
+      setPlainMiniStep((prev) => (prev + 2) % totalPlain);
+    }, 4_200);
+    return () => window.clearInterval(intervalId);
+  }, [isMiniLyricsWindowOpen, parsedDisplayLyrics.isSynced, parsedDisplayLyrics.plainLines.length, isPlaying]);
 
   useEffect(() => {
     return () => {
@@ -418,36 +433,71 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   }, []);
 
   const miniLyricsLines = useMemo(() => {
-    if (!hasSyncedMiniLyrics || !isMiniLyricsWindowOpen) return null;
-    const lines = parsedDisplayLyrics.lines;
-    const idx = getActiveLrcIndex(lines, effectiveTime, 0.15);
+    if (!hasMiniLyrics || !isMiniLyricsWindowOpen) return null;
 
-    if (idx < 0) {
-      const firstNonInstIdx = lines.findIndex((l) => !l.isInstrumental && l.text.trim());
-      if (firstNonInstIdx < 0) return null;
-      const line1 = lines[firstNonInstIdx].text.trim();
-      const nextNonInst = lines
-        .slice(firstNonInstIdx + 1)
-        .find((l) => !l.isInstrumental && l.text.trim());
+    if (parsedDisplayLyrics.isSynced) {
+      const lines = parsedDisplayLyrics.lines;
+      const idx = getActiveLrcIndex(lines, effectiveTime, 0.15);
+
+      if (idx < 0) {
+        const firstNonInstIdx = lines.findIndex((l) => !l.isInstrumental && l.text.trim());
+        if (firstNonInstIdx < 0) return null;
+        const line1 = lines[firstNonInstIdx].text.trim();
+        const nextNonInst = lines
+          .slice(firstNonInstIdx + 1)
+          .find((l) => !l.isInstrumental && l.text.trim());
+        return {
+          animKey: 'intro',
+          line1,
+          line2: nextNonInst ? nextNonInst.text.trim() : '',
+        };
+      }
+
+      const current = lines[idx];
+      const next = lines[idx + 1];
+      const line1 = current?.isInstrumental ? '🎶' : (current?.text || '').trim();
+      const line2 = next ? (next.isInstrumental ? '🎶' : (next.text || '').trim()) : '';
+
+      if (!line1 && !line2) return null;
       return {
-        animKey: 'intro',
-        line1,
-        line2: nextNonInst ? nextNonInst.text.trim() : '',
+        animKey: `line-${idx}`,
+        line1: line1 || line2,
+        line2: line1 ? line2 : '',
       };
     }
 
-    const current = lines[idx];
-    const next = lines[idx + 1];
-    const line1 = current?.isInstrumental ? '🎶' : (current?.text || '').trim();
-    const line2 = next ? (next.isInstrumental ? '🎶' : (next.text || '').trim()) : '';
+    // Non-certified / plain lyrics path in small player
+    const plainLines = parsedDisplayLyrics.plainLines
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (plainLines.length === 0) return null;
 
+    let activePlainIdx = 0;
+    if (effectiveDuration > 0 && effectiveTime > 0) {
+      const progress = getPlainLyricsProgress(plainLines, effectiveTime, effectiveDuration);
+      activePlainIdx = progress.activeIndex >= 0 ? progress.activeIndex : 0;
+    } else {
+      activePlainIdx = plainMiniStep % plainLines.length;
+    }
+
+    const line1 = plainLines[activePlainIdx] || '';
+    const line2 = plainLines[activePlainIdx + 1] || '';
     if (!line1 && !line2) return null;
     return {
-      animKey: `line-${idx}`,
+      animKey: `plain-${activePlainIdx}`,
       line1: line1 || line2,
       line2: line1 ? line2 : '',
     };
-  }, [hasSyncedMiniLyrics, isMiniLyricsWindowOpen, parsedDisplayLyrics.lines, effectiveTime]);
+  }, [
+    hasMiniLyrics,
+    isMiniLyricsWindowOpen,
+    parsedDisplayLyrics.isSynced,
+    parsedDisplayLyrics.lines,
+    parsedDisplayLyrics.plainLines,
+    effectiveTime,
+    effectiveDuration,
+    plainMiniStep,
+  ]);
 
   if (!isPlayerActive || !displayTrack) return null;
 
@@ -1011,32 +1061,32 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                       triggerHaptic('tap');
                       openFullscreenPlayer('lyrics');
                     }}
-                    className="mt-0.5 flex items-center justify-between gap-2 w-full max-w-full cursor-pointer text-left overflow-hidden group/lyrics"
-                    title={t('synced_lyrics', 'Synced Lyrics')}
+                    className="mt-0.5 flex items-center justify-between gap-2 w-full max-w-full rounded-xl bg-[#F4F5F3] border border-black/15 px-2.5 py-1 shadow-xs cursor-pointer text-left overflow-hidden group/lyrics"
+                    title={parsedDisplayLyrics.isSynced ? t('synced_lyrics', 'Synced Lyrics') : t('lyrics', 'Lyrics')}
                   >
                     <div
                       key={miniLyricsLines.animKey}
                       className="lv-lyrics-rise-in min-w-0 flex-1 space-y-0.5"
                     >
-                      <p className="text-[11px] leading-[1.2] font-semibold text-[var(--lv-accent-text)] truncate">
+                      <p className="text-[11px] leading-[1.2] font-bold text-[#000000] truncate">
                         {miniLyricsLines.line1}
                       </p>
                       {miniLyricsLines.line2 && (
-                        <p className="text-[10px] leading-[1.15] text-[var(--lv-text-dim)]/80 truncate">
+                        <p className="text-[10px] leading-[1.15] font-medium text-[#0A0B0A]/80 truncate">
                           {miniLyricsLines.line2}
                         </p>
                       )}
                     </div>
                     <span
                       aria-hidden="true"
-                      className="lv-lyrics-symbol-float shrink-0 text-[var(--lv-accent-text)] pr-0.5"
+                      className="lv-lyrics-symbol-float shrink-0 text-[#000000] pr-0.5"
                     >
                       <Music2 className="w-3.5 h-3.5" />
                     </span>
                   </button>
                 ) : (
                   <div
-                    key={hasSyncedMiniLyrics ? `details-after-${displayTrack.id}` : `details-${displayTrack.id}`}
+                    key={hasMiniLyrics ? `details-after-${displayTrack.id}` : `details-${displayTrack.id}`}
                     className="lv-lyrics-rise-in flex items-center gap-1.5 text-[11px] text-[var(--lv-muted)] mt-0.5"
                   >
                     <button

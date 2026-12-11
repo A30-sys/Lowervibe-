@@ -31,7 +31,7 @@ import {
 } from 'firebase/firestore';
 import { LEGAL_CONFIG } from '../config/legalConfig';
 import { auth, db, formatFirebaseError, googleAuthProvider } from './firebase';
-import { fetchPublicEmailStatus } from './emailService';
+import { fetchPublicEmailStatus, sendPasswordResetNoticeEmail } from './emailService';
 import { durableSetDoc, durableUpdateDoc } from './reliableSync';
 import { ActiveSessionRecord, AdminConfig, ArtistApplication, User, UserRole } from '../types';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
@@ -655,11 +655,7 @@ export async function sendPasswordReset(
 
   try {
     await sendPasswordResetEmail(auth, cleanEmail);
-    void fetch('/api/auth/send-password-reset-notice', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, language }),
-    }).catch(() => null);
+    void sendPasswordResetNoticeEmail({ email: cleanEmail, language });
   } catch (err: any) {
     // Log warning but never expose whether an account exists, except rate-limit/network
     console.warn('Password reset note:', err);

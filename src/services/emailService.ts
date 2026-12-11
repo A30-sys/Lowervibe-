@@ -16,6 +16,7 @@ export interface EmailDispatchResult {
   deliveredToInbox?: boolean;
   previewUrl?: string | null;
   rendered?: RenderedLowervibeEmail;
+  isStaticHostOffline?: boolean;
   error?: string;
 }
 
@@ -42,6 +43,7 @@ export interface AdminSmtpSettingsStatus {
   lastError?: string | null;
   lastSuccessAt?: string | null;
   recentDeliveryLogs?: EmailDeliveryLogItem[];
+  isStaticHostOffline?: boolean;
   error?: string;
 }
 
@@ -56,11 +58,119 @@ export interface ReminderEmailsAdminStatus {
   lastRunAt: string | null;
   lastRunSentCount: number;
   totalSentCount: number;
+  isStaticHostOffline?: boolean;
   error?: string;
 }
 
 const DEVICE_SIG_STORAGE_KEY = 'lowervibe_device_sig_v1';
 const LAST_HEARTBEAT_KEY = 'lowervibe_last_heartbeat_at_v1';
+const CUSTOM_API_BASE_KEY = 'lowervibe_api_base_url_v1';
+
+export function normalizeBackendApiBase(raw: string | undefined | null): string {
+  const clean = String(raw || '').trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  if (!/^https?:\/\/.+/i.test(clean)) return '';
+  return clean;
+}
+
+export function getSavedEmailBackendUrl(): string {
+  try {
+    const saved = normalizeBackendApiBase(localStorage.getItem(CUSTOM_API_BASE_KEY));
+    if (saved) return saved;
+  } catch {}
+  const envApi = normalizeBackendApiBase(import.meta.env.VITE_API_BASE_URL as string | undefined);
+  if (envApi) return envApi;
+  return normalizeBackendApiBase(import.meta.env.VITE_REMOTE_MEDIA_SERVER_URL as string | undefined);
+}
+
+export function setSavedEmailBackendUrl(rawUrl: string): string {
+  const normalized = normalizeBackendApiBase(rawUrl);
+  try {
+    if (normalized) {
+      localStorage.setItem(CUSTOM_API_BASE_KEY, normalized);
+    } else {
+      localStorage.removeItem(CUSTOM_API_BASE_KEY);
+    }
+  } catch {}
+  return normalized;
+}
+
+export interface ApiJsonResponse<T> {
+  ok: boolean;
+  status: number;
+  data: T | null;
+  isStaticHostOffline?: boolean;
+  error?: string;
+}
+
+async function fetchEmailApiJson<T>(
+  path: string,
+  init?: RequestInit
+): Promise<ApiJsonResponse<T>> {
+  const tryEndpoint = async (url: string): Promise<{
+    isHtmlFallback?: boolean;
+    status: number;
+    ok: boolean;
+    data: T | null;
+  }> => {
+    const res = await fetch(url, init);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html') || contentType.includes('application/xhtml')) {
+      return { isHtmlFallback: true, status: res.status, ok: false, data: null };
+    }
+    try {
+      const data = (await res.json()) as T;
+      return { status: res.status, ok: res.ok, data };
+    } catch {
+      return { status: res.status, ok: false, data: null };
+    }
+  };
+
+  try {
+    const primary = await tryEndpoint(path);
+    if (!primary.isHtmlFallback && primary.data !== null) {
+      return { ok: primary.ok, status: primary.status, data: primary.data };
+    }
+
+    const remoteBase = getSavedEmailBackendUrl();
+    if (remoteBase) {
+      const remoteUrl = `${remoteBase}${path.startsWith('/') ? path : `/${path}`}`;
+      try {
+        const remote = await tryEndpoint(remoteUrl);
+        if (!remote.isHtmlFallback && remote.data !== null) {
+          return { ok: remote.ok, status: remote.status, data: remote.data };
+        }
+      } catch {
+        // Remote endpoint unreachable; fall through to diagnostic error
+      }
+    }
+
+    if (primary.isHtmlFallback) {
+      return {
+        ok: false,
+        status: 503,
+        data: null,
+        isStaticHostOffline: true,
+        error:
+          'Email server (/api) is not active on static Firebase Hosting alone. Run your Node server (npm start) or connect your Backend Server URL in Admin Portal -> Automatic Email Delivery.',
+      };
+    }
+
+    return {
+      ok: false,
+      status: primary.status,
+      data: null,
+      error: 'Server returned an unreadable response.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      error: err instanceof Error ? err.message : 'Unable to reach email server.',
+    };
+  }
+}
 
 async function getBearerHeader(): Promise<Record<string, string>> {
   try {
@@ -136,22 +246,22 @@ export function getDeviceDetectorInfo(): {
 
 export async function fetchPublicEmailStatus(): Promise<{
   smtpConfigured: boolean;
+  backendReachable: boolean;
   source: 'env' | 'saved' | 'none';
 }> {
-  try {
-    const res = await fetch('/api/auth/email-status');
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      smtpConfigured?: boolean;
-      source?: 'env' | 'saved' | 'none';
-    };
-    return {
-      smtpConfigured: Boolean(json.smtpConfigured),
-      source: json.source || 'none',
-    };
-  } catch {
-    return { smtpConfigured: false, source: 'none' };
+  const result = await fetchEmailApiJson<{
+    ok?: boolean;
+    smtpConfigured?: boolean;
+    source?: 'env' | 'saved' | 'none';
+  }>('/api/auth/email-status');
+  if (!result.data) {
+    return { smtpConfigured: false, backendReachable: false, source: 'none' };
   }
+  return {
+    smtpConfigured: Boolean(result.data.smtpConfigured),
+    backendReachable: Boolean(result.ok && result.data.ok),
+    source: result.data.source || 'none',
+  };
 }
 
 export async function triggerLoginDetector(params?: {
@@ -168,12 +278,22 @@ export async function triggerLoginDetector(params?: {
   emailMode?: string;
   emailError?: string | null;
   previewUrl?: string | null;
+  isStaticHostOffline?: boolean;
 }> {
   try {
     const headers = await getBearerHeader();
     if (!headers.Authorization) return { ok: false };
     const device = getDeviceDetectorInfo();
-    const res = await fetch('/api/auth/login-alert', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      isNewDevice?: boolean;
+      deviceLabel?: string;
+      locationLabel?: string;
+      emailSent?: boolean;
+      emailMode?: string;
+      emailError?: string | null;
+      previewUrl?: string | null;
+    }>('/api/auth/login-alert', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -189,16 +309,7 @@ export async function triggerLoginDetector(params?: {
         forceTest: Boolean(params?.forceTest),
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      isNewDevice?: boolean;
-      deviceLabel?: string;
-      locationLabel?: string;
-      emailSent?: boolean;
-      emailMode?: string;
-      emailError?: string | null;
-      previewUrl?: string | null;
-    };
+    const json = res.data || {};
     return {
       ok: Boolean(res.ok && json.ok),
       isNewDevice: json.isNewDevice,
@@ -206,8 +317,9 @@ export async function triggerLoginDetector(params?: {
       locationLabel: json.locationLabel,
       emailSent: json.emailSent,
       emailMode: json.emailMode,
-      emailError: json.emailError || null,
+      emailError: json.emailError || res.error || null,
       previewUrl: json.previewUrl || null,
+      isStaticHostOffline: res.isStaticHostOffline,
     };
   } catch {
     return { ok: false };
@@ -230,7 +342,7 @@ export async function sendActivityHeartbeat(params: {
     const headers = await getBearerHeader();
     if (!headers.Authorization) return;
     sessionStorage.setItem(LAST_HEARTBEAT_KEY, String(Date.now()));
-    await fetch('/api/user/activity-heartbeat', {
+    await fetchEmailApiJson('/api/user/activity-heartbeat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -253,19 +365,19 @@ export async function previewLowervibeEmailTemplate(
   const localOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://lowervibemusic.web.app';
   const localRendered = renderLowervibeEmail({ origin: localOrigin, ...payload });
   try {
-    const res = await fetch('/api/email/preview', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(await getBearerHeader()),
-      },
-      body: JSON.stringify({ origin: localOrigin, ...payload }),
-    });
-    if (res.ok) {
-      const json = (await res.json()) as { ok?: boolean; rendered?: RenderedLowervibeEmail };
-      if (json.ok && json.rendered?.html) {
-        return json.rendered;
+    const res = await fetchEmailApiJson<{ ok?: boolean; rendered?: RenderedLowervibeEmail }>(
+      '/api/email/preview',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(await getBearerHeader()),
+        },
+        body: JSON.stringify({ origin: localOrigin, ...payload }),
       }
+    );
+    if (res.ok && res.data?.ok && res.data.rendered?.html) {
+      return res.data.rendered;
     }
   } catch {}
   return localRendered;
@@ -301,7 +413,14 @@ export async function sendLowervibeServiceEmail(params: {
       };
     }
 
-    const res = await fetch('/api/email/send-template', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
+      deliveredToInbox?: boolean;
+      previewUrl?: string | null;
+      rendered?: RenderedLowervibeEmail;
+      error?: string;
+    }>('/api/email/send-template', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -314,20 +433,13 @@ export async function sendLowervibeServiceEmail(params: {
       }),
     });
 
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
-      deliveredToInbox?: boolean;
-      previewUrl?: string | null;
-      rendered?: RenderedLowervibeEmail;
-      error?: string;
-    };
-
+    const json = res.data || {};
     if (!res.ok || !json.ok) {
       return {
         ok: false,
         mode: json.mode,
-        error: json.error || 'Could not dispatch service email.',
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Could not dispatch service email.',
         rendered: json.rendered || localRendered,
       };
     }
@@ -357,10 +469,17 @@ export async function sendSignupOtpEmail(params: {
   mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
   deliveredToInbox?: boolean;
   previewUrl?: string | null;
+  isStaticHostOffline?: boolean;
   error?: string;
 }> {
   try {
-    const res = await fetch('/api/auth/send-otp', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
+      deliveredToInbox?: boolean;
+      previewUrl?: string | null;
+      error?: string;
+    }>('/api/auth/send-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -369,18 +488,13 @@ export async function sendSignupOtpEmail(params: {
         language: params.language === 'ny' ? 'ny' : 'en',
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
-      deliveredToInbox?: boolean;
-      previewUrl?: string | null;
-      error?: string;
-    };
+    const json = res.data || {};
     if (!res.ok || !json.ok) {
       return {
         ok: false,
         mode: json.mode,
-        error: json.error || 'Could not send verification code email.',
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Could not send verification code email.',
       };
     }
     return {
@@ -400,9 +514,13 @@ export async function sendSignupOtpEmail(params: {
 export async function verifySignupOtpCode(params: {
   email: string;
   code: string;
-}): Promise<{ ok: boolean; verified: boolean; error?: string }> {
+}): Promise<{ ok: boolean; verified: boolean; isStaticHostOffline?: boolean; error?: string }> {
   try {
-    const res = await fetch('/api/auth/verify-otp', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      verified?: boolean;
+      error?: string;
+    }>('/api/auth/verify-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -410,16 +528,13 @@ export async function verifySignupOtpCode(params: {
         code: params.code.trim(),
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      verified?: boolean;
-      error?: string;
-    };
+    const json = res.data || {};
     if (!res.ok || !json.ok || !json.verified) {
       return {
         ok: false,
         verified: false,
-        error: json.error || 'Invalid or expired verification code.',
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Invalid or expired verification code.',
       };
     }
     return { ok: true, verified: true };
@@ -444,7 +559,12 @@ export async function sendSignupWelcomeEmail(params?: {
   try {
     const headers = await getBearerHeader();
     if (!headers.Authorization) return { ok: false };
-    const res = await fetch('/api/auth/send-welcome', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
+      deliveredToInbox?: boolean;
+      previewUrl?: string | null;
+    }>('/api/auth/send-welcome', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -455,12 +575,7 @@ export async function sendSignupWelcomeEmail(params?: {
         language: params?.language === 'ny' ? 'ny' : 'en',
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
-      deliveredToInbox?: boolean;
-      previewUrl?: string | null;
-    };
+    const json = res.data || {};
     return {
       ok: Boolean(res.ok && json.ok),
       mode: json.mode,
@@ -472,11 +587,28 @@ export async function sendSignupWelcomeEmail(params?: {
   }
 }
 
+export async function sendPasswordResetNoticeEmail(params: {
+  email: string;
+  language?: 'en' | 'ny';
+}): Promise<void> {
+  try {
+    await fetchEmailApiJson('/api/auth/send-password-reset-notice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: params.email.trim().toLowerCase(),
+        language: params.language === 'ny' ? 'ny' : 'en',
+      }),
+    });
+  } catch {}
+}
+
 export async function fetchAdminAuthEmailTemplates(): Promise<{
   ok: boolean;
   templates: AuthEmailTemplatesConfig;
   smtpConfigured: boolean;
   fromAddress: string;
+  isStaticHostOffline?: boolean;
   error?: string;
 }> {
   try {
@@ -490,23 +622,24 @@ export async function fetchAdminAuthEmailTemplates(): Promise<{
         error: 'Admin sign-in required.',
       };
     }
-    const res = await fetch('/api/admin/auth-email-templates', {
-      headers,
-    });
-    const json = (await res.json().catch(() => ({}))) as {
+    const res = await fetchEmailApiJson<{
       ok?: boolean;
       templates?: AuthEmailTemplatesConfig;
       smtpConfigured?: boolean;
       fromAddress?: string;
       error?: string;
-    };
+    }>('/api/admin/auth-email-templates', {
+      headers,
+    });
+    const json = res.data || {};
     if (!res.ok || !json.ok || !json.templates) {
       return {
         ok: false,
         templates: { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS },
         smtpConfigured: false,
         fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
-        error: json.error || 'Could not load auth email templates.',
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Could not load auth email templates.',
       };
     }
     return {
@@ -528,13 +661,22 @@ export async function fetchAdminAuthEmailTemplates(): Promise<{
 
 export async function saveAdminAuthEmailTemplates(
   templates: AuthEmailTemplatesConfig
-): Promise<{ ok: boolean; templates?: AuthEmailTemplatesConfig; error?: string }> {
+): Promise<{
+  ok: boolean;
+  templates?: AuthEmailTemplatesConfig;
+  isStaticHostOffline?: boolean;
+  error?: string;
+}> {
   try {
     const headers = await getBearerHeader();
     if (!headers.Authorization) {
       return { ok: false, error: 'Admin sign-in required.' };
     }
-    const res = await fetch('/api/admin/auth-email-templates', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      templates?: AuthEmailTemplatesConfig;
+      error?: string;
+    }>('/api/admin/auth-email-templates', {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -542,13 +684,13 @@ export async function saveAdminAuthEmailTemplates(
       },
       body: JSON.stringify({ templates }),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      templates?: AuthEmailTemplatesConfig;
-      error?: string;
-    };
+    const json = res.data || {};
     if (!res.ok || !json.ok || !json.templates) {
-      return { ok: false, error: json.error || 'Could not save auth email templates.' };
+      return {
+        ok: false,
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Could not save auth email templates.',
+      };
     }
     return { ok: true, templates: json.templates };
   } catch (err) {
@@ -574,8 +716,11 @@ export async function fetchAdminSmtpSettings(): Promise<AdminSmtpSettingsStatus>
         error: 'Admin sign-in required.',
       };
     }
-    const res = await fetch('/api/admin/smtp-settings', { headers });
-    const json = (await res.json().catch(() => ({}))) as Partial<AdminSmtpSettingsStatus>;
+    const res = await fetchEmailApiJson<Partial<AdminSmtpSettingsStatus>>(
+      '/api/admin/smtp-settings',
+      { headers }
+    );
+    const json = res.data || {};
     if (!res.ok || !json.ok) {
       return {
         ok: false,
@@ -585,7 +730,8 @@ export async function fetchAdminSmtpSettings(): Promise<AdminSmtpSettingsStatus>
         port: 465,
         userMasked: '',
         fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
-        error: json.error || 'Unable to load SMTP settings.',
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Unable to load SMTP settings.',
       };
     }
     return {
@@ -626,6 +772,7 @@ export async function saveAdminSmtpSettings(params: {
   verified?: boolean;
   userMasked?: string;
   fromAddress?: string;
+  isStaticHostOffline?: boolean;
   error?: string;
 }> {
   try {
@@ -633,7 +780,13 @@ export async function saveAdminSmtpSettings(params: {
     if (!headers.Authorization) {
       return { ok: false, error: 'Admin sign-in required.' };
     }
-    const res = await fetch('/api/admin/smtp-settings', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      verified?: boolean;
+      userMasked?: string;
+      fromAddress?: string;
+      error?: string;
+    }>('/api/admin/smtp-settings', {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -641,15 +794,14 @@ export async function saveAdminSmtpSettings(params: {
       },
       body: JSON.stringify(params),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      verified?: boolean;
-      userMasked?: string;
-      fromAddress?: string;
-      error?: string;
-    };
+    const json = res.data || {};
     if (!res.ok || !json.ok) {
-      return { ok: false, verified: false, error: json.error || 'SMTP verification failed.' };
+      return {
+        ok: false,
+        verified: false,
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'SMTP verification failed.',
+      };
     }
     return {
       ok: true,
@@ -670,9 +822,12 @@ export async function clearAdminSmtpSettings(): Promise<{ ok: boolean; error?: s
   try {
     const headers = await getBearerHeader();
     if (!headers.Authorization) return { ok: false, error: 'Admin sign-in required.' };
-    const res = await fetch('/api/admin/smtp-settings', { method: 'DELETE', headers });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-    return { ok: Boolean(res.ok && json.ok), error: json.error };
+    const res = await fetchEmailApiJson<{ ok?: boolean; error?: string }>(
+      '/api/admin/smtp-settings',
+      { method: 'DELETE', headers }
+    );
+    const json = res.data || {};
+    return { ok: Boolean(res.ok && json.ok), error: json.error || res.error };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Failed to clear SMTP settings.' };
   }
@@ -687,6 +842,7 @@ export async function sendAdminSmtpTest(params: {
   deliveredToGmail?: boolean;
   mode?: string;
   messageId?: string | null;
+  isStaticHostOffline?: boolean;
   error?: string | null;
 }> {
   try {
@@ -694,7 +850,13 @@ export async function sendAdminSmtpTest(params: {
     if (!headers.Authorization) {
       return { ok: false, error: 'Admin sign-in required.' };
     }
-    const res = await fetch('/api/admin/smtp-test', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      deliveredToGmail?: boolean;
+      mode?: string;
+      messageId?: string | null;
+      error?: string | null;
+    }>('/api/admin/smtp-test', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -702,19 +864,14 @@ export async function sendAdminSmtpTest(params: {
       },
       body: JSON.stringify(params),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      deliveredToGmail?: boolean;
-      mode?: string;
-      messageId?: string | null;
-      error?: string | null;
-    };
+    const json = res.data || {};
     return {
       ok: Boolean(res.ok && json.ok),
       deliveredToGmail: Boolean(json.deliveredToGmail),
       mode: json.mode,
       messageId: json.messageId || null,
-      error: json.error || (res.ok ? null : 'Real SMTP test failed.'),
+      isStaticHostOffline: res.isStaticHostOffline,
+      error: json.error || res.error || (res.ok ? null : 'Real SMTP test failed.'),
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'SMTP test failed.' };
@@ -739,8 +896,11 @@ export async function fetchAdminReminderEmailStatus(): Promise<ReminderEmailsAdm
         error: 'Admin sign-in required.',
       };
     }
-    const res = await fetch('/api/admin/reminder-emails', { headers });
-    const json = (await res.json().catch(() => ({}))) as Partial<ReminderEmailsAdminStatus>;
+    const res = await fetchEmailApiJson<Partial<ReminderEmailsAdminStatus>>(
+      '/api/admin/reminder-emails',
+      { headers }
+    );
+    const json = res.data || {};
     if (!res.ok || !json.ok) {
       return {
         ok: false,
@@ -753,7 +913,8 @@ export async function fetchAdminReminderEmailStatus(): Promise<ReminderEmailsAdm
         lastRunAt: null,
         lastRunSentCount: 0,
         totalSentCount: 0,
-        error: json.error || 'Unable to load reminder status.',
+        isStaticHostOffline: res.isStaticHostOffline,
+        error: json.error || res.error || 'Unable to load reminder status.',
       };
     }
     return json as ReminderEmailsAdminStatus;
@@ -778,13 +939,27 @@ export async function runAdminReminderEmails(params?: {
   force?: boolean;
   testTo?: string;
   language?: 'en' | 'ny';
-}): Promise<{ ok: boolean; sent?: number; checked?: number; errors?: number; error?: string | null }> {
+}): Promise<{
+  ok: boolean;
+  sent?: number;
+  checked?: number;
+  errors?: number;
+  isStaticHostOffline?: boolean;
+  error?: string | null;
+}> {
   try {
     const headers = await getBearerHeader();
     if (!headers.Authorization) {
       return { ok: false, error: 'Admin sign-in required.' };
     }
-    const res = await fetch('/api/admin/reminder-emails/run', {
+    const res = await fetchEmailApiJson<{
+      ok?: boolean;
+      sent?: number;
+      checked?: number;
+      errors?: number;
+      error?: string | null;
+      reason?: string;
+    }>('/api/admin/reminder-emails/run', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -792,20 +967,14 @@ export async function runAdminReminderEmails(params?: {
       },
       body: JSON.stringify(params || {}),
     });
-    const json = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      sent?: number;
-      checked?: number;
-      errors?: number;
-      error?: string | null;
-      reason?: string;
-    };
+    const json = res.data || {};
     return {
       ok: Boolean(res.ok && json.ok),
       sent: json.sent,
       checked: json.checked,
       errors: json.errors,
-      error: json.error || json.reason || null,
+      isStaticHostOffline: res.isStaticHostOffline,
+      error: json.error || json.reason || res.error || null,
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Reminder dispatch failed.' };

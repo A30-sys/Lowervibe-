@@ -23,4 +23,5 @@ Thumbs.db
 coverage/
 .firebase/
 *.tsbuildinfo
-
+public/assets/aistudio/Screenshot_*
+**/Screenshot_*

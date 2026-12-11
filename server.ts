@@ -5824,38 +5824,40 @@ async function startServer() {
       const cleanArtist = normalizeCleanArtist(artistName);
 
       // Server-side LRCLIB exact + search lookup (no blind AI audio guessing for unwritten songs)
-      if (cleanTitle && cleanArtist) {
+      if (cleanTitle) {
         try {
-          const getParams = new URLSearchParams({
-            artist_name: cleanArtist,
-            track_name: cleanTitle,
-          });
-          if (durationSeconds > 0) {
-            getParams.set('duration', String(Math.round(durationSeconds)));
-          }
-          const directRes = await fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
-            headers: { Accept: 'application/json', 'User-Agent': 'LOWERVIBE/2.0 (https://lowervibemusic.web.app)' },
-            signal: AbortSignal.timeout(4500),
-          });
-          if (directRes.ok) {
-            const directJson = (await directRes.json()) as {
-              syncedLyrics?: string | null;
-              plainLyrics?: string | null;
-            };
-            const lrcHit = directJson.syncedLyrics?.trim() || directJson.plainLyrics?.trim() || '';
-            if (lrcHit) {
-              setBoundedMapEntry(
-                lyricsResolveServerCache,
-                cacheKey,
-                { expiresAt: Date.now() + 12 * 60 * 60 * 1000, rawLyrics: lrcHit, source: 'lrclib' },
-                500
-              );
-              res.status(200).json({ ok: true, found: true, source: 'lrclib', rawLyrics: lrcHit });
-              return;
+          if (cleanArtist) {
+            const getParams = new URLSearchParams({
+              artist_name: cleanArtist,
+              track_name: cleanTitle,
+            });
+            if (durationSeconds > 0) {
+              getParams.set('duration', String(Math.round(durationSeconds)));
+            }
+            const directRes = await fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
+              headers: { Accept: 'application/json', 'User-Agent': 'LOWERVIBE/2.0 (https://lowervibemusic.web.app)' },
+              signal: AbortSignal.timeout(4500),
+            });
+            if (directRes.ok) {
+              const directJson = (await directRes.json()) as {
+                syncedLyrics?: string | null;
+                plainLyrics?: string | null;
+              };
+              const lrcHit = directJson.syncedLyrics?.trim() || directJson.plainLyrics?.trim() || '';
+              if (lrcHit) {
+                setBoundedMapEntry(
+                  lyricsResolveServerCache,
+                  cacheKey,
+                  { expiresAt: Date.now() + 12 * 60 * 60 * 1000, rawLyrics: lrcHit, source: 'lrclib' },
+                  500
+                );
+                res.status(200).json({ ok: true, found: true, source: 'lrclib', rawLyrics: lrcHit });
+                return;
+              }
             }
           }
 
-          const queries = [`${cleanArtist} ${cleanTitle}`, cleanTitle];
+          const queries = cleanArtist ? [`${cleanArtist} ${cleanTitle}`, cleanTitle] : [cleanTitle];
           for (const qText of queries) {
             const searchRes = await fetch(
               `https://lrclib.net/api/search?${new URLSearchParams({ q: qText }).toString()}`,
@@ -5885,7 +5887,7 @@ async function startServer() {
                 if (item.syncedLyrics?.trim()) score += 40;
                 if (it === tLower) score += 35;
                 else if (it.includes(tLower) || tLower.includes(it)) score += 18;
-                if (ia.includes(aLower) || aLower.includes(ia)) score += 28;
+                if (aLower && (ia.includes(aLower) || aLower.includes(ia))) score += 28;
                 if (durationSeconds > 0 && typeof item.duration === 'number' && Math.abs(item.duration - durationSeconds) <= 8) {
                   score += 15;
                 }
@@ -5893,7 +5895,8 @@ async function startServer() {
               })
               .sort((a, b) => b.score - a.score)[0];
 
-            if (best && best.score >= 38) {
+            const minScore = cleanArtist ? 38 : 48;
+            if (best && best.score >= minScore) {
               const lrcMatch = best.item.syncedLyrics?.trim() || best.item.plainLyrics?.trim() || '';
               if (lrcMatch) {
                 setBoundedMapEntry(

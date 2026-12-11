@@ -1031,49 +1031,49 @@ html.light .lv-founder-theme {
 
 .lv-lyric-active {
   opacity: 1;
-  color: #ffffff;
+  color: #000000;
   filter: blur(0px);
   transform: translate3d(0, 0, 0) scale(1.015);
 }
 
 .lv-lyric-past-1 {
-  opacity: 0.64;
-  color: rgba(196, 202, 232, 0.78);
-  filter: blur(0.65px);
+  opacity: 0.72;
+  color: rgba(10, 11, 10, 0.78);
+  filter: blur(0.45px);
   transform: translate3d(0, -2px, 0) scale(0.992);
 }
 
 .lv-lyric-past-2 {
-  opacity: 0.44;
-  color: rgba(164, 168, 208, 0.62);
-  filter: blur(1.45px);
+  opacity: 0.56;
+  color: rgba(10, 11, 10, 0.65);
+  filter: blur(0.95px);
   transform: translate3d(0, -3px, 0) scale(0.98);
 }
 
 .lv-lyric-past-far {
-  opacity: 0.28;
-  color: rgba(146, 150, 188, 0.48);
-  filter: blur(2.25px);
+  opacity: 0.42;
+  color: rgba(10, 11, 10, 0.55);
+  filter: blur(1.4px);
   transform: translate3d(0, -4px, 0) scale(0.97);
 }
 
 .lv-lyric-next-1 {
-  opacity: 0.9;
-  color: rgba(244, 248, 236, 0.94);
+  opacity: 0.94;
+  color: #0A0B0A;
   filter: blur(0px);
   transform: translate3d(0, 0, 0) scale(1);
 }
 
 .lv-lyric-next-2 {
-  opacity: 0.58;
-  color: rgba(236, 240, 238, 0.72);
+  opacity: 0.74;
+  color: rgba(10, 11, 10, 0.78);
   filter: blur(0px);
   transform: translate3d(0, 0, 0) scale(0.994);
 }
 
 .lv-lyric-next-far {
-  opacity: 0.36;
-  color: rgba(224, 228, 226, 0.52);
+  opacity: 0.56;
+  color: rgba(10, 11, 10, 0.62);
   filter: blur(0px);
   transform: translate3d(0, 0, 0) scale(0.986);
 }
@@ -1081,13 +1081,13 @@ html.light .lv-founder-theme {
 .lv-lyrics-active-card {
   background: linear-gradient(
     115deg,
-    rgba(198, 255, 61, 0.16) 0%,
-    rgba(139, 110, 255, 0.14) 55%,
-    rgba(255, 255, 255, 0.06) 100%
+    rgba(198, 255, 61, 0.88) 0%,
+    rgba(198, 255, 61, 0.52) 55%,
+    rgba(255, 255, 255, 0.92) 100%
   );
   box-shadow:
-    0 14px 36px -12px rgba(0, 0, 0, 0.55),
-    0 0 28px -10px rgba(198, 255, 61, 0.28);
+    0 10px 26px -12px rgba(10, 11, 10, 0.25),
+    0 0 18px -8px rgba(198, 255, 61, 0.45);
 }
 
 .lv-lyrics-translation {

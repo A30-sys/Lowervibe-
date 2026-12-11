@@ -430,6 +430,12 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           );
         } else if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
           setEmailPreviewUrl(otpRes.previewUrl);
+        } else if (otpRes.isStaticHostOffline) {
+          setInfo(
+            isNy
+              ? `Ulalo wotsimikizira watumizidwa ku ${cleanEmail}. Tsegulani imelo yanu ndikudina ulalowo.`
+              : `Verification link sent to ${cleanEmail}. Open your inbox and tap the verification link.`
+          );
         } else if (!otpRes.ok && otpRes.error) {
           setError(otpRes.error);
         }
@@ -532,6 +538,12 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           isNy
             ? 'SMTP sinayikidwebe. Tsegulani chithunzi cha imelo pansipa kuti muwone nambalayo.'
             : 'Custom SMTP is not connected yet — open the preview link below to read your code.'
+        );
+      } else if (otpRes?.isStaticHostOffline) {
+        setInfo(
+          isNy
+            ? 'Ulalo watsopano wotsimikizira watumizidwa ku imelo yanu.'
+            : 'A fresh verification link was sent to your inbox.'
         );
       } else {
         setInfo(

@@ -33,7 +33,7 @@ const BeatSymbolBadge: React.FC<{ isPlaying: boolean; size?: 'sm' | 'md' | 'lg' 
     <span
       aria-label="Beat playing"
       className={`inline-flex items-center justify-center select-none ${sizeClass} ${
-        isPlaying ? 'lv-beat-notes text-[#C6FF3D]' : 'lv-beat-notes-paused text-white/55'
+        isPlaying ? 'lv-beat-notes text-[#0A0B0A]' : 'lv-beat-notes-paused text-[#0A0B0A]/55'
       }`}
     >
       🎶
@@ -331,8 +331,8 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
         }`}
       >
         {isFetchingLyrics && !parsedLyrics.hasLyrics ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-3 text-white/75 text-xs">
-            <Loader2 className="w-6 h-6 animate-spin text-[#C6FF3D]" />
+          <div className="py-16 flex flex-col items-center justify-center gap-3 text-[#0A0B0A]/80 text-xs font-medium">
+            <Loader2 className="w-6 h-6 animate-spin text-[#000000]" />
             <span>{t('loading_lyrics', 'Finding synced lyrics...')}</span>
           </div>
         ) : !parsedLyrics.hasLyrics ? (
@@ -342,12 +342,12 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                 <BeatSymbolBadge isPlaying={isPlaying} size="lg" />
               </div>
             ) : (
-              <AlignLeft className="w-8 h-8 text-white/35 mx-auto" />
+              <AlignLeft className="w-8 h-8 text-[#0A0B0A]/45 mx-auto" />
             )}
-            <p className="text-sm font-bold text-white">
+            <p className="text-sm font-bold text-[#000000]">
               {t('no_lyrics_yet', 'Lyrics not added yet.')}
             </p>
-            <p className="text-xs text-white/60 max-w-xs mx-auto leading-relaxed">
+            <p className="text-xs text-[#0A0B0A]/75 max-w-xs mx-auto leading-relaxed">
               {isNy
                 ? 'Mawu enieni a nyimboyi akaikidwa ndi woimba, nsanja idzawayanjanitsa ndi beat ndi kuwaonetsa apa.'
                 : 'When the artist submits real lyrics, they sync automatically with the beat and appear here.'}
@@ -356,7 +356,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
               <button
                 type="button"
                 onClick={onRetryLyrics}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white cursor-pointer min-h-[44px]"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-black/5 hover:bg-black/10 border border-black/15 text-xs font-bold text-[#000000] cursor-pointer min-h-[44px]"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{t('try_again', 'Try again')}</span>
@@ -378,7 +378,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                   onSeekTo(parsedLyrics.lines[0].timeSeconds);
                 }}
                 aria-label="Jump to first sung lyric"
-                className="w-full flex items-center justify-center py-3.5 sm:py-4 rounded-[20px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors duration-200 cursor-pointer min-h-[56px]"
+                className="w-full flex items-center justify-center py-3.5 sm:py-4 rounded-[20px] bg-black/[0.04] hover:bg-black/[0.08] border border-black/10 transition-colors duration-200 cursor-pointer min-h-[56px]"
               >
                 <BeatSymbolBadge isPlaying={isPlaying} size="lg" />
               </button>
@@ -393,7 +393,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                 activeLyricIndex < 0
                   ? 'lv-lyric-next-1'
                   : isActiveLine
-                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-[#C6FF3D]/35'
+                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-[#0A0B0A]/25'
                   : isPast
                   ? distance === 1
                     ? 'lv-lyric-past-1 font-bold border border-transparent'
@@ -401,10 +401,10 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                     ? 'lv-lyric-past-2 font-bold border border-transparent'
                     : 'lv-lyric-past-far font-bold border border-transparent'
                   : distance === 1
-                  ? 'lv-lyric-next-1 font-bold border border-transparent hover:bg-white/[0.045]'
+                  ? 'lv-lyric-next-1 font-bold border border-transparent hover:bg-black/[0.045]'
                   : distance === 2
-                  ? 'lv-lyric-next-2 font-bold border border-transparent hover:bg-white/[0.04]'
-                  : 'lv-lyric-next-far font-bold border border-transparent hover:bg-white/[0.03]';
+                  ? 'lv-lyric-next-2 font-bold border border-transparent hover:bg-black/[0.04]'
+                  : 'lv-lyric-next-far font-bold border border-transparent hover:bg-black/[0.03]';
 
               return (
                 <button
@@ -437,10 +437,10 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                             <span
                               className={`lv-lyrics-word ${
                                 word.state === 'sung'
-                                  ? 'text-[#C6FF3D]'
+                                  ? 'text-[#000000] font-black'
                                   : word.state === 'active'
-                                  ? 'text-white -translate-y-[0.5px] drop-shadow-[0_0_12px_rgba(198,255,61,0.5)]'
-                                  : 'text-[#DCE3F7]/72'
+                                  ? 'text-[#000000] font-black underline decoration-[#0A0B0A]/45 decoration-2 underline-offset-4 -translate-y-[0.5px]'
+                                  : 'text-[#0A0B0A]/65'
                               }`}
                             >
                               {word.text}
@@ -455,14 +455,14 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                         )}
                       </span>
                     ) : (
-                      <span>{line.text}</span>
+                      <span className="text-[#000000]">{line.text}</span>
                     )}
                   </div>
 
                   {line.translation && (
                     <span
                       className={`lv-lyrics-translation text-xs sm:text-[13px] font-medium leading-relaxed ${
-                        isActiveLine ? 'text-[#C6FF3D]/95 opacity-100' : 'text-white/60 opacity-85'
+                        isActiveLine ? 'text-[#0A0B0A] opacity-95' : 'text-[#0A0B0A]/70 opacity-85'
                       }`}
                     >
                       {line.translation}
@@ -487,7 +487,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                 plainActiveIndex < 0
                   ? 'lv-lyric-next-1 font-semibold border border-transparent'
                   : isActivePlain
-                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-[#C6FF3D]/30'
+                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-[#0A0B0A]/25'
                   : isPastPlain
                   ? distPlain === 1
                     ? 'lv-lyric-past-1 font-semibold border border-transparent'
@@ -512,7 +512,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                     batterySaverActive ? '!filter-none' : ''
                   }`}
                 >
-                  <div className={isActivePlain ? 'text-[#C6FF3D]' : ''}>
+                  <div className={isActivePlain ? 'text-[#000000] font-black' : 'text-[#000000]'}>
                     {isBeatToken ? <BeatSymbolBadge isPlaying={isPlaying && isActivePlain} size="md" /> : line}
                   </div>
                 </div>

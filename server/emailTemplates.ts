@@ -934,27 +934,16 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
       </table>`
     : '';
 
-  const html = `<!doctype html>
-<html lang="${data.isNy ? 'ny' : 'en'}">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="color-scheme" content="light" />
-  <meta name="supported-color-schemes" content="light" />
-  <title>${escapeEmailHtml(data.subject)}</title>
-</head>
-<body style="margin:0;padding:0;background:#F2F4F0;color:#111612;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeEmailHtml(data.preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F2F4F0;padding:28px 12px;">
+  const bodyContentTable = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#F2F4F0" style="background-color:#F2F4F0;padding:28px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111612;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#FFFFFF;border:1px solid #DCE2D8;border-radius:18px;overflow:hidden;box-shadow:0 6px 24px rgba(13,18,14,0.06);">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#FFFFFF" style="max-width:560px;background-color:#FFFFFF;border:1px solid #DCE2D8;border-radius:18px;overflow:hidden;box-shadow:0 6px 24px rgba(13,18,14,0.06);">
           <tr>
-            <td style="padding:20px 28px;background:#0D120E;border-bottom:3px solid ${data.accentHex};">
+            <td bgcolor="#0D120E" style="padding:20px 28px;background-color:#0D120E;border-bottom:3px solid ${data.accentHex};">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="vertical-align:middle;">
-                    <span style="display:inline-block;padding:5px 11px;border-radius:8px;background:${data.accentHex};color:${data.accentContrast};font-weight:900;font-size:12px;letter-spacing:0.12em;">LOWERVIBE</span>
+                    <span style="display:inline-block;padding:5px 11px;border-radius:8px;background-color:${data.accentHex};color:${data.accentContrast};font-weight:900;font-size:12px;letter-spacing:0.12em;">LOWERVIBE</span>
                   </td>
                   <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;letter-spacing:0.08em;color:#D6DDD4;text-transform:uppercase;">
                     ${escapeEmailHtml(data.eyebrow)}
@@ -981,7 +970,7 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
             </td>
           </tr>
           <tr>
-            <td style="padding:18px 28px;background:#F7F9F6;border-top:1px solid #E3E8E0;font-size:11px;line-height:1.6;color:#687369;">
+            <td bgcolor="#F7F9F6" style="padding:18px 28px;background-color:#F7F9F6;border-top:1px solid #E3E8E0;font-size:11px;line-height:1.6;color:#687369;">
               <div>${escapeEmailHtml(data.footerNote)}</div>
               <div style="margin-top:4px;">&copy; ${year} LOWERVIBE Media House &middot; Trusted Independent Music Platform</div>
             </td>
@@ -989,7 +978,22 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
         </table>
       </td>
     </tr>
-  </table>
+  </table>`;
+
+  const html = input.firebasePlaceholderMode
+    ? bodyContentTable
+    : `<!doctype html>
+<html lang="${data.isNy ? 'ny' : 'en'}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <meta name="supported-color-schemes" content="light" />
+  <title>${escapeEmailHtml(data.subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#F2F4F0;color:#111612;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeEmailHtml(data.preheader)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+  ${bodyContentTable}
 </body>
 </html>`;
 

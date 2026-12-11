@@ -135,12 +135,14 @@ import {
   fetchAdminAuthEmailTemplates,
   fetchAdminReminderEmailStatus,
   fetchAdminSmtpSettings,
+  getSavedEmailBackendUrl,
   ReminderEmailsAdminStatus,
   runAdminReminderEmails,
   saveAdminAuthEmailTemplates,
   saveAdminSmtpSettings,
   sendAdminSmtpTest,
   sendLowervibeServiceEmail,
+  setSavedEmailBackendUrl,
 } from '../services/emailService';
 import {
   AuthEmailTemplateId,
@@ -391,6 +393,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [reminderTestEmail, setReminderTestEmail] = useState('');
   const [isRunningReminders, setIsRunningReminders] = useState(false);
   const [reminderFeedback, setReminderFeedback] = useState<string | null>(null);
+  const [emailBackendUrlInput, setEmailBackendUrlInput] = useState(() => getSavedEmailBackendUrl());
+  const [isConnectingEmailBackend, setIsConnectingEmailBackend] = useState(false);
 
   const isVerifiedAdminSession = Boolean(
     isVerifiedAdminGoogleSession(auth.currentUser) && (auth.currentUser?.emailVerified || emailVerified)
@@ -421,6 +425,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         if (smtpRes.host) setSmtpHostInput(smtpRes.host);
         if (smtpRes.port) setSmtpPortInput(String(smtpRes.port));
         if (smtpRes.fromAddress) setSmtpFromInput(smtpRes.fromAddress);
+      } else {
+        setSmtpStatus(smtpRes);
       }
       if (remRes.ok) {
         setReminderStatus(remRes);
@@ -2167,6 +2173,60 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   </div>
                 )}
 
+                {(smtpStatus?.isStaticHostOffline || authEmailLoadError?.includes('static Firebase Hosting')) && (
+                  <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--danger)]/40 text-xs text-[var(--text)] space-y-2.5">
+                    <div className="space-y-1">
+                      <div className="font-bold text-[var(--danger)]">
+                        Email Backend (/api) Not Active on Static Firebase Hosting
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        Firebase Hosting serves static files only, so OTP codes, Login Detector alerts, Gmail SMTP saving, and 72h reminders need your Express server (<span className="font-mono">npm start</span>) or a hosted Node URL below. Firebase Console&apos;s <span className="font-mono">%LINK%</span> emails still work automatically once pasted in Step 2!
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="url"
+                        value={emailBackendUrlInput}
+                        onChange={(e) => setEmailBackendUrlInput(e.target.value)}
+                        placeholder="https://your-lowervibe-server.example.com"
+                        aria-label="Live Email Backend Server URL"
+                        className="flex-1 min-w-[220px] px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isConnectingEmailBackend}
+                        onClick={async () => {
+                          setSavedEmailBackendUrl(emailBackendUrlInput);
+                          setIsConnectingEmailBackend(true);
+                          const [tmplRes, smtpRes, remRes] = await Promise.all([
+                            fetchAdminAuthEmailTemplates(),
+                            fetchAdminSmtpSettings(),
+                            fetchAdminReminderEmailStatus(),
+                          ]);
+                          setIsConnectingEmailBackend(false);
+                          if (tmplRes.ok) {
+                            setAuthEmailTemplates(tmplRes.templates);
+                            setAuthEmailSmtpConfigured(tmplRes.smtpConfigured);
+                            setAuthEmailLoadError(null);
+                          } else {
+                            setAuthEmailLoadError(tmplRes.error || 'Could not reach email backend.');
+                          }
+                          setSmtpStatus(smtpRes);
+                          if (remRes.ok) setReminderStatus(remRes);
+                          showToast(
+                            tmplRes.ok
+                              ? 'Connected to live email backend!'
+                              : 'Could not reach /api on that URL yet.'
+                          );
+                        }}
+                        className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        {isConnectingEmailBackend ? 'Checking...' : 'Connect & Refresh'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Live Gmail / SMTP Connection Panel */}
                 {showSmtpSetup && (
                   <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-strong)] space-y-4 lv-fade-slide-up">
@@ -2561,6 +2621,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         Open Firebase Console → Authentication → Templates, switch Email Verification &amp; Password Reset to HTML, paste the <span className="font-mono">%LINK%</span> templates, and set Action URL to <span className="font-mono">{origin}/auth/action</span>.
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cfg = authEmailTemplates.otp_verification;
+                            const htmlOut = renderLowervibeEmail({
+                              templateId: 'otp_verification',
+                              origin,
+                              recipientName: 'Listener',
+                              recipientEmail: '%EMAIL%',
+                              eyebrow: cfg.eyebrow,
+                              subject: 'Verify your LOWERVIBE email',
+                              headline: 'Verify your LOWERVIBE email',
+                              bodyParagraphs: [
+                                'Tap the secure verification button below to confirm your email address and unlock your LOWERVIBE account.',
+                              ],
+                              ctaLabel: 'Verify My Email',
+                              ctaUrl: '/',
+                              securityNote: cfg.securityNote,
+                              footerNote: cfg.footerNote,
+                              accentHex: sanitizeHexColor(cfg.accentHex, '#C6FF4A'),
+                              firebasePlaceholderMode: true,
+                            });
+                            navigator.clipboard?.writeText(htmlOut.html).catch(() => {});
+                            showToast('Copied Email Verification %LINK% HTML for Firebase Console.');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/40 hover:border-[var(--accent)] text-[10px] font-bold text-[var(--accent-text)] cursor-pointer"
+                        >
+                          Copy Verify %LINK% HTML
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
