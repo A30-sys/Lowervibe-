@@ -656,18 +656,18 @@ export const TrackPublicPageView: React.FC = () => {
       </div>
 
       {/* Synced Lyrics Section */}
-      {(publicParsedLyrics.hasLyrics || isFetchingPublicLyrics) && (
-        <div className="rounded-[26px] bg-[#111312] border border-white/10 p-4 sm:p-5 h-[clamp(260px,52dvh,500px)] flex flex-col gap-3 shadow-sm">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 shrink-0">
-            <div className="flex items-center gap-2 text-xs font-bold text-white min-w-0">
-              <AlignLeft className="w-4 h-4 text-[#C6FF3D] shrink-0" />
+      {((publicParsedLyrics.isSynced && publicParsedLyrics.lines.length > 0) || isFetchingPublicLyrics) && (
+        <div className="rounded-[26px] bg-[#F4F5F3] text-[#0A0B0A] border border-black/15 p-4 sm:p-5 h-[clamp(260px,52dvh,500px)] flex flex-col gap-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-black/10 shrink-0">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#000000] min-w-0">
+              <AlignLeft className="w-4 h-4 text-[#0A0B0A] shrink-0" />
               <span className="truncate">
                 {publicParsedLyrics.isSynced
                   ? t('synced_lyrics', 'Synced Lyrics')
                   : t('lyrics', 'Lyrics')}
               </span>
             </div>
-            {!isCurrent && publicParsedLyrics.hasLyrics && (
+            {!isCurrent && publicParsedLyrics.isSynced && publicParsedLyrics.lines.length > 0 && (
               <button
                 type="button"
                 onClick={handlePlayToggle}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   applySwUpdate,
   getDeferredInstallPrompt,
+  getInstallBrowserKind,
   getStoredInstalledFlags,
   initEarlyPwaInstallCapture,
   isAndroidDevice,
@@ -20,6 +21,7 @@ export function usePWAInstall() {
   const [swUpdateReady, setSwUpdateReady] = useState<boolean>(() => isSwUpdateAvailable());
   const [isIOS] = useState<boolean>(() => isIOSDevice());
   const [isAndroid] = useState<boolean>(() => isAndroidDevice());
+  const [browserKind] = useState(() => getInstallBrowserKind());
 
   useEffect(() => {
     initEarlyPwaInstallCapture();
@@ -48,6 +50,7 @@ export function usePWAInstall() {
     isCreatorStandalone: flags.isCreatorStandalone,
     isIOS,
     isAndroid,
+    browserKind,
     swUpdateReady,
     install,
     applyUpdate: applySwUpdate,

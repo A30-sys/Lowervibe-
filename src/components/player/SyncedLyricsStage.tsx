@@ -183,35 +183,12 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
     return gap >= 7.5 && effectiveTime - current.timeSeconds > estimatedSingDuration;
   }, [parsedLyrics, activeLyricIndex, effectiveTime]);
 
-  const plainActiveIndex = useMemo(() => {
-    if (parsedLyrics.isSynced || !parsedLyrics.hasLyrics || parsedLyrics.plainLines.length === 0) {
-      return -1;
-    }
-    const total = parsedLyrics.plainLines.length;
-    const safeDur = Math.max(1, duration || 180);
-    const ratio = Math.max(0, Math.min(0.999, effectiveTime / safeDur));
-    return Math.min(total - 1, Math.floor(ratio * total));
-  }, [parsedLyrics, effectiveTime, duration]);
-
-  const registerLineRef = useCallback(
-    (idx: number) => (node: HTMLElement | null) => {
-      if (node) {
-        lineRefs.current.set(idx, node);
-      } else {
-        lineRefs.current.delete(idx);
-      }
-    },
-    []
-  );
-
-  // Frame-rate-independent (60Hz/120Hz/144Hz) exponential smooth scroll using viewport-accurate rects
   const scrollToActiveLine = useCallback(
     (instant = false) => {
       const container = scrollContainerRef.current;
-      const targetIdx = parsedLyrics.isSynced ? activeLyricIndex : plainActiveIndex;
-      if (!container || targetIdx < 0) return;
+      if (!container || !parsedLyrics.isSynced || activeLyricIndex < 0) return;
 
-      const targetEl = lineRefs.current.get(targetIdx);
+      const targetEl = lineRefs.current.get(activeLyricIndex);
       if (!targetEl) return;
 
       const containerRect = container.getBoundingClientRect();
@@ -253,21 +230,21 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
           return;
         }
 
-        // Smooth exponential decay consistent across 60Hz, 120Hz, and 144Hz screens
-        const factor = 1 - Math.exp(-9.5 * dt);
+        // Silky exponential glide across 60Hz, 120Hz, and 144Hz screens
+        const factor = 1 - Math.exp(-8.5 * dt);
         el.scrollTop = curr + diff * factor;
         scrollAnimRafRef.current = window.requestAnimationFrame(animateStep);
       };
 
       scrollAnimRafRef.current = window.requestAnimationFrame(animateStep);
     },
-    [parsedLyrics.isSynced, activeLyricIndex, plainActiveIndex, batterySaverActive, variant]
+    [parsedLyrics.isSynced, activeLyricIndex, batterySaverActive, variant]
   );
 
   useEffect(() => {
     if (manualScrollPaused) return;
     scrollToActiveLine(false);
-  }, [activeLyricIndex, plainActiveIndex, manualScrollPaused, scrollToActiveLine, parsedLyrics.lines.length]);
+  }, [activeLyricIndex, manualScrollPaused, scrollToActiveLine, parsedLyrics.lines.length]);
 
   // Keep active lyric centered across mobile orientation switches, browser bar resizes, & desktop splits
   useEffect(() => {
@@ -316,7 +293,8 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
   }, []);
 
   const isExpanded = variant === 'expanded';
-  const showBeatIntroCue = parsedLyrics.isSynced && activeLyricIndex < 0 && parsedLyrics.lines.length > 0;
+  const hasSyncedLyrics = parsedLyrics.isSynced && parsedLyrics.lines.length > 0;
+  const showBeatIntroCue = hasSyncedLyrics && activeLyricIndex < 0;
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col lv-lyrics-stage-enter">
@@ -330,12 +308,12 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
             : 'px-0.5 sm:px-1.5 space-y-1.5 sm:space-y-2'
         }`}
       >
-        {isFetchingLyrics && !parsedLyrics.hasLyrics ? (
+        {isFetchingLyrics && !hasSyncedLyrics ? (
           <div className="py-16 flex flex-col items-center justify-center gap-3 text-[#0A0B0A]/80 text-xs font-medium">
             <Loader2 className="w-6 h-6 animate-spin text-[#000000]" />
             <span>{t('loading_lyrics', 'Finding synced lyrics...')}</span>
           </div>
-        ) : !parsedLyrics.hasLyrics ? (
+        ) : !hasSyncedLyrics ? (
           <div className="py-10 sm:py-12 px-4 text-center space-y-3.5">
             {isPlaying ? (
               <div className="py-2 flex items-center justify-center">
@@ -349,8 +327,8 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
             </p>
             <p className="text-xs text-[#0A0B0A]/75 max-w-xs mx-auto leading-relaxed">
               {isNy
-                ? 'Mawu enieni a nyimboyi akaikidwa ndi woimba, nsanja idzawayanjanitsa ndi beat ndi kuwaonetsa apa.'
-                : 'When the artist submits real lyrics, they sync automatically with the beat and appear here.'}
+                ? 'Mawu enieni ogwirizana ndi nyimboyi akaikidwa ndi woimba kapena kutsimikiziridwa, adzaonekera apa.'
+                : 'Only verified time-synced lyrics appear here automatically when available.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
@@ -363,7 +341,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
               </button>
             </div>
           </div>
-        ) : parsedLyrics.isSynced ? (
+        ) : (
           <>
             {/* Top breathing zone so line 1 rests cleanly inside the reading focal area */}
             <div className="h-6 sm:h-10 shrink-0 pointer-events-none" aria-hidden="true" />
@@ -389,11 +367,13 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
               const isPast = activeLyricIndex >= 0 && idx < activeLyricIndex;
               const isBeatLine = Boolean(line.isInstrumental);
               const distance = activeLyricIndex >= 0 ? Math.abs(idx - activeLyricIndex) : idx + 1;
+              const sweepPercent =
+                isActiveLine && activeLineTiming ? Math.round(activeLineTiming.lineProgress * 100) : 0;
               const stateClass =
                 activeLyricIndex < 0
                   ? 'lv-lyric-next-1'
                   : isActiveLine
-                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-[#0A0B0A]/25'
+                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-blue-400/50'
                   : isPast
                   ? distance === 1
                     ? 'lv-lyric-past-1 font-bold border border-transparent'
@@ -409,7 +389,13 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
               return (
                 <button
                   key={`${idx}-${line.timeSeconds}`}
-                  ref={registerLineRef(idx) as React.RefCallback<HTMLButtonElement>}
+                  ref={(node) => {
+                    if (node) {
+                      lineRefs.current.set(idx, node);
+                    } else {
+                      lineRefs.current.delete(idx);
+                    }
+                  }}
                   type="button"
                   onClick={() => {
                     triggerHaptic('tap');
@@ -417,7 +403,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                     setManualScrollPaused(false);
                     onSeekTo(line.timeSeconds);
                   }}
-                  className={`lv-lyrics-line group flex flex-col gap-1 w-full text-left cursor-pointer px-3 sm:px-4 md:px-5 py-2.5 sm:py-3.5 rounded-[18px] sm:rounded-[22px] min-h-[46px] break-words ${
+                  className={`lv-lyrics-line group relative overflow-hidden flex flex-col gap-1 w-full text-left cursor-pointer px-3 sm:px-4 md:px-5 py-2.5 sm:py-3.5 rounded-[18px] sm:rounded-[22px] min-h-[46px] break-words ${
                     isExpanded
                       ? 'text-[clamp(1.04rem,4vw,1.42rem)] leading-[1.44]'
                       : 'text-[clamp(0.94rem,3.2vw,1.18rem)] leading-[1.5]'
@@ -425,7 +411,22 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                     batterySaverActive ? '!filter-none' : ''
                   }`}
                 >
-                  <div className="w-full min-w-0">
+                  {isActiveLine && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 -left-1/3 w-2/3 lv-lyric-blue-shadow-beam"
+                      style={{
+                        transform: `translate3d(${sweepPercent * 1.45}%, 0, 0)`,
+                      }}
+                    />
+                  )}
+
+                  <div
+                    key={isActiveLine ? `jump-${idx}-${activeLyricIndex}` : `idle-${idx}`}
+                    className={`relative z-10 w-full min-w-0 ${
+                      isActiveLine && !batterySaverActive ? 'lv-lyric-line-jump' : ''
+                    }`}
+                  >
                     {isBeatLine ? (
                       <div className="py-1 flex items-center gap-2">
                         <BeatSymbolBadge isPlaying={isPlaying && isActiveLine} size="md" />
@@ -437,10 +438,10 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                             <span
                               className={`lv-lyrics-word ${
                                 word.state === 'sung'
-                                  ? 'text-[#000000] font-black'
+                                  ? 'text-[#000000] font-black lv-lyrics-word-sung'
                                   : word.state === 'active'
-                                  ? 'text-[#000000] font-black underline decoration-[#0A0B0A]/45 decoration-2 underline-offset-4 -translate-y-[0.5px]'
-                                  : 'text-[#0A0B0A]/65'
+                                  ? 'text-[#000000] font-black lv-lyrics-word-active'
+                                  : 'text-[#0A0B0A]/62'
                               }`}
                             >
                               {word.text}
@@ -461,7 +462,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
 
                   {line.translation && (
                     <span
-                      className={`lv-lyrics-translation text-xs sm:text-[13px] font-medium leading-relaxed ${
+                      className={`relative z-10 lv-lyrics-translation text-xs sm:text-[13px] font-medium leading-relaxed ${
                         isActiveLine ? 'text-[#0A0B0A] opacity-95' : 'text-[#0A0B0A]/70 opacity-85'
                       }`}
                     >
@@ -475,55 +476,10 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
             {/* Bottom breathing zone so the final verse centers smoothly on any device */}
             <div className="h-24 sm:h-36 shrink-0 pointer-events-none" aria-hidden="true" />
           </>
-        ) : (
-          <>
-            <div className="h-4 sm:h-8 shrink-0 pointer-events-none" aria-hidden="true" />
-            {parsedLyrics.plainLines.map((line, idx) => {
-              const isActivePlain = idx === plainActiveIndex;
-              const isPastPlain = plainActiveIndex >= 0 && idx < plainActiveIndex;
-              const isBeatToken = line.trim() === '🎶';
-              const distPlain = plainActiveIndex >= 0 ? Math.abs(idx - plainActiveIndex) : idx + 1;
-              const plainStateClass =
-                plainActiveIndex < 0
-                  ? 'lv-lyric-next-1 font-semibold border border-transparent'
-                  : isActivePlain
-                  ? 'lv-lyric-active lv-lyrics-active-card font-extrabold border border-[#0A0B0A]/25'
-                  : isPastPlain
-                  ? distPlain === 1
-                    ? 'lv-lyric-past-1 font-semibold border border-transparent'
-                    : distPlain === 2
-                    ? 'lv-lyric-past-2 font-semibold border border-transparent'
-                    : 'lv-lyric-past-far font-semibold border border-transparent'
-                  : distPlain === 1
-                  ? 'lv-lyric-next-1 font-semibold border border-transparent'
-                  : distPlain === 2
-                  ? 'lv-lyric-next-2 font-semibold border border-transparent'
-                  : 'lv-lyric-next-far font-semibold border border-transparent';
-
-              return (
-                <div
-                  key={`${idx}-${line.slice(0, 12)}`}
-                  ref={registerLineRef(idx) as React.RefCallback<HTMLDivElement>}
-                  className={`lv-lyrics-line leading-[1.5] px-3 sm:px-4 md:px-5 py-2.5 sm:py-3 rounded-[18px] sm:rounded-[22px] flex flex-col gap-1 break-words ${
-                    isExpanded
-                      ? 'text-[clamp(1.04rem,4vw,1.42rem)]'
-                      : 'text-[clamp(0.94rem,3.2vw,1.18rem)]'
-                  } ${plainStateClass} ${
-                    batterySaverActive ? '!filter-none' : ''
-                  }`}
-                >
-                  <div className={isActivePlain ? 'text-[#000000] font-black' : 'text-[#000000]'}>
-                    {isBeatToken ? <BeatSymbolBadge isPlaying={isPlaying && isActivePlain} size="md" /> : line}
-                  </div>
-                </div>
-              );
-            })}
-            <div className="h-20 sm:h-28 shrink-0 pointer-events-none" aria-hidden="true" />
-          </>
         )}
       </div>
 
-      {manualScrollPaused && (parsedLyrics.isSynced ? activeLyricIndex >= 0 : plainActiveIndex >= 0) && (
+      {manualScrollPaused && hasSyncedLyrics && activeLyricIndex >= 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center z-20 lv-lyrics-stage-enter">
           <button
             type="button"

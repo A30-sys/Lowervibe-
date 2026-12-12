@@ -7,6 +7,7 @@ import {
   setPersistence,
 } from 'firebase/auth';
 import {
+  disableNetwork,
   doc,
   enableNetwork,
   Firestore,
@@ -26,7 +27,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       },
@@ -237,12 +238,17 @@ export function resetFirestoreQuotaCooldown(): void {
 }
 
 /**
- * Re-enables Firestore network transport only when recovering from an offline state
+ * Syncs Firestore network transport with browser connectivity so offline sessions
+ * never hang for 10s waiting on Watch/Get requests and cleanly reconnect on recovery.
  */
 if (typeof window !== 'undefined') {
   let wasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (wasOffline) {
+    disableNetwork(db).catch(() => {});
+  }
   window.addEventListener('offline', () => {
     wasOffline = true;
+    disableNetwork(db).catch(() => {});
   });
   window.addEventListener('online', () => {
     if (wasOffline) {

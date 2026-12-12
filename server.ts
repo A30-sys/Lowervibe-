@@ -5796,7 +5796,7 @@ async function startServer() {
         return;
       }
 
-      const cacheKey = `${trackId || `${artistName}::${title}`}|lrclib`;
+      const cacheKey = `v3|${trackId || `${artistName}::${title}`}|lrclib`;
       const cached = lyricsResolveServerCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
         res.status(200).json({
@@ -5841,10 +5841,9 @@ async function startServer() {
             if (directRes.ok) {
               const directJson = (await directRes.json()) as {
                 syncedLyrics?: string | null;
-                plainLyrics?: string | null;
               };
-              const lrcHit = directJson.syncedLyrics?.trim() || directJson.plainLyrics?.trim() || '';
-              if (lrcHit) {
+              const lrcHit = directJson.syncedLyrics?.trim() || '';
+              if (lrcHit && /\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/.test(lrcHit)) {
                 setBoundedMapEntry(
                   lyricsResolveServerCache,
                   cacheKey,
@@ -5872,33 +5871,34 @@ async function startServer() {
               artistName?: string;
               duration?: number;
               syncedLyrics?: string | null;
-              plainLyrics?: string | null;
             }>;
             if (!Array.isArray(list) || list.length === 0) continue;
 
             const tLower = cleanTitle.toLowerCase();
             const aLower = cleanArtist.toLowerCase();
             const best = list
-              .filter((item) => Boolean(item.syncedLyrics?.trim() || item.plainLyrics?.trim()))
+              .filter((item) => Boolean(item.syncedLyrics?.trim()))
               .map((item) => {
                 const it = (item.trackName || '').toLowerCase();
                 const ia = (item.artistName || '').toLowerCase();
-                let score = 0;
-                if (item.syncedLyrics?.trim()) score += 40;
+                let score = 40;
                 if (it === tLower) score += 35;
-                else if (it.includes(tLower) || tLower.includes(it)) score += 18;
-                if (aLower && (ia.includes(aLower) || aLower.includes(ia))) score += 28;
-                if (durationSeconds > 0 && typeof item.duration === 'number' && Math.abs(item.duration - durationSeconds) <= 8) {
+                else if (it.includes(tLower) || tLower.includes(it)) score += 16;
+                if (aLower) {
+                  if (ia.includes(aLower) || aLower.includes(ia)) score += 28;
+                  else score -= 25;
+                }
+                if (durationSeconds > 0 && typeof item.duration === 'number' && Math.abs(item.duration - durationSeconds) <= 6) {
                   score += 15;
                 }
                 return { item, score };
               })
               .sort((a, b) => b.score - a.score)[0];
 
-            const minScore = cleanArtist ? 38 : 48;
+            const minScore = cleanArtist ? 68 : 75;
             if (best && best.score >= minScore) {
-              const lrcMatch = best.item.syncedLyrics?.trim() || best.item.plainLyrics?.trim() || '';
-              if (lrcMatch) {
+              const lrcMatch = best.item.syncedLyrics?.trim() || '';
+              if (lrcMatch && /\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/.test(lrcMatch)) {
                 setBoundedMapEntry(
                   lyricsResolveServerCache,
                   cacheKey,

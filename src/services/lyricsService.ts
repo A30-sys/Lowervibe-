@@ -38,7 +38,7 @@ interface CachedLyricsEntry {
   cachedAt: number;
 }
 
-const CACHE_KEY = 'lowervibe_lyrics_cache_v2';
+const CACHE_KEY = 'lowervibe_lyrics_cache_v3';
 const FOUND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ITEMS = 60;
@@ -127,6 +127,14 @@ function cleanQueryArtist(artistName: string): string {
     .trim();
 }
 
+const EMPTY_PARSED_LYRICS: ParsedLyrics = {
+  hasLyrics: false,
+  isSynced: false,
+  lines: [],
+  plainLines: [],
+  metadata: {},
+};
+
 function buildResult(
   trackId: string,
   rawLyrics: string,
@@ -134,11 +142,19 @@ function buildResult(
   extra?: { detectedLanguage?: string; isChichewa?: boolean }
 ): ResolvedTrackLyrics {
   const parsed = parseLrc(rawLyrics);
+  if (!parsed.isSynced || parsed.lines.length === 0) {
+    return {
+      trackId,
+      rawLyrics: '',
+      parsed: EMPTY_PARSED_LYRICS,
+      source: 'none',
+    };
+  }
   return {
     trackId,
     rawLyrics,
     parsed,
-    source: parsed.hasLyrics ? source : 'none',
+    source,
     detectedLanguage: extra?.detectedLanguage,
     isChichewa: extra?.isChichewa,
   };
@@ -420,10 +436,11 @@ async function fetchFromLrclib(
       if (res.ok) {
         const data = (await res.json()) as {
           syncedLyrics?: string | null;
-          plainLyrics?: string | null;
         };
-        if (data.syncedLyrics?.trim()) return data.syncedLyrics.trim();
-        if (data.plainLyrics?.trim()) return data.plainLyrics.trim();
+        const syncedHit = data.syncedLyrics?.trim() || '';
+        if (syncedHit && parseLrc(syncedHit).isSynced) {
+          return syncedHit;
+        }
       }
     }
 
@@ -446,7 +463,6 @@ async function fetchFromLrclib(
         artistName?: string;
         duration?: number;
         syncedLyrics?: string | null;
-        plainLyrics?: string | null;
       }>;
 
       if (!Array.isArray(list) || list.length === 0) continue;
@@ -455,17 +471,19 @@ async function fetchFromLrclib(
       const targetArtistLower = cleanArtist.toLowerCase();
 
       const scored = list
-        .filter((item) => Boolean(item.syncedLyrics?.trim() || item.plainLyrics?.trim()))
+        .filter((item) => Boolean(item.syncedLyrics?.trim()))
         .map((item) => {
           const itemTitle = (item.trackName || '').toLowerCase();
           const itemArtist = (item.artistName || '').toLowerCase();
-          let score = 0;
-          if (item.syncedLyrics?.trim()) score += 40;
-          else if (item.plainLyrics?.trim()) score += 15;
+          let score = 40;
           if (itemTitle === targetTitleLower) score += 35;
-          else if (itemTitle.includes(targetTitleLower) || targetTitleLower.includes(itemTitle)) score += 18;
-          if (targetArtistLower && (itemArtist.includes(targetArtistLower) || targetArtistLower.includes(itemArtist))) {
-            score += 25;
+          else if (itemTitle.includes(targetTitleLower) || targetTitleLower.includes(itemTitle)) score += 16;
+          if (targetArtistLower) {
+            if (itemArtist.includes(targetArtistLower) || targetArtistLower.includes(itemArtist)) {
+              score += 28;
+            } else {
+              score -= 25;
+            }
           }
           if (
             track.durationSeconds > 0 &&
@@ -478,10 +496,11 @@ async function fetchFromLrclib(
         })
         .sort((a, b) => b.score - a.score);
 
-      const minScore = cleanArtist ? 35 : 48;
+      const minScore = cleanArtist ? 68 : 75;
       const best = scored[0];
-      if (best && best.score >= minScore) {
-        return best.item.syncedLyrics?.trim() || best.item.plainLyrics?.trim() || null;
+      const syncedCandidate = best?.item.syncedLyrics?.trim() || '';
+      if (best && best.score >= minScore && syncedCandidate && parseLrc(syncedCandidate).isSynced) {
+        return syncedCandidate;
       }
     }
 
@@ -555,20 +574,16 @@ export function getInstantCachedTrackLyrics(track?: Track | null): ResolvedTrack
   const localRaw = (track.lyrics || '').trim();
   const localParsed = parseLrc(localRaw);
 
-  if (localParsed.isSynced) {
+  if (localParsed.isSynced && localParsed.lines.length > 0) {
     return buildResult(track.id, localRaw, 'track');
   }
 
   const cached = getCachedEntry(track.id);
-  if (cached && cached.source !== 'none' && cached.rawLyrics) {
+  if (cached && cached.source !== 'none' && cached.rawLyrics && parseLrc(cached.rawLyrics).isSynced) {
     return buildResult(track.id, cached.rawLyrics, cached.source, {
       detectedLanguage: cached.detectedLanguage,
       isChichewa: cached.isChichewa,
     });
-  }
-
-  if (localParsed.hasLyrics) {
-    return buildResult(track.id, localRaw, 'track');
   }
 
   return null;
@@ -581,7 +596,7 @@ async function resolveTrackLyricsInternal(
   const localRaw = (track.lyrics || '').trim();
   const localParsed = parseLrc(localRaw);
 
-  if (localParsed.isSynced && !options?.forceRefresh) {
+  if (localParsed.isSynced && localParsed.lines.length > 0 && !options?.forceRefresh) {
     writeLocalCache(track.id, { rawLyrics: localRaw, source: 'track', cachedAt: Date.now() });
     return buildResult(track.id, localRaw, 'track');
   }
@@ -589,7 +604,7 @@ async function resolveTrackLyricsInternal(
   if (!options?.forceRefresh) {
     const cached = getCachedEntry(track.id);
     if (cached) {
-      if (cached.source !== 'none' && cached.rawLyrics) {
+      if (cached.source !== 'none' && cached.rawLyrics && parseLrc(cached.rawLyrics).isSynced) {
         return buildResult(track.id, cached.rawLyrics, cached.source, {
           detectedLanguage: cached.detectedLanguage,
           isChichewa: cached.isChichewa,
@@ -602,17 +617,17 @@ async function resolveTrackLyricsInternal(
   }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    if (localParsed.hasLyrics) {
-      if (!localParsed.isSynced && track.audioUrl) {
-        try {
-          const synced = await syncArtistLyricsToBeat({
-            lyrics: localRaw,
-            audioUrl: track.audioUrl,
-            title: track.title,
-            artistName: track.artistName,
-            durationSeconds: track.durationSeconds,
-            signal: options?.signal,
-          });
+    if (localParsed.hasLyrics && !localParsed.isSynced && track.audioUrl) {
+      try {
+        const synced = await syncArtistLyricsToBeat({
+          lyrics: localRaw,
+          audioUrl: track.audioUrl,
+          title: track.title,
+          artistName: track.artistName,
+          durationSeconds: track.durationSeconds,
+          signal: options?.signal,
+        });
+        if (parseLrc(synced.rawLyrics).isSynced) {
           writeLocalCache(track.id, {
             rawLyrics: synced.rawLyrics,
             source: 'beat_sync',
@@ -624,26 +639,25 @@ async function resolveTrackLyricsInternal(
             detectedLanguage: synced.detectedLanguage,
             isChichewa: synced.isChichewa,
           });
-        } catch {
-          // Fall back to plain artist lyrics below
         }
+      } catch {
+        // Never expose unsynced/non-certified lyrics
       }
-      return buildResult(track.id, localRaw, 'track');
     }
     return buildResult(track.id, '', 'none');
   }
 
-  // Check Firestore live document first so artist-written lyrics / synced LRC arrive immediately
+  // Check Firestore live document first so artist/admin synced LRC arrive immediately
   let firestoreRaw = '';
   try {
     const snap = await getDoc(doc(db, 'tracks', track.id));
     if (options?.signal?.aborted) {
-      return buildResult(track.id, localRaw, localParsed.hasLyrics ? 'track' : 'none');
+      return localParsed.isSynced ? buildResult(track.id, localRaw, 'track') : buildResult(track.id, '', 'none');
     }
     if (snap.exists()) {
       firestoreRaw = String((snap.data() as { lyrics?: unknown })?.lyrics || '').trim();
       const fsParsed = parseLrc(firestoreRaw);
-      if (fsParsed.isSynced) {
+      if (fsParsed.isSynced && fsParsed.lines.length > 0) {
         writeLocalCache(track.id, { rawLyrics: firestoreRaw, source: 'firestore', cachedAt: Date.now() });
         return buildResult(track.id, firestoreRaw, 'firestore');
       }
@@ -653,11 +667,11 @@ async function resolveTrackLyricsInternal(
   }
 
   if (options?.signal?.aborted) {
-    return buildResult(track.id, localRaw, localParsed.hasLyrics ? 'track' : 'none');
+    return localParsed.isSynced ? buildResult(track.id, localRaw, 'track') : buildResult(track.id, '', 'none');
   }
 
   // If the artist/admin already provided untimed lyrics (Chichewa or any language),
-  // detect where the beat & vocals start and sync their exact words cleanly!
+  // sync their exact words to the audio beat timeline — never return unsynced plain lines.
   const artistWrittenLyrics = firestoreRaw || localRaw;
   if (artistWrittenLyrics && parseLrc(artistWrittenLyrics).hasLyrics) {
     if (track.audioUrl) {
@@ -670,27 +684,27 @@ async function resolveTrackLyricsInternal(
           durationSeconds: track.durationSeconds,
           signal: options?.signal,
         });
-        writeLocalCache(track.id, {
-          rawLyrics: synced.rawLyrics,
-          source: 'beat_sync',
-          detectedLanguage: synced.detectedLanguage,
-          isChichewa: synced.isChichewa,
-          cachedAt: Date.now(),
-        });
-        return buildResult(track.id, synced.rawLyrics, 'beat_sync', {
-          detectedLanguage: synced.detectedLanguage,
-          isChichewa: synced.isChichewa,
-        });
+        if (parseLrc(synced.rawLyrics).isSynced) {
+          writeLocalCache(track.id, {
+            rawLyrics: synced.rawLyrics,
+            source: 'beat_sync',
+            detectedLanguage: synced.detectedLanguage,
+            isChichewa: synced.isChichewa,
+            cachedAt: Date.now(),
+          });
+          return buildResult(track.id, synced.rawLyrics, 'beat_sync', {
+            detectedLanguage: synced.detectedLanguage,
+            isChichewa: synced.isChichewa,
+          });
+        }
       } catch {
-        // Return plain artist text if sync aborts
+        // Do not leak untimed non-synced text
       }
     }
-    const source: LyricsSource = firestoreRaw ? 'firestore' : 'track';
-    writeLocalCache(track.id, { rawLyrics: artistWrittenLyrics, source, cachedAt: Date.now() });
-    return buildResult(track.id, artistWrittenLyrics, source);
+    return buildResult(track.id, '', 'none');
   }
 
-  // Run external LRCLIB + backend resolver concurrently to cut wait latency
+  // Run external LRCLIB + backend resolver concurrently — strictly accept synced LRC only
   const [externalLyrics, serverHit] = await Promise.all([
     fetchFromLrclib(track, options?.signal).catch(() => null),
     resolveFromBackend(track, options?.signal).catch(() => null),
@@ -702,20 +716,6 @@ async function resolveTrackLyricsInternal(
   }
 
   if (serverHit && parseLrc(serverHit.rawLyrics).isSynced) {
-    writeLocalCache(track.id, {
-      rawLyrics: serverHit.rawLyrics,
-      source: serverHit.source,
-      cachedAt: Date.now(),
-    });
-    return buildResult(track.id, serverHit.rawLyrics, serverHit.source);
-  }
-
-  if (externalLyrics) {
-    writeLocalCache(track.id, { rawLyrics: externalLyrics, source: 'lrclib', cachedAt: Date.now() });
-    return buildResult(track.id, externalLyrics, 'lrclib');
-  }
-
-  if (serverHit) {
     writeLocalCache(track.id, {
       rawLyrics: serverHit.rawLyrics,
       source: serverHit.source,

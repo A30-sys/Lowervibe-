@@ -164,13 +164,18 @@ export const FullscreenPlayerModal: React.FC = () => {
 
   const effectiveDuration = Math.max(duration || 0, currentTrack?.durationSeconds || 0);
 
+  const emptySyncedLyrics = useMemo(() => parseLrc(''), []);
   const localParsedLyrics = useMemo(() => parseLrc(currentTrack?.lyrics), [currentTrack?.lyrics]);
   const resolvedLyrics =
     activeTrackLyrics && activeTrackLyrics.trackId === currentTrack?.id ? activeTrackLyrics : null;
-  const parsedLyrics = resolvedLyrics ? resolvedLyrics.parsed : localParsedLyrics;
+  const parsedLyrics = resolvedLyrics
+    ? resolvedLyrics.parsed
+    : localParsedLyrics.isSynced
+    ? localParsedLyrics
+    : emptySyncedLyrics;
   const lyricsSource = resolvedLyrics
     ? resolvedLyrics.source
-    : localParsedLyrics.hasLyrics
+    : localParsedLyrics.isSynced
     ? 'track'
     : 'none';
 

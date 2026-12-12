@@ -14,6 +14,7 @@ declare global {
   interface Window {
     __lvDeferredInstallPrompt?: BeforeInstallPromptEvent | null;
     __lvAppInstalledEventFired?: boolean;
+    __lvCreatorInstalledEventFired?: boolean;
   }
 }
 
@@ -75,6 +76,37 @@ export function isAndroidDevice(): boolean {
   return /android/i.test(window.navigator.userAgent);
 }
 
+export type InstallBrowserKind =
+  | 'android_chrome'
+  | 'android_samsung'
+  | 'android_firefox'
+  | 'android_edge'
+  | 'android_browser'
+  | 'ios_safari'
+  | 'ios_other'
+  | 'desktop_chromium'
+  | 'desktop_other';
+
+export function getInstallBrowserKind(): InstallBrowserKind {
+  if (typeof window === 'undefined') return 'desktop_other';
+  const ua = window.navigator.userAgent;
+  if (isIOSDevice()) {
+    const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+    return isSafari ? 'ios_safari' : 'ios_other';
+  }
+  if (isAndroidDevice()) {
+    if (/SamsungBrowser/i.test(ua)) return 'android_samsung';
+    if (/Firefox|FxiOS/i.test(ua)) return 'android_firefox';
+    if (/EdgA|Edg\//i.test(ua)) return 'android_edge';
+    if (/Chrome|CriOS/i.test(ua)) return 'android_chrome';
+    return 'android_browser';
+  }
+  if (/Chrome|Edg\/|OPR\//i.test(ua)) {
+    return 'desktop_chromium';
+  }
+  return 'desktop_other';
+}
+
 export function getDeferredInstallPrompt(): BeforeInstallPromptEvent | null {
   if (typeof window === 'undefined') return null;
   return window.__lvDeferredInstallPrompt || null;
@@ -124,7 +156,8 @@ export function getStoredInstalledFlags(): {
 
   return {
     mainInstalled: isMainStandalone || storedMain || Boolean(window.__lvAppInstalledEventFired),
-    creatorInstalled: isCreatorStandalone || storedCreator,
+    creatorInstalled:
+      isCreatorStandalone || storedCreator || Boolean(window.__lvCreatorInstalledEventFired),
     isStandalone: standalone,
     isCreatorStandalone,
   };
@@ -133,7 +166,11 @@ export function getStoredInstalledFlags(): {
 export function markAppInstalled(target: PwaAppTarget = 'main'): void {
   if (typeof window === 'undefined') return;
   window.__lvDeferredInstallPrompt = null;
-  window.__lvAppInstalledEventFired = true;
+  if (target === 'creator') {
+    window.__lvCreatorInstalledEventFired = true;
+  } else {
+    window.__lvAppInstalledEventFired = true;
+  }
   try {
     localStorage.setItem(
       target === 'creator' ? CREATOR_PWA_INSTALLED_KEY : MAIN_PWA_INSTALLED_KEY,
@@ -144,13 +181,57 @@ export function markAppInstalled(target: PwaAppTarget = 'main'): void {
   notifyListeners();
 }
 
+function clearTargetInstalledFlag(target: PwaAppTarget): void {
+  if (typeof window === 'undefined') return;
+  if (target === 'creator') {
+    window.__lvCreatorInstalledEventFired = false;
+  } else {
+    window.__lvAppInstalledEventFired = false;
+  }
+  try {
+    localStorage.removeItem(
+      target === 'creator' ? CREATOR_PWA_INSTALLED_KEY : MAIN_PWA_INSTALLED_KEY
+    );
+  } catch {}
+}
+
 export function initEarlyPwaInstallCapture(): void {
   if (typeof window === 'undefined' || initialized) return;
   initialized = true;
 
+  const syncInstalledRelatedApps = () => {
+    const navWithRelated = window.navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
+    };
+    if (typeof navWithRelated.getInstalledRelatedApps !== 'function') return;
+    navWithRelated
+      .getInstalledRelatedApps()
+      .then((apps) => {
+        if (Array.isArray(apps) && apps.length > 0) {
+          const hasMain = apps.some((a) => !a.url || !a.url.includes('manifest-creator'));
+          const hasCreator = apps.some((a) => Boolean(a.url && a.url.includes('manifest-creator')));
+          if (hasMain) markAppInstalled('main');
+          if (hasCreator) markAppInstalled('creator');
+        } else if (
+          Array.isArray(apps) &&
+          apps.length === 0 &&
+          !isRunningStandalone() &&
+          window.location.hostname === 'lowervibemusic.web.app'
+        ) {
+          clearTargetInstalledFlag('main');
+          notifyListeners();
+        }
+      })
+      .catch(() => {});
+  };
+
   const handleBeforeInstallPrompt = (e: Event) => {
     e.preventDefault();
     window.__lvDeferredInstallPrompt = e as BeforeInstallPromptEvent;
+    const manifestHref =
+      document.head.querySelector('link[rel="manifest"]')?.getAttribute('href') || '';
+    const activeTarget: PwaAppTarget = manifestHref.includes('creator') ? 'creator' : 'main';
+    clearTargetInstalledFlag(activeTarget);
     notifyListeners();
   };
 
@@ -165,25 +246,29 @@ export function initEarlyPwaInstallCapture(): void {
     notifyListeners();
   };
 
+  const handleVisibilitySync = () => {
+    if (document.visibilityState === 'visible') {
+      syncInstalledRelatedApps();
+      notifyListeners();
+    }
+  };
+
   window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   window.addEventListener('appinstalled', handleAppInstalled);
   window.addEventListener('lowervibe:pwa-installed', handleCustomSync);
   window.addEventListener('lowervibe:pwa-prompt-ready', handleCustomSync);
+  document.addEventListener('visibilitychange', handleVisibilitySync);
 
-  // Check if a native WebAPK / TWA is already linked via getInstalledRelatedApps
-  const navWithRelated = window.navigator as Navigator & {
-    getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
-  };
-  if (typeof navWithRelated.getInstalledRelatedApps === 'function') {
-    navWithRelated
-      .getInstalledRelatedApps()
-      .then((apps) => {
-        if (Array.isArray(apps) && apps.length > 0) {
-          markAppInstalled('main');
-        }
-      })
-      .catch(() => {});
-  }
+  try {
+    const standaloneMedia = window.matchMedia('(display-mode: standalone)');
+    if (typeof standaloneMedia.addEventListener === 'function') {
+      standaloneMedia.addEventListener('change', handleCustomSync);
+    } else if (typeof standaloneMedia.addListener === 'function') {
+      standaloneMedia.addListener(handleCustomSync);
+    }
+  } catch {}
+
+  syncInstalledRelatedApps();
 }
 
 export async function triggerNativeInstall(

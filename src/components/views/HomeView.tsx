@@ -14,7 +14,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Rocket,
   Shuffle,
   Sun,
   Trophy,
@@ -22,7 +21,7 @@ import {
   UserPlus,
   WifiOff,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAudio, usePlaybackTime } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalizedGreeting, useLanguage } from '../../context/LanguageContext';
@@ -52,6 +51,7 @@ import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
 import { LongPressDiv } from '../common/LongPressDiv';
 import {
+  ClimbingArtworkStack,
   ContributingArtworkStrip,
   PlaylistArtworkCollage,
 } from '../common/PlaylistArtworkCollage';
@@ -345,6 +345,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const { showToast } = useToast();
   const { syncWholePlatform, isSyncing, syncStage } = usePlatformSync();
   const {
+    flowPhase,
     isEarlyMorningWake,
     isNightSession,
     activeSessionTracks,
@@ -353,12 +354,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
   } = useDayNightCadence();
   const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
+  const [flowTapPulse, setFlowTapPulse] = useState(false);
+  const flowTapTimerRef = useRef<number | null>(null);
   const visitSeed = audioVisitSeed;
   const setVisitSeed = () => refreshVisitMix();
   const [collectionModal, setCollectionModal] = useState<{
     target: CollectionDetailTarget;
     startEditing?: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flowTapTimerRef.current !== null) {
+        window.clearTimeout(flowTapTimerRef.current);
+      }
+    };
+  }, []);
 
   const offlineTrackIdSet = useMemo(() => new Set(offlineTrackIds), [offlineTrackIds]);
 
@@ -1065,18 +1076,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </div>
 
-      {/* Single Active Flow Card: Morning Vibe 🌞 / Launch Vibe 🚀 / Night Vibe 🌚 */}
+      {/* Single Active Flow Card with One Big Responsive Floating Celestial Scene & Medium Climbing Songs */}
       {activeSessionTracks.length > 0 && (() => {
-        const flowMode: 'morning' | 'launch' | 'night' = isNightSession
-          ? 'night'
-          : isEarlyMorningWake
-          ? 'morning'
-          : 'launch';
+        const flowMode =
+          flowPhase ||
+          (isNightSession ? 'night' : isEarlyMorningWake ? 'morning' : 'launch');
 
         const flowMeta =
           flowMode === 'night'
             ? {
-                emoji: '🌚',
                 kicker: isNy ? 'Nyimbo za Usiku' : 'Night Vibe',
                 title: isNy ? 'Nyimbo za Usiku Wabata' : 'Night Session',
                 subtitle: isNy
@@ -1084,39 +1092,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   : 'Smooth late-night sounds — tap to open player & listen.',
                 playLabel: isNy ? 'Yambani Usiku' : 'Play Night',
                 toastText: isNy ? 'Night Vibe ikuyimba' : 'Playing Night Vibe',
-                auraClass: 'bg-indigo-500/25',
-                borderGlow: 'border-indigo-400/40 bg-indigo-500/10',
                 ambientGradient:
-                  'radial-gradient(circle at 88% 48%, rgba(129, 140, 248, 0.16) 0%, transparent 62%)',
+                  'radial-gradient(circle at 82% 38%, rgba(129, 140, 248, 0.24) 0%, rgba(30, 41, 59, 0.14) 44%, transparent 72%)',
               }
             : flowMode === 'morning'
             ? {
-                emoji: '🌞',
                 kicker: isNy ? "Nyimbo za M'mawa" : 'Morning Vibe',
-                title: isNy ? "M'mawa Wabwino" : 'Morning Vibe',
+                title: isNy ? "Kuwala kwa M'mawa" : 'Morning Sunrise',
                 subtitle: isNy
                   ? "Dzukani ndi mphamvu za m'mawa — dinani kuti mutsegule ndi kumvera."
-                  : 'Bright morning energy — tap to open player & start your day.',
+                  : 'Warm sunrise energy — tap to open player & start your day.',
                 playLabel: isNy ? "Yambani M'mawa" : 'Play Morning',
                 toastText: isNy ? "Morning Vibe ikuyimba" : 'Playing Morning Vibe',
-                auraClass: 'bg-amber-400/30',
-                borderGlow: 'border-amber-400/45 bg-amber-400/10',
                 ambientGradient:
-                  'radial-gradient(circle at 88% 48%, rgba(251, 191, 36, 0.16) 0%, transparent 62%)',
+                  'radial-gradient(circle at 82% 72%, rgba(251, 146, 60, 0.24) 0%, rgba(251, 191, 36, 0.14) 40%, transparent 72%)',
               }
-            : {
-                emoji: '🚀',
-                kicker: isNy ? 'Nyimbo za Launch' : 'Launch Vibe',
-                title: isNy ? 'Maola a Launch' : 'Launch Hours',
+            : flowMode === 'launch'
+            ? {
+                kicker: isNy ? 'Nthawi ya Launch' : 'Launch Time',
+                title: isNy ? 'Kuwala kwa Dzuwa la Launch' : 'Launch Sun Flow',
                 subtitle: isNy
-                  ? 'Nyimbo zamphamvu zomwe zikukwera tsopano — dinani kuti mutsegule ndi kumvera.'
-                  : 'Fresh daytime momentum — tap to open player & launch right in.',
+                  ? 'Dzuwa likuwala ndi nyimbo zamphamvu — dinani kuti mutsegule ndi kumvera.'
+                  : 'Bright midday sun momentum — tap to open player & launch right in.',
                 playLabel: isNy ? 'Yambani Launch' : 'Play Launch',
                 toastText: isNy ? 'Launch Vibe ikuyimba' : 'Playing Launch Vibe',
-                auraClass: 'bg-[var(--accent)]/25',
-                borderGlow: 'border-[var(--accent)]/45 bg-[var(--accent)]/10',
                 ambientGradient:
-                  'radial-gradient(circle at 88% 48%, rgba(198, 255, 61, 0.14) 0%, transparent 62%)',
+                  'linear-gradient(120deg, rgba(251, 191, 36, 0.16) 0%, rgba(245, 158, 11, 0.1) 50%, rgba(198, 255, 61, 0.12) 100%)',
+              }
+            : {
+                kicker: isNy ? 'Nyimbo za Masana' : 'Afternoon Flow',
+                title: isNy ? 'Masana Oyenda Bwino' : 'Golden Afternoon',
+                subtitle: isNy
+                  ? 'Nyimbo za masana — dinani kuti mutsegule ndi kumvera.'
+                  : 'Warm golden-hour rhythm — tap to open player & keep listening.',
+                playLabel: isNy ? 'Yambani Masana' : 'Play Afternoon',
+                toastText: isNy ? 'Afternoon Flow ikuyimba' : 'Playing Afternoon Flow',
+                ambientGradient:
+                  'radial-gradient(circle at 76% 42%, rgba(251, 146, 60, 0.2) 0%, rgba(251, 191, 36, 0.12) 44%, transparent 72%)',
               };
 
         const isSessionTrackActive = Boolean(
@@ -1124,8 +1136,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
         );
         const isSessionPlaying = isSessionTrackActive && isPlaying;
 
+        const triggerFlowTapAnimation = () => {
+          setFlowTapPulse(true);
+          if (flowTapTimerRef.current !== null) {
+            window.clearTimeout(flowTapTimerRef.current);
+          }
+          flowTapTimerRef.current = window.setTimeout(() => {
+            flowTapTimerRef.current = null;
+            setFlowTapPulse(false);
+          }, 560);
+        };
+
         const handleOpenAndPlayFlow = (forceOpenFullscreen: boolean = true) => {
           triggerHaptic('confirm');
+          triggerFlowTapAnimation();
           if (isSessionTrackActive) {
             if (!isPlaying) {
               togglePlayPause();
@@ -1161,99 +1185,164 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 handleOpenAndPlayFlow(true);
               }
             }}
-            className={`relative overflow-hidden group p-4 sm:p-5 rounded-[24px] border transition-all duration-200 cursor-pointer active:scale-[0.995] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`relative overflow-hidden group p-4 sm:p-6 rounded-[26px] border transition-all duration-200 cursor-pointer active:scale-[0.992] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
               isSessionPlaying
                 ? 'bg-[var(--surface-2)] border-[var(--accent)]/60 shadow-md'
                 : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--accent)]/45 hover:bg-[var(--surface-2)]/75'
             }`}
           >
-            {/* Soft single-phase ambient tint */}
+            {/* One Big Responsive Floating Celestial Scene (Sunrise / Launch Sun / Afternoon Sun / Night Moon) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 opacity-90 transition-opacity duration-500"
-              style={{ background: flowMeta.ambientGradient }}
-            />
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+            >
+              <div
+                className={`absolute inset-0 transition-opacity duration-500 ${
+                  flowTapPulse || isSessionPlaying ? 'opacity-100' : 'opacity-85'
+                }`}
+                style={{ background: flowMeta.ambientGradient }}
+              />
 
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
-                  <PlaylistArtworkCollage
-                    tracks={activeSessionTracks.slice(0, 4)}
-                    alt={flowMeta.title}
-                    className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl"
-                    showStackedDepth={false}
-                  />
+              {(flowMode === 'launch' || flowMode === 'afternoon') && (
+                <div className="lv-flow-sun-travel absolute -top-7 left-[10%] w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center">
+                  <div
+                    className={`lv-flow-float relative w-full h-full flex items-center justify-center transition-transform duration-300 ${
+                      flowTapPulse
+                        ? 'lv-flow-tap-burst'
+                        : isSessionPlaying
+                        ? 'scale-105'
+                        : 'group-hover:scale-105'
+                    }`}
+                  >
+                    <div
+                      className="lv-flow-sun-rays absolute inset-1 rounded-full opacity-65"
+                      style={{
+                        background:
+                          'conic-gradient(from 0deg, transparent 0deg, rgba(251, 191, 36, 0.42) 22deg, transparent 44deg, transparent 90deg, rgba(253, 224, 71, 0.36) 112deg, transparent 134deg, transparent 180deg, rgba(251, 191, 36, 0.4) 202deg, transparent 224deg, transparent 270deg, rgba(253, 224, 71, 0.36) 292deg, transparent 314deg)',
+                        filter: 'blur(4px)',
+                      }}
+                    />
+                    <div
+                      className="lv-flow-aura absolute w-32 h-32 sm:w-36 sm:h-36 rounded-full"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(254, 240, 138, 0.72) 0%, rgba(251, 191, 36, 0.32) 52%, transparent 74%)',
+                      }}
+                    />
+                    <svg
+                      viewBox="0 0 120 120"
+                      className="relative w-24 h-24 sm:w-28 sm:h-28 drop-shadow-[0_0_28px_rgba(251,191,36,0.75)]"
+                    >
+                      <defs>
+                        <radialGradient id="lv-sun-disc" cx="42%" cy="38%" r="62%">
+                          <stop offset="0%" stopColor="#FFFBEB" />
+                          <stop offset="42%" stopColor="#FDE047" />
+                          <stop offset="82%" stopColor="#F59E0B" />
+                          <stop offset="100%" stopColor="#EA580C" />
+                        </radialGradient>
+                      </defs>
+                      <circle cx="60" cy="60" r="36" fill="url(#lv-sun-disc)" />
+                    </svg>
+                  </div>
                 </div>
+              )}
 
-                <div className="min-w-0 space-y-1">
+              {flowMode === 'morning' && (
+                <div className="lv-flow-sunrise-bg absolute -bottom-10 right-[12%] sm:right-[18%] w-56 h-48 flex items-end justify-center">
+                  <div
+                    className={`relative w-full h-full flex items-end justify-center transition-transform duration-300 ${
+                      flowTapPulse
+                        ? 'lv-flow-tap-burst'
+                        : isSessionPlaying
+                        ? 'scale-105'
+                        : 'group-hover:scale-105'
+                    }`}
+                  >
+                    <div
+                      className="lv-flow-aura w-48 h-48 rounded-full blur-xl opacity-80"
+                      style={{
+                        background:
+                          'radial-gradient(circle at 50% 60%, rgba(254, 215, 170, 0.78) 0%, rgba(251, 146, 60, 0.48) 45%, transparent 74%)',
+                      }}
+                    />
+                    <span className="absolute bottom-8 text-6xl sm:text-7xl opacity-75 select-none drop-shadow-[0_0_24px_rgba(251,146,60,0.65)]">
+                      🌄
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {flowMode === 'night' && (
+                <div className="lv-flow-moon-bg absolute -top-2 right-[12%] sm:right-[18%] w-44 h-40 flex items-center justify-center">
+                  <div
+                    className={`relative w-full h-full flex items-center justify-center transition-transform duration-300 ${
+                      flowTapPulse
+                        ? 'lv-flow-tap-burst'
+                        : isSessionPlaying
+                        ? 'scale-105'
+                        : 'group-hover:scale-105'
+                    }`}
+                  >
+                    <div
+                      className="lv-flow-aura absolute w-36 h-36 rounded-full"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(199, 210, 254, 0.44) 0%, rgba(129, 140, 248, 0.2) 52%, transparent 75%)',
+                      }}
+                    />
+                    <span className="relative text-6xl sm:text-7xl opacity-80 select-none drop-shadow-[0_0_22px_rgba(199,210,254,0.7)]">
+                      🌙
+                    </span>
+                    <span className="absolute top-3 left-3 w-1.5 h-1.5 rounded-full bg-indigo-200/80" />
+                    <span className="absolute bottom-6 left-6 w-1 h-1 rounded-full bg-white/80" />
+                    <span className="absolute top-8 right-2 w-1.5 h-1.5 rounded-full bg-indigo-100/75" />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4 sm:gap-5 min-w-0 flex-1">
+                <ClimbingArtworkStack
+                  tracks={activeSessionTracks}
+                  alt={flowMeta.title}
+                  isPlaying={isSessionPlaying || flowTapPulse}
+                />
+
+                <div className="min-w-0 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--accent-text)]">
                     {flowMode === 'night' ? (
                       <Moon className="w-3.5 h-3.5 shrink-0" />
-                    ) : flowMode === 'morning' ? (
-                      <Sun className="w-3.5 h-3.5 shrink-0" />
                     ) : (
-                      <Rocket className="w-3.5 h-3.5 shrink-0" />
+                      <Sun className="w-3.5 h-3.5 shrink-0" />
                     )}
                     <span className="truncate">{flowMeta.kicker}</span>
                   </div>
 
-                  <h2 className="text-sm sm:text-base font-extrabold font-heading text-[var(--text)] truncate group-hover:text-[var(--accent-text)] transition-colors">
+                  <h2 className="text-base sm:text-lg font-extrabold font-heading text-[var(--text)] truncate group-hover:text-[var(--accent-text)] transition-colors">
                     {flowMeta.title}
                   </h2>
-                  <p className="text-xs text-[var(--text-muted)] line-clamp-1">
+                  <p className="text-xs text-[var(--text-muted)] line-clamp-2 max-w-md">
                     {flowMeta.subtitle}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 py-1">
-                {/* Floating Interactive Phase Animation (tap to play & pop open big screen player) */}
-                <div className={`relative shrink-0 ${flowMode === 'launch' ? 'lv-flow-launch' : 'lv-flow-float'}`}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleOpenAndPlayFlow(true);
-                    }}
-                    aria-label={
-                      isNy
-                        ? `Tsegulani choleretsa chachikulu cha ${flowMeta.title}`
-                        : `Open full player for ${flowMeta.title}`
-                    }
-                    title={
-                      isNy
-                        ? 'Dinani kuti muyimbe pa choleretsa chachikulu'
-                        : 'Tap animation to open full player & play'
-                    }
-                    className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95 ${flowMeta.borderGlow}`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`absolute inset-1 rounded-full blur-md lv-flow-aura pointer-events-none ${flowMeta.auraClass}`}
-                    />
-                    <span
-                      className="relative z-10 text-3xl sm:text-4xl leading-none select-none drop-shadow-sm"
-                      aria-hidden="true"
-                    >
-                      {flowMeta.emoji}
-                    </span>
-                  </button>
-                </div>
-
+              <div className="flex items-center justify-end shrink-0">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleOpenAndPlayFlow(!isSessionPlaying);
                   }}
-                  className="px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap shadow-sm"
+                  className="px-4 sm:px-5 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap shadow-sm"
                 >
                   {isSessionTrackActive && isBuffering ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-lv-spin" />
+                    <Loader2 className="w-4 h-4 animate-lv-spin" />
                   ) : isSessionPlaying ? (
-                    <Pause className="w-3.5 h-3.5 fill-current" />
+                    <Pause className="w-4 h-4 fill-current" />
                   ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <Play className="w-4 h-4 fill-current" />
                   )}
                   <span>
                     {isSessionPlaying ? t('pause', 'Pause') : flowMeta.playLabel}

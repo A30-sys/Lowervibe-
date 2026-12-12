@@ -336,7 +336,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
               )}
               <Mic2 className="w-3.5 h-3.5" />
               <span>{t('lyrics', 'Lyrics')}</span>
-              {track.lyrics && (
+              {parsedTrackLyrics.isSynced && parsedTrackLyrics.lines.length > 0 && (
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
                     activeTab === 'lyrics' ? 'bg-[var(--accent-contrast)]' : 'bg-[var(--accent)]'
@@ -761,26 +761,22 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                       </h4>
                     </div>
                     <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                      {parsedTrackLyrics.isSynced
+                      {parsedTrackLyrics.isSynced && parsedTrackLyrics.lines.length > 0
                         ? isNy
                           ? 'Mawu ogwirizana'
                           : 'Synced LRC'
-                        : parsedTrackLyrics.hasLyrics
-                        ? isNy
-                          ? 'Alipo'
-                          : 'Available'
                         : '🎶'}
                     </span>
                   </div>
 
-                  {parsedTrackLyrics.hasLyrics ? (
+                  {parsedTrackLyrics.isSynced && parsedTrackLyrics.lines.length > 0 ? (
                     <div className="space-y-3">
                       <div className="relative p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
                         <Quote className="w-5 h-5 text-[var(--text-muted)]/30 absolute top-2 right-2 pointer-events-none" />
                         <div className="text-xs text-[var(--text-dim)] space-y-1 max-h-24 overflow-hidden">
-                          {parsedTrackLyrics.plainLines.slice(0, 4).map((line, idx) => (
+                          {parsedTrackLyrics.lines.slice(0, 4).map((line, idx) => (
                             <p key={idx} className="truncate">
-                              {line}
+                              {line.text}
                             </p>
                           ))}
                         </div>
@@ -1084,7 +1080,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.18, ease: 'easeOut' }}
-                className="lv-player-surface rounded-2xl border border-white/10 p-3 sm:p-4 h-[clamp(260px,64dvh,660px)] flex flex-col"
+                className="rounded-2xl bg-[#F4F5F3] text-[#0A0B0A] border border-black/15 p-3 sm:p-4 h-[clamp(260px,64dvh,660px)] flex flex-col"
               >
                 <SyncedLyricsStage
                   trackId={track.id}

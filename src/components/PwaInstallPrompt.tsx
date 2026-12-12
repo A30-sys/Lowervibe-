@@ -38,6 +38,7 @@ export const PwaInstallPrompt: React.FC = () => {
     isCreatorInstalled,
     isStandalone,
     isIOS,
+    browserKind,
     swUpdateReady,
     install,
     applyUpdate,
@@ -121,7 +122,7 @@ export const PwaInstallPrompt: React.FC = () => {
       setTargetApp(desiredTarget);
       setActivePwaManifest(desiredTarget);
       setShowTopBar(true);
-    }, wantCreator ? 650 : 900);
+    }, wantCreator ? 420 : 480);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -188,15 +189,31 @@ export const PwaInstallPrompt: React.FC = () => {
 
       await requestDeviceAlertsIfSupported();
       const appLabel = targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE';
-      setInstallNotice(
+      const fallbackMessage =
         platformTab === 'ios'
-          ? isNy
+          ? browserKind === 'ios_other'
+            ? isNy
+              ? `Tsegulani tsambali mu Safari, dinani Share kenako "Add to Home Screen" kuti muike ${appLabel}.`
+              : `Open this link in Apple Safari, tap Share, and choose "Add to Home Screen" to install ${appLabel}.`
+            : isNy
             ? `Mu Safari, dinani batani la Share ndipo sankhani "Add to Home Screen" kuti muike ${appLabel}.`
             : `In Safari, tap Share below and choose "Add to Home Screen" to install ${appLabel}.`
+          : browserKind === 'android_samsung'
+          ? isNy
+            ? `Mu Samsung Internet, dinani menyu ya ≡ (kapena chizindikiro cha Download) ndipo sankhani "Add page to → Home screen" ya ${appLabel}.`
+            : `In Samsung Internet, tap the ≡ menu (or Download bar icon) and select "Add page to → Home screen" for ${appLabel}.`
+          : browserKind === 'android_firefox'
+          ? isNy
+            ? `Mu Firefox Android, dinani ⋮ ndipo sankhani "Install" kuti muike ${appLabel} ngati app yeniyeni.`
+            : `In Firefox for Android, tap the ⋮ menu and select "Install" to add ${appLabel} to your home screen.`
+          : browserKind === 'desktop_chromium'
+          ? isNy
+            ? `Mu Chrome kapena Edge pa kompyuta, dinani chizindikiro cha Install (⊕) mu address bar kuti muike ${appLabel}.`
+            : `Click the Install App icon (⊕) on the right side of your browser address bar to install ${appLabel}.`
           : isNy
-          ? `Mu Chrome, dinani ⋮ pamwamba kumanja ndipo sankhani "Install app" ya ${appLabel}.`
-          : `In Chrome, tap the ⋮ menu and select "Install app" or "Add to Home screen" for ${appLabel}.`
-      );
+          ? `Mu Chrome pa Android, dinani ⋮ pamwamba kumanja ndipo sankhani "Install app" kapena "Add to Home screen" ya ${appLabel}.`
+          : `In Android Chrome, tap the ⋮ menu at top-right and select "Install app" (or "Add to Home screen") for ${appLabel}.`;
+      setInstallNotice(fallbackMessage);
       if (fromTopBar) {
         setShowGuideSheet(true);
       }
@@ -274,7 +291,7 @@ export const PwaInstallPrompt: React.FC = () => {
   return (
     <>
       {/* Top-of-Platform Pop-Down App Install Bar */}
-      {showTopBar && !showGuideSheet && !isStandalone && (
+      {showTopBar && !showGuideSheet && !isStandalone && !isTargetInstalled && (
         <div
           className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
           role="region"
@@ -547,27 +564,55 @@ export const PwaInstallPrompt: React.FC = () => {
                   <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
                     <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
                       <MoreVertical className="w-3.5 h-3.5" />
-                      {isNy ? 'Momwe mungaikire' : 'Install'}{' '}
-                      {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}:
+                      {isNy ? 'Momwe mungaikire' : 'Install Real App:'}{' '}
+                      {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}
                     </div>
                     <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
                       <li>
-                        {isNy ? 'Tsegulani mu' : 'Open in'}{' '}
-                        <strong className="text-[var(--text)]">Chrome</strong>{' '}
-                        {isNy ? 'kapena Edge.' : 'or Edge.'}
+                        {browserKind === 'android_samsung' ? (
+                          <>
+                            {isNy ? 'Mu' : 'In'}{' '}
+                            <strong className="text-[var(--text)]">Samsung Internet</strong>,{' '}
+                            {isNy
+                              ? 'dinani menyu ya ≡ → "Add page to" → "Home screen".'
+                              : 'tap ≡ menu → "Add page to" → "Home screen".'}
+                          </>
+                        ) : browserKind === 'android_firefox' ? (
+                          <>
+                            {isNy ? 'Mu' : 'In'}{' '}
+                            <strong className="text-[var(--text)]">Firefox Android</strong>,{' '}
+                            {isNy ? 'dinani ⋮ → "Install".' : 'tap the ⋮ menu → "Install".'}
+                          </>
+                        ) : browserKind === 'desktop_chromium' ? (
+                          <>
+                            {isNy ? 'Dinani' : 'Tap'}{' '}
+                            <strong className="text-[var(--text)]">
+                              {isNy ? 'Ikani Tsopano' : 'Install Now'}
+                            </strong>{' '}
+                            {isNy
+                              ? 'pansipa kapena chizindikiro cha Install mu address bar.'
+                              : 'below, or click the Install icon in the browser address bar.'}
+                          </>
+                        ) : (
+                          <>
+                            {isNy ? 'Tsegulani mu' : 'Use'}{' '}
+                            <strong className="text-[var(--text)]">Chrome</strong>{' '}
+                            {isNy ? 'kapena Edge pa Android.' : 'or Edge on Android.'}
+                          </>
+                        )}
                       </li>
                       <li>
                         {isNy ? 'Dinani' : 'Tap'}{' '}
                         <strong className="text-[var(--text)]">
                           {isNy ? 'Ikani App' : 'Install App'}
                         </strong>{' '}
-                        {isNy ? 'pansipa (kapena dinani' : 'below (or open'}{' '}
+                        {isNy ? 'pansipa (kapena dinani' : 'below for 1-tap APK/WebAPK install (or open'}{' '}
                         <strong className="text-[var(--text)]">⋮ → Install app</strong>).
                       </li>
                       <li>
                         {isNy
-                          ? 'Lolani zidziwitso kuti muzilandira phokoso la nyimbo zatsopano ndi lock-screen.'
-                          : 'Allow notifications to get real release chimes & lock-screen player controls.'}
+                          ? 'Lolani zidziwitso kuti muzilandira nyimbo zatsopano ndi lock-screen.'
+                          : 'Allow notifications for real lock-screen playback & release alerts.'}
                       </li>
                     </ol>
                   </div>
@@ -580,7 +625,7 @@ export const PwaInstallPrompt: React.FC = () => {
                     <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
                       <li>
                         {isNy ? 'Tsegulani tsambali mu' : 'Open this page in'}{' '}
-                        <strong className="text-[var(--text)]">Safari</strong>.
+                        <strong className="text-[var(--text)]">Apple Safari</strong>.
                       </li>
                       <li>
                         {isNy ? 'Dinani chizindikiro cha' : 'Tap the'}{' '}

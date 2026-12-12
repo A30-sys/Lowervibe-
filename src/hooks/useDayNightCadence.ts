@@ -40,8 +40,11 @@ export function resolveComebackSlotId(date: Date = new Date()): ComebackSlotId {
   return 'night_session'; // 20:00 – 04:59
 }
 
+export type FlowCardPhase = 'morning' | 'launch' | 'afternoon' | 'night';
+
 export function resolveDayNightPhase(date: Date = new Date()): {
   phase: DayNightPhase;
+  flowPhase: FlowCardPhase;
   slotId: ComebackSlotId;
   isEarlyMorningWake: boolean;
   isLaunchHours: boolean;
@@ -49,16 +52,29 @@ export function resolveDayNightPhase(date: Date = new Date()): {
   nightKey: string;
 } {
   const hour = date.getHours();
+  const hm = hour * 60 + date.getMinutes();
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
   const dayKey = `${yyyy}-${mm}-${dd}`;
   const slotId = resolveComebackSlotId(date);
 
+  const isMorningWindow = hm >= 300 && hm < 660; // 05:00 – 10:59
+  const isLaunchWindow = hm >= 660 && hm <= 900; // 11:00 AM – 3:00 PM
+  const isAfternoonWindow = hm > 900 && hm < 1110; // 3:01 PM – 6:29 PM
+
+  const flowPhase: FlowCardPhase = isMorningWindow
+    ? 'morning'
+    : isLaunchWindow
+    ? 'launch'
+    : isAfternoonWindow
+    ? 'afternoon'
+    : 'night';
+
   let phase: DayNightPhase = 'day_flow';
-  if (hour >= 5 && hour < 12) {
+  if (hm >= 300 && hm <= 900) {
     phase = 'morning_launch';
-  } else if (hour >= 20 || hour < 5) {
+  } else if (hm >= 1110 || hm < 300) {
     phase = 'night_session';
   }
 
@@ -73,9 +89,10 @@ export function resolveDayNightPhase(date: Date = new Date()): {
 
   return {
     phase,
+    flowPhase,
     slotId,
-    isEarlyMorningWake: hour >= 5 && hour < 9,
-    isLaunchHours: hour >= 9 && hour < 12,
+    isEarlyMorningWake: isMorningWindow,
+    isLaunchHours: isLaunchWindow,
     dayKey,
     nightKey,
   };
@@ -290,7 +307,7 @@ export function useDayNightCadence() {
 
     const id = window.setInterval(() => {
       setNowTick(Date.now());
-    }, 60_000);
+    }, 30_000);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
         const now = Date.now();
@@ -637,10 +654,11 @@ export function useDayNightCadence() {
 
   return {
     phase: currentWindow.phase,
+    flowPhase: currentWindow.flowPhase,
     slotId: currentWindow.slotId,
     isEarlyMorningWake: currentWindow.isEarlyMorningWake,
     isLaunchHours: currentWindow.isLaunchHours,
-    isNightSession: currentWindow.phase === 'night_session',
+    isNightSession: currentWindow.flowPhase === 'night',
     activeSessionTracks,
     morningFreshupTracks,
     nightSessionTracks,

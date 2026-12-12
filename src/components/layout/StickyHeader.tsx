@@ -91,7 +91,8 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   );
   const {
     isInstallable: hasNativeInstallPrompt,
-    isMainInstalled: isMainPwaStandalone,
+    isMainInstalled,
+    isStandalone: isPwaStandalone,
     isCreatorInstalled: isCreatorPwaInstalled,
     isCreatorStandalone,
     install: triggerDirectInstall,
@@ -389,7 +390,11 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
 
         {/* Right: Install App / Creator App + Notification Bell + Avatar */}
         <div className="flex items-center gap-2">
-          {canInstallArtistApp && !isCreatorStandalone && !isCreatorPwaInstalled ? (
+          {canInstallArtistApp &&
+          !isPwaStandalone &&
+          !isCreatorStandalone &&
+          !isCreatorPwaInstalled &&
+          (!isMainInstalled || currentRoute.route === 'studio') ? (
             <button
               type="button"
               onClick={() => void handleHeaderInstallTap('creator')}
@@ -402,7 +407,8 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
               <span className="hidden sm:inline">{t('creator_app', 'Creator App')}</span>
             </button>
           ) : (
-            !isMainPwaStandalone && (
+            !isPwaStandalone &&
+            !isMainInstalled && (
               <button
                 type="button"
                 onClick={() => void handleHeaderInstallTap('main')}

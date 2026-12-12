@@ -199,3 +199,102 @@ export const ContributingArtworkStrip: React.FC<{
     </div>
   );
 };
+
+export const ClimbingArtworkStack: React.FC<{
+  tracks: Track[];
+  alt: string;
+  isPlaying?: boolean;
+}> = ({ tracks, alt, isPlaying = false }) => {
+  const covers = useMemo(() => {
+    const out: { id: string; src: string; title: string }[] = [];
+    const seen = new Set<string>();
+    for (const tr of tracks) {
+      const src = tr.coverArt || DEFAULT_ARTWORK_SVG;
+      if (!seen.has(src)) {
+        seen.add(src);
+        out.push({ id: tr.id, src, title: tr.title });
+        if (out.length >= 3) break;
+      }
+    }
+    if (out.length === 0 && tracks[0]) {
+      out.push({
+        id: tracks[0].id,
+        src: tracks[0].coverArt || DEFAULT_ARTWORK_SVG,
+        title: tracks[0].title,
+      });
+    }
+    return out;
+  }, [tracks]);
+
+  const lead = covers[0];
+  const mid = covers[1];
+  const topBack = covers[2];
+
+  if (!lead) return null;
+
+  return (
+    <div className="relative w-24 h-24 sm:w-[104px] sm:h-[104px] shrink-0 select-none">
+      {/* Third song climbing highest in back */}
+      {topBack && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-2.5 right-[-10px] w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-2)] shadow-md transition-transform duration-300 ${
+            isPlaying
+              ? 'translate-x-1 -translate-y-1 rotate-[6deg]'
+              : 'rotate-[5deg] group-hover:translate-x-1 group-hover:-translate-y-1'
+          }`}
+        >
+          <SafeImage
+            src={topBack.src}
+            alt=""
+            fallbackSrc={DEFAULT_ARTWORK_SVG}
+            referrerPolicy="no-referrer"
+            containerClassName="w-full h-full"
+            className="w-full h-full object-cover opacity-85"
+          />
+          <div className="absolute inset-0 bg-black/20" />
+        </div>
+      )}
+
+      {/* Second song climbing right behind lead */}
+      {mid && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-1.5 right-[-5px] w-[80px] h-[80px] sm:w-[88px] sm:h-[88px] rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-2)] shadow-lg transition-transform duration-300 ${
+            isPlaying
+              ? 'translate-x-0.5 -translate-y-0.5 rotate-[3deg]'
+              : 'rotate-[2.5deg] group-hover:translate-x-0.5 group-hover:-translate-y-0.5'
+          }`}
+        >
+          <SafeImage
+            src={mid.src}
+            alt=""
+            fallbackSrc={DEFAULT_ARTWORK_SVG}
+            referrerPolicy="no-referrer"
+            containerClassName="w-full h-full"
+            className="w-full h-full object-cover opacity-95"
+          />
+          <div className="absolute inset-0 bg-black/10" />
+        </div>
+      )}
+
+      {/* Lead song card in foreground */}
+      <div
+        className={`relative z-10 mt-1.5 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-2xl overflow-hidden border-2 border-[var(--surface)] bg-[var(--surface-2)] shadow-[0_12px_26px_rgba(0,0,0,0.34)] transition-transform duration-300 ${
+          isPlaying
+            ? 'scale-[1.03] -translate-y-0.5'
+            : 'group-hover:scale-[1.03] group-hover:-translate-y-0.5'
+        }`}
+      >
+        <SafeImage
+          src={lead.src}
+          alt={alt}
+          fallbackSrc={DEFAULT_ARTWORK_SVG}
+          referrerPolicy="no-referrer"
+          containerClassName="w-full h-full"
+          className="w-full h-full object-cover"
+        />
+      </div>
+    </div>
+  );
+};
