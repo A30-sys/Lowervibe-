@@ -1,0 +1,105 @@
+name: Build LOWERVIBE V.2 Android APK
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'android/**'
+      - 'public/**'
+      - 'src/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Prepare Release Keystore & Asset Links
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/lowervibe-release.jks"
+          KS_PASS="${ANDROID_KEYSTORE_PASSWORD:-lowervibeV2Release!}"
+          KEY_ALIAS="${ANDROID_KEY_ALIAS:-lowervibe}"
+          KEY_PASS="${ANDROID_KEY_PASSWORD:-lowervibeV2Release!}"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$KS_PASS" \
+              -alias "$KEY_ALIAS" \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=LOWERVIBE Media House, O=LOWERVIBE, L=Nsanje, C=MW"
+          fi
+
+          SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KS_PASS" -alias "$KEY_ALIAS" | grep -oE 'SHA256:\s*([0-9A-F:]+)' | sed 's/SHA256:\s*//' | head -n 1)
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+          cat > public/.well-known/assetlinks.json <<EOF
+          [
+            {
+              "relation": ["delegate_permission/common.handle_all_urls"],
+              "target": {
+                "namespace": "android_app",
+                "package_name": "app.web.lowervibemusic.app",
+                "sha256_cert_fingerprints": [
+                  "${SHA256}"
+                ]
+              }
+            }
+          ]
+          EOF
+
+      - name: Compile Signed Release APK
+        run: |
+          cd android
+          gradle assembleRelease --no-daemon
+
+      - name: Publish Signed APK to Hosting Public Downloads
+        run: |
+          mkdir -p public/downloads
+          cp android/app/build/outputs/apk/release/app-release.apk public/downloads/lowervibe-v2.apk
+          ls -lh public/downloads/lowervibe-v2.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LOWERVIBE-v2-apk
+          path: public/downloads/lowervibe-v2.apk
+
+      - name: Attach APK to GitHub Release v2.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0
+          name: LOWERVIBE V.2 Android APK
+          files: public/downloads/lowervibe-v2.apk

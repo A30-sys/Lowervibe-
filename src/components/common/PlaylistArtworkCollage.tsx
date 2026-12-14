@@ -204,95 +204,229 @@ export const ClimbingArtworkStack: React.FC<{
   tracks: Track[];
   alt: string;
   isPlaying?: boolean;
-}> = ({ tracks, alt, isPlaying = false }) => {
-  const covers = useMemo(() => {
-    const out: { id: string; src: string; title: string }[] = [];
-    const seen = new Set<string>();
-    for (const tr of tracks) {
-      const src = tr.coverArt || DEFAULT_ARTWORK_SVG;
-      if (!seen.has(src)) {
-        seen.add(src);
-        out.push({ id: tr.id, src, title: tr.title });
-        if (out.length >= 3) break;
-      }
-    }
-    if (out.length === 0 && tracks[0]) {
-      out.push({
-        id: tracks[0].id,
-        src: tracks[0].coverArt || DEFAULT_ARTWORK_SVG,
-        title: tracks[0].title,
-      });
-    }
-    return out;
-  }, [tracks]);
+  selectedIndex?: number;
+  onSelectIndex?: (nextIndex: number) => void;
+  onPlaySelected?: (track: Track, index: number) => void;
+}> = ({
+  tracks,
+  alt,
+  isPlaying = false,
+  selectedIndex = 0,
+  onSelectIndex,
+  onPlaySelected,
+}) => {
+  const [dragX, setDragX] = React.useState(0);
+  const [isDragging, setIsDragging] = React.useState(false);
+  const pointerStateRef = React.useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressNextTapRef = React.useRef(false);
 
-  const lead = covers[0];
-  const mid = covers[1];
-  const topBack = covers[2];
+  const total = tracks.length;
+  const safeIndex = total > 0 ? ((selectedIndex % total) + total) % total : 0;
+
+  const visibleCards = useMemo(() => {
+    if (total === 0) return [];
+    const leadTrack = tracks[safeIndex];
+    const midTrack = total > 1 ? tracks[(safeIndex + 1) % total] : null;
+    const backTrack = total > 2 ? tracks[(safeIndex + 2) % total] : null;
+    return [
+      { slot: 'lead' as const, track: leadTrack, index: safeIndex },
+      ...(midTrack ? [{ slot: 'mid' as const, track: midTrack, index: (safeIndex + 1) % total }] : []),
+      ...(backTrack
+        ? [{ slot: 'back' as const, track: backTrack, index: (safeIndex + 2) % total }]
+        : []),
+    ];
+  }, [tracks, total, safeIndex]);
+
+  const lead = visibleCards[0];
+  const mid = visibleCards[1];
+  const topBack = visibleCards[2];
 
   if (!lead) return null;
 
+  const commitIndexChange = (nextIdx: number) => {
+    if (total <= 1 || !onSelectIndex) return;
+    const normalized = ((nextIdx % total) + total) % total;
+    onSelectIndex(normalized);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    pointerStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+    setIsDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = pointerStateRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    const dx = e.clientX - state.startX;
+    const dy = e.clientY - state.startY;
+    if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy) * 0.7) {
+      state.moved = true;
+      e.stopPropagation();
+      const clamped = Math.max(-72, Math.min(72, dx));
+      setDragX(clamped);
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>, isCancel = false) => {
+    const state = pointerStateRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    pointerStateRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+
+    const dx = e.clientX - state.startX;
+    setIsDragging(false);
+    setDragX(0);
+
+    if (!isCancel && state.moved && Math.abs(dx) >= 24 && total > 1) {
+      e.stopPropagation();
+      suppressNextTapRef.current = true;
+      window.setTimeout(() => {
+        suppressNextTapRef.current = false;
+      }, 240);
+      if (dx < 0) {
+        commitIndexChange(safeIndex + 1);
+      } else {
+        commitIndexChange(safeIndex - 1);
+      }
+    } else if (state.moved) {
+      suppressNextTapRef.current = true;
+      window.setTimeout(() => {
+        suppressNextTapRef.current = false;
+      }, 180);
+    }
+  };
+
   return (
-    <div className="relative w-24 h-24 sm:w-[104px] sm:h-[104px] shrink-0 select-none">
-      {/* Third song climbing highest in back */}
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="relative w-[108px] h-[104px] sm:w-[116px] sm:h-[112px] shrink-0 select-none touch-pan-y"
+    >
+      {/* Third song climbing highest in back (tappable) */}
       {topBack && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-2.5 right-[-10px] w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-2)] shadow-md transition-transform duration-300 ${
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            commitIndexChange(topBack.index);
+          }}
+          aria-label={`Choose ${topBack.track.title}`}
+          title={topBack.track.title}
+          className={`absolute -top-2.5 right-[-4px] w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-2)] shadow-md transition-transform duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
             isPlaying
               ? 'translate-x-1 -translate-y-1 rotate-[6deg]'
-              : 'rotate-[5deg] group-hover:translate-x-1 group-hover:-translate-y-1'
+              : 'rotate-[5deg] hover:translate-x-1.5 hover:-translate-y-1.5'
           }`}
         >
           <SafeImage
-            src={topBack.src}
-            alt=""
+            src={topBack.track.coverArt || DEFAULT_ARTWORK_SVG}
+            alt={topBack.track.title}
             fallbackSrc={DEFAULT_ARTWORK_SVG}
             referrerPolicy="no-referrer"
             containerClassName="w-full h-full"
             className="w-full h-full object-cover opacity-85"
           />
-          <div className="absolute inset-0 bg-black/20" />
-        </div>
+          <div className="pointer-events-none absolute inset-0 bg-black/20" />
+        </button>
       )}
 
-      {/* Second song climbing right behind lead */}
+      {/* Second song climbing right behind lead (tappable) */}
       {mid && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-1.5 right-[-5px] w-[80px] h-[80px] sm:w-[88px] sm:h-[88px] rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-2)] shadow-lg transition-transform duration-300 ${
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            commitIndexChange(mid.index);
+          }}
+          aria-label={`Choose ${mid.track.title}`}
+          title={mid.track.title}
+          className={`absolute -top-1 right-[4px] w-[80px] h-[80px] sm:w-[88px] sm:h-[88px] rounded-2xl overflow-hidden border border-[var(--border-strong)] bg-[var(--surface-2)] shadow-lg transition-transform duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
             isPlaying
               ? 'translate-x-0.5 -translate-y-0.5 rotate-[3deg]'
-              : 'rotate-[2.5deg] group-hover:translate-x-0.5 group-hover:-translate-y-0.5'
+              : 'rotate-[2.5deg] hover:translate-x-1 hover:-translate-y-1'
           }`}
         >
           <SafeImage
-            src={mid.src}
-            alt=""
+            src={mid.track.coverArt || DEFAULT_ARTWORK_SVG}
+            alt={mid.track.title}
             fallbackSrc={DEFAULT_ARTWORK_SVG}
             referrerPolicy="no-referrer"
             containerClassName="w-full h-full"
             className="w-full h-full object-cover opacity-95"
           />
-          <div className="absolute inset-0 bg-black/10" />
-        </div>
+          <div className="pointer-events-none absolute inset-0 bg-black/10" />
+        </button>
       )}
 
-      {/* Lead song card in foreground */}
+      {/* Lead draggable song card in foreground */}
       <div
-        className={`relative z-10 mt-1.5 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-2xl overflow-hidden border-2 border-[var(--surface)] bg-[var(--surface-2)] shadow-[0_12px_26px_rgba(0,0,0,0.34)] transition-transform duration-300 ${
-          isPlaying
-            ? 'scale-[1.03] -translate-y-0.5'
-            : 'group-hover:scale-[1.03] group-hover:-translate-y-0.5'
+        role="button"
+        tabIndex={0}
+        aria-label={`Play selected song ${lead.track.title} by ${lead.track.artistName}. Swipe left or right to switch songs.`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(e) => handlePointerUpOrCancel(e, false)}
+        onPointerCancel={(e) => handlePointerUpOrCancel(e, true)}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (suppressNextTapRef.current) return;
+          onPlaySelected?.(lead.track, lead.index);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitIndexChange(safeIndex + 1);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            e.stopPropagation();
+            commitIndexChange(safeIndex - 1);
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            onPlaySelected?.(lead.track, lead.index);
+          }
+        }}
+        style={{
+          transform: isDragging
+            ? `translate3d(${dragX}px, ${-Math.abs(dragX) * 0.08}px, 0) rotate(${dragX * 0.14}deg)`
+            : undefined,
+        }}
+        className={`relative z-10 mt-2.5 w-[86px] h-[86px] sm:w-[94px] sm:h-[94px] rounded-2xl overflow-hidden border-2 border-[var(--surface)] bg-[var(--surface-2)] shadow-[0_12px_26px_rgba(0,0,0,0.34)] cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+          isDragging
+            ? 'transition-none'
+            : `transition-transform duration-300 ${
+                isPlaying
+                  ? 'scale-[1.03] -translate-y-0.5'
+                  : 'group-hover:scale-[1.03] group-hover:-translate-y-0.5'
+              }`
         }`}
       >
         <SafeImage
-          src={lead.src}
-          alt={alt}
+          src={lead.track.coverArt || DEFAULT_ARTWORK_SVG}
+          alt={lead.track.title || alt}
           fallbackSrc={DEFAULT_ARTWORK_SVG}
           referrerPolicy="no-referrer"
-          containerClassName="w-full h-full"
-          className="w-full h-full object-cover"
+          containerClassName="w-full h-full pointer-events-none"
+          className="w-full h-full object-cover pointer-events-none"
         />
       </div>
     </div>

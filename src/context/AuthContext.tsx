@@ -16,6 +16,7 @@ import {
   onSnapshot,
   query,
   runTransaction,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -64,6 +65,12 @@ import {
   UserSettings,
 } from '../types';
 import { DEFAULT_AVATAR_SVG, DEFAULT_ARTWORK_SVG, DEFAULT_BANNER_SVG } from '../utils/artworkFallback';
+import {
+  ARTIST_AUTO_APPROVAL_DELAY_MS,
+  evaluateArtistApplicationCompleteness,
+  resolveDemoUrlFromApplication,
+  resolveSubmittedAtMillis,
+} from '../utils/artistApplicationUtils';
 import { setBatterySaverMode } from '../utils/batterySaver';
 import { LANG_STORAGE_KEY, useLanguage } from './LanguageContext';
 import { THEME_MODE_KEY, useTheme } from './ThemeContext';
@@ -173,11 +180,12 @@ interface AuthContextType {
   closeAuthGateModal: () => void;
   executePendingAction: () => void;
 
-  // Artist Applications (retained cleanly for Admin review of legacy/submitted requests)
+  // Artist Applications (retained cleanly for Admin review & 5-hour auto-approval)
   applications: ArtistApplication[];
   submitArtistApplication: (data: Omit<ArtistApplication, 'id' | 'status' | 'submittedAt'>) => ArtistApplication;
-  approveArtistApplication: (appId: string) => void;
+  approveArtistApplication: (appId: string, options?: { autoApproved?: boolean }) => Promise<void>;
   rejectArtistApplication: (appId: string, feedback: string) => void;
+  checkAutoApprovalNow: () => Promise<boolean>;
   celebrationModal: { isOpen: boolean; artistName: string } | null;
   dismissCelebrationModal: () => void;
 
@@ -1019,12 +1027,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const submitArtistApplication = (
     data: Omit<ArtistApplication, 'id' | 'status' | 'submittedAt'>
   ): ArtistApplication => {
-    const newApp: ArtistApplication = {
+    const cleanDemo = resolveDemoUrlFromApplication(data);
+    const normalizedInput: Omit<ArtistApplication, 'id' | 'status' | 'submittedAt'> = {
       ...data,
-      id: 'app-' + Date.now(),
-      status: 'pending',
-      submittedAt: new Date().toISOString(),
+      stageName: (data.stageName || '').trim(),
+      legalName: (data.legalName || '').trim(),
+      country: (data.country || 'Malawi').trim(),
+      ...(data.city?.trim() ? { city: data.city.trim() } : {}),
+      primaryGenre: (data.primaryGenre || 'Afro-Fusion').trim(),
+      bio: (data.bio || '').trim(),
+      avatarUrl: (data.avatarUrl || currentUser?.avatar || DEFAULT_AVATAR_SVG).trim(),
+      ...(cleanDemo ? { demoUrl: cleanDemo, sampleTrackUrl: cleanDemo } : {}),
+      rightsConfirmed: Boolean(data.rightsConfirmed),
     };
+    const report = evaluateArtistApplicationCompleteness(normalizedInput, currentUser?.avatar);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const autoApproveIso = report.isComplete
+      ? new Date(nowMs + ARTIST_AUTO_APPROVAL_DELAY_MS).toISOString()
+      : undefined;
+
+    const rawApp: ArtistApplication = {
+      ...normalizedInput,
+      id: 'app-' + nowMs,
+      status: 'pending',
+      submittedAt: nowIso,
+      isProfileComplete: report.isComplete,
+      completenessPercent: report.completenessPercent,
+      ...(autoApproveIso ? { autoApproveAt: autoApproveIso } : {}),
+    };
+
+    const cleanAppPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rawApp)) {
+      if (v !== undefined) {
+        cleanAppPayload[k] = v;
+      }
+    }
+    const newApp = cleanAppPayload as unknown as ArtistApplication;
+
+    autoApprovalFailedRef.current.delete(newApp.id);
     setApplications((prev) => [newApp, ...prev.filter((a) => a.userEmail !== data.userEmail)]);
     if (currentUser) {
       const updatedUser: User = {
@@ -1038,10 +1079,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         artistApplication: newApp,
       });
     }
-    void durableSetDoc('applications', newApp.id, newApp as unknown as Record<string, unknown>, {
-      merge: true,
-      mirrorBackup: true,
-    });
+
+    if (report.isComplete) {
+      void setDoc(doc(db, 'applications', newApp.id), {
+        ...cleanAppPayload,
+        submittedServerAt: serverTimestamp(),
+      }).catch(() => {
+        void durableSetDoc('applications', newApp.id, cleanAppPayload, {
+          merge: true,
+          mirrorBackup: true,
+        });
+      });
+    } else {
+      void durableSetDoc('applications', newApp.id, cleanAppPayload, {
+        merge: true,
+        mirrorBackup: true,
+      });
+    }
+
     const pendingNotifId = `notif-app-pending-${newApp.id}`;
     void durableSetDoc(
       'notifications',
@@ -1052,10 +1107,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userEmail: data.userEmail?.toLowerCase(),
         type: 'artist_pending',
         category: 'essential',
-        title: 'Creator Studio application received',
-        message: `Your artist profile "${data.stageName}" is under review. You will be notified as soon as verification finishes.`,
+        title: report.isComplete
+          ? 'Creator Studio 5-hour auto-approval started'
+          : 'Creator Studio application received',
+        message: report.isComplete
+          ? `Your 100% complete artist profile "${data.stageName}" was received. Your Creator Studio will automatically unlock in 5 hours.`
+          : `Your artist profile "${data.stageName}" is saved. Complete 100% of your artist details in Studio to activate 5-hour auto-approval.`,
         readBy: [],
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
         createdBy: 'system',
         actionRoute: '/artistcreator',
       },
@@ -1064,18 +1123,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newApp;
   };
 
-  const approveArtistApplication = async (appId: string) => {
-    const app = applications.find((a) => a.id === appId);
-    if (!app) return;
+  const approveArtistApplication = async (
+    appId: string,
+    options?: { autoApproved?: boolean }
+  ) => {
+    let app =
+      applications.find((a) => a.id === appId) ||
+      (currentUser?.artistApplication?.id === appId ? currentUser.artistApplication : undefined);
+    if (!app) {
+      try {
+        const snap = await getDoc(doc(db, 'applications', appId));
+        if (snap.exists()) {
+          app = { ...(snap.data() as ArtistApplication), id: snap.id };
+        }
+      } catch {}
+    }
+    if (!app || app.status === 'approved') return;
 
-    const baseSlug = (app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'creator';
+    const isAuto = Boolean(options?.autoApproved);
+    const baseSlug =
+      (app.stageName || 'creator')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'creator';
     let assignedArtistId = `artist-${baseSlug}`.slice(0, 100);
     const updatedAt = new Date().toISOString();
+    const reviewedByLabel = isAuto ? 'auto-approval-5h' : currentUser?.name || 'Administrator';
     const updatedApp: ArtistApplication = {
       ...app,
       status: 'approved',
       reviewedAt: updatedAt,
-      reviewedBy: currentUser?.name || 'Administrator',
+      reviewedBy: reviewedByLabel,
+      autoApproved: isAuto,
     };
 
     try {
@@ -1093,12 +1172,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      await updateDoc(doc(db, 'applications', appId), {
-        status: 'approved',
-        reviewedAt: updatedApp.reviewedAt,
-        reviewedBy: updatedApp.reviewedBy,
-      });
+      // 1. Ensure owned artist profile doc exists FIRST so user doc role upgrade rule can verify ownership
+      if (artistAlreadyOwnedByUser) {
+        if (isAuto) {
+          await updateDoc(doc(db, 'artists', assignedArtistId), {
+            name: (app.stageName || 'Creator').slice(0, 100),
+            country: app.country || 'Malawi',
+            location: app.city ? `${app.city}, ${app.country || 'Malawi'}` : app.country || 'Malawi',
+            ...(app.city ? { city: app.city } : {}),
+            genres: [app.primaryGenre || 'Afro-Fusion'],
+            bio: (app.bio || '').slice(0, 1000),
+            ...(app.avatarUrl ? { avatar: app.avatarUrl } : {}),
+            updatedAt,
+          });
+        } else {
+          await updateDoc(doc(db, 'artists', assignedArtistId), {
+            verified: true,
+            isVerified: true,
+            isCertified: true,
+            verifiedAt: updatedAt,
+            verifiedBy: PRIMARY_ADMIN_EMAIL,
+            updatedAt,
+          });
+        }
+      } else {
+        await setDoc(doc(db, 'artists', assignedArtistId), {
+          id: assignedArtistId,
+          ownerId: app.userId,
+          ownerUserId: app.userId,
+          claimedByUserId: app.userId,
+          name: (app.stageName || 'Creator').slice(0, 100),
+          handle: `@${(app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+          country: app.country || 'Malawi',
+          ...(app.city ? { city: app.city } : {}),
+          location: app.city ? `${app.city}, ${app.country || 'Malawi'}` : app.country || 'Malawi',
+          genres: [app.primaryGenre || 'Afro-Fusion'],
+          bio: (app.bio || '').slice(0, 1000),
+          avatar: app.avatarUrl || DEFAULT_AVATAR_SVG,
+          banner: DEFAULT_BANNER_SVG,
+          followersCount: 0,
+          likesCount: 0,
+          likedByUserIds: [],
+          monthlyListeners: 0,
+          verified: !isAuto,
+          isVerified: !isAuto,
+          isCertified: !isAuto,
+          isMonetized: false,
+          monetizationStatus: 'locked',
+          earningsBalanceMwk: 0,
+          joinedDate: updatedAt,
+          socials: {},
+          contactEmail: app.userEmail?.toLowerCase() || '',
+        });
+      }
 
+      // 2. Promote user document while applications/{appId} is still pending & holds submittedServerAt >= 5h
       if (app.userId) {
         await updateDoc(doc(db, 'users', app.userId), {
           role: 'artist',
@@ -1109,60 +1237,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
 
-      if (artistAlreadyOwnedByUser) {
-        await updateDoc(doc(db, 'artists', assignedArtistId), {
-          verified: true,
-          isVerified: true,
-          isCertified: true,
-          verifiedAt: updatedAt,
-          verifiedBy: PRIMARY_ADMIN_EMAIL,
-          updatedAt,
-        });
-      } else {
-        await setDoc(doc(db, 'artists', assignedArtistId), {
-          id: assignedArtistId,
-          ownerId: app.userId,
-          ownerUserId: app.userId,
-          claimedByUserId: app.userId,
-          name: (app.stageName || 'Creator').slice(0, 100),
-          handle: `@${(app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-          country: app.country || 'Malawi',
-          location: app.country || 'Malawi',
-          genres: [app.primaryGenre || 'Afro-Fusion'],
-          bio: (app.bio || '').slice(0, 1000),
-          avatar: app.avatarUrl || DEFAULT_AVATAR_SVG,
-          banner: DEFAULT_BANNER_SVG,
-          followersCount: 0,
-          likesCount: 0,
-          likedByUserIds: [],
-          monthlyListeners: 0,
-          verified: true,
-          isCertified: true,
-          isMonetized: false,
-          monetizationStatus: 'locked',
-          earningsBalanceMwk: 0,
-          joinedDate: updatedAt,
-          socials: {},
-          contactEmail: app.userEmail?.toLowerCase() || '',
-        });
-      }
+      // 3. Finalize application record status (with terminal lock in rules)
+      await updateDoc(doc(db, 'applications', appId), {
+        status: 'approved',
+        reviewedAt: updatedApp.reviewedAt,
+        reviewedBy: updatedApp.reviewedBy,
+        autoApproved: isAuto,
+      });
 
+      // 4. Persist celebratory notification
       const notifId = `notif-app-approved-${appId}-${Date.now()}`;
       await setDoc(doc(db, 'notifications', notifId), {
         id: notifId,
         userId: app.userId || app.userEmail,
         userEmail: app.userEmail?.toLowerCase(),
         type: 'artist_approved',
-        title: 'Creator Studio approved',
-        message: `Your artist profile "${app.stageName}" is approved. You can now upload music in Studio.`,
+        category: 'essential',
+        title: isAuto ? 'Creator Studio unlocked automatically' : 'Creator Studio approved',
+        message: isAuto
+          ? `Your 5-hour review finished and your artist profile "${app.stageName}" is now live in Creator Studio.`
+          : `Your artist profile "${app.stageName}" is approved. You can now upload music in Studio.`,
         readBy: [],
         createdAt: updatedAt,
-        createdBy: PRIMARY_ADMIN_EMAIL,
+        createdBy: isAuto ? 'auto-approval-5h' : PRIMARY_ADMIN_EMAIL,
         actionRoute: '/artistcreator',
       });
 
       setApplications((prev) => prev.map((a) => (a.id === appId ? updatedApp : a)));
-      if (currentUser && (currentUser.id === app.userId || currentUser.email.toLowerCase() === app.userEmail.toLowerCase())) {
+      if (
+        currentUser &&
+        (currentUser.id === app.userId ||
+          currentUser.email.toLowerCase() === app.userEmail.toLowerCase())
+      ) {
         setCurrentUser((prev) =>
           prev
             ? {
@@ -1176,11 +1282,130 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         setCelebrationModal({ isOpen: true, artistName: app.stageName });
       }
-      showToast(`Approved artist application for ${app.stageName}.`, 'success');
+      showToast(
+        isAuto
+          ? `Creator Studio unlocked automatically for ${app.stageName}!`
+          : `Approved artist application for ${app.stageName}.`,
+        'success'
+      );
     } catch (err) {
-      showToast(formatFirebaseError(err, 'Could not approve artist application'), 'error');
+      if (isAuto) {
+        autoApprovalFailedRef.current.add(appId);
+        console.warn('5-hour auto-approval deferred:', formatFirebaseError(err));
+      } else {
+        showToast(formatFirebaseError(err, 'Could not approve artist application'), 'error');
+      }
     }
   };
+
+  const autoApprovalInFlightRef = useRef(false);
+  const autoApprovalFailedRef = useRef<Set<string>>(new Set());
+
+  const checkAutoApprovalNow = async (): Promise<boolean> => {
+    const fbUser = auth.currentUser;
+    if (
+      !authReady ||
+      !fbUser ||
+      !currentUser ||
+      fbUser.uid !== currentUser.id ||
+      currentUser.role === 'artist' ||
+      currentUser.role === 'admin' ||
+      currentUser.applicationStatus !== 'pending' ||
+      autoApprovalInFlightRef.current
+    ) {
+      return false;
+    }
+
+    autoApprovalInFlightRef.current = true;
+    try {
+      let candidates = applications.filter(
+        (a) => a.userId === fbUser.uid && a.status === 'pending'
+      );
+      if (candidates.length === 0) {
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, 'applications'),
+              where('userId', '==', fbUser.uid),
+              limit(10)
+            )
+          );
+          candidates = snap.docs
+            .map((d) => ({ ...(d.data() as ArtistApplication), id: d.id }))
+            .filter((a) => a.status === 'pending')
+            .sort((a, b) =>
+              String(b.submittedAt || '').localeCompare(String(a.submittedAt || ''))
+            );
+        } catch {}
+      }
+      if (candidates.length === 0 && currentUser.artistApplication?.status === 'pending') {
+        candidates = [currentUser.artistApplication];
+      }
+
+      const target = candidates.find((candidate) => {
+        if (autoApprovalFailedRef.current.has(candidate.id)) return false;
+        const report = evaluateArtistApplicationCompleteness(candidate, currentUser.avatar);
+        if (!report.isComplete) return false;
+        const submittedMs = resolveSubmittedAtMillis(candidate);
+        if (submittedMs <= 0) return false;
+        return Date.now() >= submittedMs + ARTIST_AUTO_APPROVAL_DELAY_MS;
+      });
+
+      if (!target) return false;
+      await approveArtistApplication(target.id, { autoApproved: true });
+      return true;
+    } finally {
+      autoApprovalInFlightRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      !currentUser ||
+      currentUser.role === 'artist' ||
+      currentUser.role === 'admin' ||
+      currentUser.applicationStatus !== 'pending'
+    ) {
+      return;
+    }
+
+    const pendingApp =
+      applications.find((a) => a.userId === currentUser.id && a.status === 'pending') ||
+      (currentUser.artistApplication?.status === 'pending'
+        ? currentUser.artistApplication
+        : undefined);
+
+    if (!pendingApp) return;
+    const report = evaluateArtistApplicationCompleteness(pendingApp, currentUser.avatar);
+    if (!report.isComplete) return;
+
+    const submittedMs = resolveSubmittedAtMillis(pendingApp);
+    if (submittedMs <= 0) return;
+
+    const dueAtMs = submittedMs + ARTIST_AUTO_APPROVAL_DELAY_MS;
+    const remainingMs = dueAtMs - Date.now();
+    if (remainingMs <= 0) {
+      void checkAutoApprovalNow();
+      return;
+    }
+
+    const timeoutMs = Math.min(remainingMs + 1200, 2_147_483_000);
+    const timer = window.setTimeout(() => {
+      void checkAutoApprovalNow();
+    }, timeoutMs);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    authReady,
+    currentUser?.id,
+    currentUser?.role,
+    currentUser?.applicationStatus,
+    currentUser?.artistApplication?.id,
+    applications,
+  ]);
 
   const rejectArtistApplication = async (appId: string, feedback: string) => {
     const app = applications.find((a) => a.id === appId);
@@ -1716,6 +1941,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         submitArtistApplication,
         approveArtistApplication,
         rejectArtistApplication,
+        checkAutoApprovalNow,
         celebrationModal,
         dismissCelebrationModal,
         payoutRecords,

@@ -93,7 +93,7 @@ service cloud.firestore {
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
         && (!('city' in data) || (data.city is string && data.city.size() <= 60))
         && (!('country' in data) || (data.country is string && data.country.size() <= 60))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 150000))
         && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
         && (!('gender' in data) || data.gender in ['male', 'female', 'non-binary', 'prefer_not_to_say'])
         && (!('age' in data) || (data.age is number && data.age >= 13 && data.age <= 120))
@@ -169,16 +169,21 @@ service cloud.firestore {
         && (!('playlists' in data) || (data.playlists is list && data.playlists.size() <= 100))
         && (!('sessions' in data) || (data.sessions is list && data.sessions.size() <= 20))
         && (!('recentSearches' in data) || (data.recentSearches is list && data.recentSearches.size() <= 30))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 150000))
         && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
         && (
-          data.get('applicationStatus', 'none') == prev.get('applicationStatus', 'none')
-          || data.get('applicationStatus', 'none') == 'pending'
-          || isAdmin()
-        )
-        && (
-          data.get('role', 'listener') == prev.get('role', 'listener')
-          || isAdmin()
+          (
+            (
+              data.get('applicationStatus', 'none') == prev.get('applicationStatus', 'none')
+              || data.get('applicationStatus', 'none') == 'pending'
+              || isAdmin()
+            )
+            && (
+              data.get('role', 'listener') == prev.get('role', 'listener')
+              || isAdmin()
+            )
+          )
+          || isValidUserFiveHourAutoApproval(data, prev, userId)
         )
         && (
           !('artistId' in data)
@@ -187,6 +192,28 @@ service cloud.firestore {
           || data.artistId == ''
           || isArtistDocOwnedBy(data.artistId, userId)
         );
+    }
+
+    function isValidUserFiveHourAutoApproval(data, prev, userId) {
+      return prev.get('role', 'listener') == 'listener'
+        && prev.get('applicationStatus', 'none') == 'pending'
+        && data.get('role', 'listener') == 'artist'
+        && data.get('applicationStatus', 'none') == 'approved'
+        && 'artistId' in data && data.artistId is string && isValidId(data.artistId)
+        && isArtistDocOwnedBy(data.artistId, userId)
+        && 'artistApplication' in data && data.artistApplication is map
+        && 'id' in data.artistApplication && isValidId(data.artistApplication.id)
+        && exists(/databases/$(database)/documents/applications/$(data.artistApplication.id))
+        && get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.userId == userId
+        && (
+          get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.status == 'pending'
+          || get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.status == 'approved'
+        )
+        && get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.get('isProfileComplete', false) == true
+        && get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.get('completenessPercent', 0) == 100
+        && 'submittedServerAt' in get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data
+        && get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.submittedServerAt is timestamp
+        && request.time >= get(/databases/$(database)/documents/applications/$(data.artistApplication.id)).data.submittedServerAt + duration.value(5, 'h');
     }
 
     // Handle Validation Blueprint
@@ -210,12 +237,14 @@ service cloud.firestore {
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
         && (!('city' in data) || (data.city is string && data.city.size() <= 60))
         && (!('country' in data) || (data.country is string && data.country.size() <= 60))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 150000))
         && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
         && (!('genres' in data) || (data.genres is list && data.genres.size() <= 10))
         && (!('isMonetized' in data) || data.isMonetized == false)
         && (!('monetizationStatus' in data) || data.monetizationStatus == 'locked')
-        && (!('verified' in data) || data.verified == false);
+        && (!('verified' in data) || data.verified == false)
+        && (!('isVerified' in data) || data.isVerified == false)
+        && (!('isCertified' in data) || data.isCertified == false);
     }
 
     function meetsAutoEligibilityBaseline(prev) {
@@ -292,7 +321,7 @@ service cloud.firestore {
         && (!('city' in data) || (data.city is string && data.city.size() <= 60))
         && (!('country' in data) || (data.country is string && data.country.size() <= 60))
         && (!('location' in data) || (data.location is string && data.location.size() <= 80))
-        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 8192))
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 150000))
         && (!('banner' in data) || (data.banner is string && data.banner.size() <= 8192))
         && (!('genres' in data) || (data.genres is list && data.genres.size() <= 10))
         && (!('monetizationApprovalToken' in data) || (data.monetizationApprovalToken is string && data.monetizationApprovalToken.size() <= 128))
@@ -614,6 +643,7 @@ service cloud.firestore {
 
     // Application, Claim, Report & Ticket Validation Blueprints
     function isValidApplicationCreate(data, appId, uid) {
+      let hasCompleteProfile = data.get('isProfileComplete', false) == true;
       return data.keys().hasAll(['id', 'userId', 'userEmail', 'stageName', 'status', 'submittedAt'])
         && data.keys().hasOnly([
           'id',
@@ -622,13 +652,21 @@ service cloud.firestore {
           'stageName',
           'legalName',
           'country',
+          'city',
           'primaryGenre',
           'bio',
           'avatarUrl',
+          'demoUrl',
           'demoLink',
+          'sampleTrackTitle',
+          'sampleTrackUrl',
           'rightsConfirmed',
           'status',
-          'submittedAt'
+          'submittedAt',
+          'submittedServerAt',
+          'autoApproveAt',
+          'isProfileComplete',
+          'completenessPercent'
         ])
         && data.id == appId
         && data.userId == uid
@@ -637,12 +675,60 @@ service cloud.firestore {
         && data.stageName is string && data.stageName.size() > 0 && data.stageName.size() <= 100
         && (!('legalName' in data) || (data.legalName is string && data.legalName.size() <= 120))
         && (!('country' in data) || (data.country is string && data.country.size() <= 60))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 60))
         && (!('primaryGenre' in data) || (data.primaryGenre is string && data.primaryGenre.size() <= 80))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
-        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 8192))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 150000))
+        && (!('demoUrl' in data) || (data.demoUrl is string && data.demoUrl.size() <= 500))
         && (!('demoLink' in data) || (data.demoLink is string && data.demoLink.size() <= 500))
+        && (!('sampleTrackTitle' in data) || (data.sampleTrackTitle is string && data.sampleTrackTitle.size() <= 160))
+        && (!('sampleTrackUrl' in data) || (data.sampleTrackUrl is string && data.sampleTrackUrl.size() <= 500))
         && (!('rightsConfirmed' in data) || data.rightsConfirmed is bool)
-        && data.submittedAt is string && data.submittedAt.size() <= 40;
+        && (!('autoApproveAt' in data) || (data.autoApproveAt is string && data.autoApproveAt.size() <= 40))
+        && (!('isProfileComplete' in data) || data.isProfileComplete is bool)
+        && (!('completenessPercent' in data) || (data.completenessPercent is number && data.completenessPercent >= 0 && data.completenessPercent <= 100))
+        && data.submittedAt is string && data.submittedAt.size() <= 40
+        && (
+          (
+            hasCompleteProfile
+            && data.get('completenessPercent', 0) == 100
+            && 'submittedServerAt' in data
+            && data.submittedServerAt == request.time
+            && data.stageName.size() >= 2
+            && 'legalName' in data && data.legalName is string && data.legalName.size() >= 2
+            && 'country' in data && data.country is string && data.country.size() >= 1
+            && 'city' in data && data.city is string && data.city.size() >= 2
+            && 'primaryGenre' in data && data.primaryGenre is string && data.primaryGenre.size() >= 1
+            && 'bio' in data && data.bio is string && data.bio.size() >= 20
+            && 'avatarUrl' in data && data.avatarUrl is string && data.avatarUrl.size() >= 5 && !data.avatarUrl.matches('^data:image/svg\\+xml.*')
+            && (
+              ('demoUrl' in data && data.demoUrl is string && data.demoUrl.size() >= 8)
+              || ('demoLink' in data && data.demoLink is string && data.demoLink.size() >= 8)
+              || ('sampleTrackUrl' in data && data.sampleTrackUrl is string && data.sampleTrackUrl.size() >= 8)
+            )
+            && data.get('rightsConfirmed', false) == true
+          )
+          || (!hasCompleteProfile && !('submittedServerAt' in data))
+        );
+    }
+
+    function isValidApplicationFiveHourAutoApproveUpdate(data, prev, appId, uid) {
+      return prev.userId == uid
+        && data.userId == prev.userId
+        && data.id == appId
+        && prev.status == 'pending'
+        && data.status == 'approved'
+        && prev.get('isProfileComplete', false) == true
+        && prev.get('completenessPercent', 0) == 100
+        && 'submittedServerAt' in prev
+        && prev.submittedServerAt is timestamp
+        && request.time >= prev.submittedServerAt + duration.value(5, 'h')
+        && data.diff(prev).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedBy', 'autoApproved'])
+        && data.reviewedBy == 'auto-approval-5h'
+        && data.autoApproved == true
+        && data.reviewedAt is string
+        && data.reviewedAt.size() >= 10
+        && data.reviewedAt.size() <= 40;
     }
 
     function isValidClaimCreate(data, claimId, uid) {
@@ -1149,7 +1235,11 @@ service cloud.firestore {
       allow get: if isValidId(appId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
       allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
       allow create: if isValidId(appId) && isSignedIn() && isValidApplicationCreate(incoming(), appId, request.auth.uid);
-      allow update, delete: if isValidId(appId) && isAdmin();
+      allow update: if isValidId(appId) && (
+        isAdmin()
+        || (isSignedIn() && isValidApplicationFiveHourAutoApproveUpdate(incoming(), existing(), appId, request.auth.uid))
+      );
+      allow delete: if isValidId(appId) && isAdmin();
     }
 
     // Artist Claims

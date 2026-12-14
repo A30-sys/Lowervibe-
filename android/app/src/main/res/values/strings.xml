@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LOWERVIBE</string>
+    <string name="notification_channel_name">LOWERVIBE Music Player</string>
+    <string name="notification_channel_desc">Background playback, sticky resume notification, and lock-screen lyrics</string>
+</resources>

@@ -151,6 +151,11 @@ export interface ArtistApplication {
   rightsConfirmed: boolean;
   status: 'pending' | 'approved' | 'rejected';
   submittedAt: string;
+  submittedServerAt?: unknown;
+  autoApproveAt?: string;
+  isProfileComplete?: boolean;
+  completenessPercent?: number;
+  autoApproved?: boolean;
   reviewedAt?: string;
   reviewedBy?: string;
   adminFeedback?: string;
@@ -534,6 +539,9 @@ export interface Track {
   recordLabel?: string;
   audioFormat?: string;
   copyrightYear?: number;
+  isOffline?: boolean;
+  isLocalDeviceTrack?: boolean;
+  localFileName?: string;
   createdAt?: string;
   updatedAt?: string;
   comments: TrackComment[];

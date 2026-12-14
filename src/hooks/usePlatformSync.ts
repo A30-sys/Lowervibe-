@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useOfflineQueue } from '../context/OfflineQueueContext';
 import { prefetchTrendingLyrics } from '../services/lyricsService';
-import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
+import { DEFAULT_ARTWORK_SVG, normalizeAppAssetUrl } from '../utils/artworkFallback';
 
 export type PlatformSyncStage = 'idle' | 'connecting' | 'syncing' | 'warming' | 'done';
 
@@ -48,7 +48,8 @@ function warmArtworkImages(urls: string[]): number {
   if (navConn?.saveData) return 0;
 
   let warmed = 0;
-  urls.forEach((src) => {
+  urls.forEach((rawSrc) => {
+    const src = normalizeAppAssetUrl(rawSrc);
     if (!src || src === DEFAULT_ARTWORK_SVG || src.startsWith('data:')) return;
     warmed += 1;
     try {

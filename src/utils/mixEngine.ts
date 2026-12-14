@@ -4,6 +4,7 @@ import { matchesLocationFilter } from '../data/regions';
 const VISIT_SEED_SESSION_KEY = 'lowervibe_visit_mix_seed_v1';
 const LAST_LEAD_TRACKS_STORAGE_KEY = 'lowervibe_last_lead_tracks_v1';
 const RECENT_FEATURED_STORAGE_KEY = 'lowervibe_recent_featured_tracks_v1';
+const RECENT_INTRO_TRACKS_STORAGE_KEY = 'lowervibe_recent_intro_tracks_v1';
 
 let fallbackMemorySeed: number | null = null;
 
@@ -99,6 +100,68 @@ export function recordFeaturedTrackId(trackId: string): void {
   } catch {}
 }
 
+export function getRecentIntroTrackIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_INTRO_TRACKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordIntroTrackId(trackId: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = (trackId || '').trim();
+  if (!clean) return;
+  try {
+    const existing = getRecentIntroTrackIds().filter((id) => id !== clean);
+    const next = [clean, ...existing].slice(0, 8);
+    window.localStorage.setItem(RECENT_INTRO_TRACKS_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+/**
+ * Selects a fresh lead track for the opening screen so consecutive app opens
+ * always feature a different song (whenever 2+ tracks exist), while preserving rank order.
+ */
+export function pickFreshIntroTrendingTracks(
+  rankedTracks: readonly Track[],
+  seed: number,
+  lockedLeadId?: string | null
+): Track[] {
+  if (rankedTracks.length <= 1) return [...rankedTracks];
+
+  let leadTrack: Track | undefined;
+  if (lockedLeadId) {
+    leadTrack = rankedTracks.find((t) => t.id === lockedLeadId);
+  }
+
+  if (!leadTrack) {
+    const recentIds = getRecentIntroTrackIds();
+    const lastOpenedId = recentIds[0] || '';
+    const recentSet = new Set(recentIds);
+
+    const unseenPool = rankedTracks.filter((t) => !recentSet.has(t.id));
+    const nonRepeatPool =
+      unseenPool.length > 0
+        ? unseenPool
+        : rankedTracks.filter((t) => t.id !== lastOpenedId);
+    const candidatePool = nonRepeatPool.length > 0 ? nonRepeatPool : rankedTracks;
+
+    const picked = seededShuffle(candidatePool, (seed ^ 0x517cc1b7) >>> 0)[0];
+    leadTrack = picked || rankedTracks[0];
+  }
+
+  const remaining = rankedTracks.filter((t) => t.id !== leadTrack!.id);
+  const rotatedRemaining = seededShuffle(remaining, (seed ^ 0x9e3779b9) >>> 0);
+  return [leadTrack, ...rotatedRemaining];
+}
+
 /**
  * Deterministic Fisher-Yates shuffle using Mulberry32 PRNG for a given seed.
  */
@@ -140,7 +203,9 @@ export function pickFeaturedTrackForVisit(
   const audioReady = active.filter((t) => Boolean(t.audioUrl));
   const fullPool = options?.preferAudioReady !== false && audioReady.length > 0 ? audioReady : active;
 
-  const recentSet = new Set(getRecentFeaturedTrackIds());
+  const recentFeatured = getRecentFeaturedTrackIds();
+  const lastFeaturedId = recentFeatured[0] || '';
+  const recentSet = new Set([...recentFeatured, ...getRecentIntroTrackIds().slice(0, 2)]);
   const cleanLocation = (options?.locationFilter || '').trim();
   const hasLocation = Boolean(cleanLocation && cleanLocation !== 'Global');
 
@@ -169,7 +234,11 @@ export function pickFeaturedTrackForVisit(
   }
 
   const unvisited = candidatePool.filter((tr) => !recentSet.has(tr.id));
-  const poolToShuffle = unvisited.length > 0 ? unvisited : candidatePool;
+  const nonRepeatLast =
+    unvisited.length > 0
+      ? unvisited
+      : candidatePool.filter((tr) => tr.id !== lastFeaturedId);
+  const poolToShuffle = nonRepeatLast.length > 0 ? nonRepeatLast : candidatePool;
   const shuffled = seededShuffle(poolToShuffle, (seed ^ 0x9e3779b9) >>> 0);
   return { track: shuffled[0] || fullPool[0] || null, matchedLocation };
 }

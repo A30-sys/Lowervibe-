@@ -1271,3 +1271,113 @@ export async function clearOfflineCache(): Promise<void> {
     notifyOfflineCacheChanged();
   } catch {}
 }
+
+function parseLocalTrackFilename(fileName: string): { title: string; artistName: string } {
+  const withoutExt = (fileName || 'Local Audio')
+    .replace(/\.(mp3|m4a|wav|flac|aac|ogg|opus|webm|mp4)$/i, '')
+    .replace(/_/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const dashSplit = withoutExt.split(/\s+[-–—]\s+/);
+  if (dashSplit.length >= 2 && dashSplit[0].trim() && dashSplit.slice(1).join(' - ').trim()) {
+    return {
+      artistName: dashSplit[0].trim().slice(0, 80),
+      title: dashSplit.slice(1).join(' - ').trim().slice(0, 120),
+    };
+  }
+  return {
+    artistName: 'Device Library',
+    title: (withoutExt || 'Local Song').slice(0, 120),
+  };
+}
+
+const AUDIO_FILE_EXT_REGEX = /\.(mp3|m4a|wav|flac|aac|ogg|opus|webm)$/i;
+const MAX_LOCAL_AUDIO_IMPORT_BYTES = 200 * 1024 * 1024;
+
+/**
+ * Imports audio files picked from the user's Android/desktop device into IndexedDB
+ * offline cache so they remain playable completely offline inside the APK & Library.
+ */
+export async function importLocalAudioFilesToOffline(
+  files: FileList | File[]
+): Promise<{ added: Track[]; failed: number }> {
+  const fileList = Array.from(files || []);
+  const added: Track[] = [];
+  let failed = 0;
+
+  for (const file of fileList) {
+    try {
+      const isAudioMime = file.type?.toLowerCase().startsWith('audio/');
+      const isAudioExt = AUDIO_FILE_EXT_REGEX.test(file.name || '');
+      if ((!isAudioMime && !isAudioExt) || file.size <= 0 || file.size > MAX_LOCAL_AUDIO_IMPORT_BYTES) {
+        failed += 1;
+        continue;
+      }
+
+      const meta = await extractAudioMetadata(file);
+      const safeChecksum = (meta.audioChecksum || String(Date.now())).replace(/[^a-z0-9]/gi, '').slice(0, 14);
+      const trackId = `local-dev-${safeChecksum}-${file.size}`;
+      const { title, artistName } = parseLocalTrackFilename(file.name);
+      const nowIso = new Date().toISOString();
+
+      const localTrack: Track = {
+        id: trackId,
+        title,
+        artistId: 'local-device-artist',
+        artistName,
+        artistAvatar: DEFAULT_AVATAR_SVG,
+        coverArt: DEFAULT_ARTWORK_SVG,
+        audioUrl: `offline://${trackId}`,
+        audioChecksum: meta.audioChecksum,
+        verifiedMetadata: true,
+        synthPreset: 'midnight_drift',
+        durationSeconds: Math.max(1, meta.durationSeconds || 1),
+        metadata: {
+          Duration: Math.max(1, meta.durationSeconds || 1),
+          duration: Math.max(1, meta.durationSeconds || 1),
+          durationFormatted: `${Math.floor(Math.max(1, meta.durationSeconds) / 60)}:${String(
+            Math.max(1, meta.durationSeconds) % 60
+          ).padStart(2, '0')}`,
+          bitrate: meta.bitrateLabel,
+          sampleRate: `${meta.sampleRate} Hz`,
+          bitDepth: meta.bitDepth,
+          fileSize: meta.fileSizeFormatted,
+          audioFormat: meta.audioFormat,
+          bpm: meta.bpm,
+          verifiedSource: 'https_stream',
+        },
+        genre: 'Local Audio',
+        vibeTags: ['Offline', 'Device'],
+        bpm: meta.bpm || 0,
+        plays: 0,
+        likes: 0,
+        reposts: 0,
+        releaseDate: nowIso,
+        downloadable: false,
+        isOffline: true,
+        isLocalDeviceTrack: true,
+        localFileName: file.name,
+        isMaster24Bit: meta.isMaster24Bit,
+        waveformData: meta.waveformData,
+        audioFormat: meta.audioFormat,
+        bitrate: meta.bitrateLabel,
+        sampleRate: `${meta.sampleRate} Hz`,
+        bitDepth: meta.bitDepth,
+        fileSize: meta.fileSizeFormatted,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        comments: [],
+      };
+
+      await saveAudioBlob(trackId, file);
+      await saveOfflineTrackSnapshot(localTrack);
+      added.push(localTrack);
+    } catch {
+      failed += 1;
+    }
+  }
+
+  return { added, failed };
+}
+

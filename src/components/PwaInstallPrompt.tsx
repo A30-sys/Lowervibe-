@@ -18,6 +18,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isRunningInsideNativeAndroidApk } from '../services/nativeAndroidBridge';
 import { triggerHaptic } from '../utils/haptics';
 import { PwaAppTarget, setActivePwaManifest } from '../utils/pwaManifest';
 
@@ -53,6 +54,14 @@ export const PwaInstallPrompt: React.FC = () => {
   const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [isPrompting, setIsPrompting] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [apkInfo, setApkInfo] = useState<{
+    checked: boolean;
+    available: boolean;
+    downloadUrl: string | null;
+    sizeBytes: number | null;
+    reason?: string | null;
+  }>({ checked: false, available: false, downloadUrl: null, sizeBytes: null, reason: null });
+  const isNativeApk = isRunningInsideNativeAndroidApk();
 
   const isApprovedArtist = Boolean(
     currentUser &&
@@ -65,6 +74,62 @@ export const PwaInstallPrompt: React.FC = () => {
   useEffect(() => {
     setPlatformTab(isIOS ? 'ios' : 'android');
   }, [isIOS]);
+
+  useEffect(() => {
+    let active = true;
+    const probeApk = async () => {
+      try {
+        const res = await fetch('/api/apk/status');
+        if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+          const data = (await res.json()) as {
+            available?: boolean;
+            downloadUrl?: string | null;
+            sizeBytes?: number | null;
+            reason?: string | null;
+          };
+          if (!active) return;
+          setApkInfo({
+            checked: true,
+            available: Boolean(data.available && data.downloadUrl),
+            downloadUrl: data.downloadUrl || null,
+            sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
+            reason: data.reason || null,
+          });
+          return;
+        }
+      } catch {}
+
+      try {
+        const head = await fetch('/downloads/lowervibe-v2.apk', { method: 'HEAD' });
+        const ct = (head.headers.get('content-type') || '').toLowerCase();
+        const isBinaryApk =
+          head.ok && !ct.includes('text/html') && !ct.includes('application/json');
+        if (!active) return;
+        setApkInfo({
+          checked: true,
+          available: isBinaryApk,
+          downloadUrl: isBinaryApk ? '/downloads/lowervibe-v2.apk' : null,
+          sizeBytes: Number(head.headers.get('content-length') || 0) || null,
+          reason: isBinaryApk
+            ? null
+            : 'Compile the Android APK using the GitHub Actions workflow (.github/workflows/build-android-apk.yml) to enable direct .apk downloads.',
+        });
+      } catch {
+        if (!active) return;
+        setApkInfo({
+          checked: true,
+          available: false,
+          downloadUrl: null,
+          sizeBytes: null,
+          reason: null,
+        });
+      }
+    };
+    void probeApk();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const handleOpenInstallModal = (e: Event) => {
@@ -98,7 +163,7 @@ export const PwaInstallPrompt: React.FC = () => {
       'admin_access_denied',
     ]);
 
-    if (isStandalone || skipAutoRoutes.has(currentRoute.route)) {
+    if (isStandalone || isNativeApk || skipAutoRoutes.has(currentRoute.route)) {
       setShowTopBar(false);
       return;
     }
@@ -291,7 +356,7 @@ export const PwaInstallPrompt: React.FC = () => {
   return (
     <>
       {/* Top-of-Platform Pop-Down App Install Bar */}
-      {showTopBar && !showGuideSheet && !isStandalone && !isTargetInstalled && (
+      {showTopBar && !showGuideSheet && !isStandalone && !isNativeApk && !isTargetInstalled && (
         <div
           className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
           role="region"
@@ -561,60 +626,103 @@ export const PwaInstallPrompt: React.FC = () => {
                 </div>
 
                 {platformTab === 'android' ? (
-                  <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
-                    <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
-                      <MoreVertical className="w-3.5 h-3.5" />
-                      {isNy ? 'Momwe mungaikire' : 'Install Real App:'}{' '}
-                      {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}
-                    </div>
-                    <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
-                      <li>
-                        {browserKind === 'android_samsung' ? (
-                          <>
-                            {isNy ? 'Mu' : 'In'}{' '}
-                            <strong className="text-[var(--text)]">Samsung Internet</strong>,{' '}
-                            {isNy
-                              ? 'dinani menyu ya ≡ → "Add page to" → "Home screen".'
-                              : 'tap ≡ menu → "Add page to" → "Home screen".'}
-                          </>
-                        ) : browserKind === 'android_firefox' ? (
-                          <>
-                            {isNy ? 'Mu' : 'In'}{' '}
-                            <strong className="text-[var(--text)]">Firefox Android</strong>,{' '}
-                            {isNy ? 'dinani ⋮ → "Install".' : 'tap the ⋮ menu → "Install".'}
-                          </>
-                        ) : browserKind === 'desktop_chromium' ? (
-                          <>
-                            {isNy ? 'Dinani' : 'Tap'}{' '}
-                            <strong className="text-[var(--text)]">
-                              {isNy ? 'Ikani Tsopano' : 'Install Now'}
-                            </strong>{' '}
-                            {isNy
-                              ? 'pansipa kapena chizindikiro cha Install mu address bar.'
-                              : 'below, or click the Install icon in the browser address bar.'}
-                          </>
-                        ) : (
-                          <>
-                            {isNy ? 'Tsegulani mu' : 'Use'}{' '}
-                            <strong className="text-[var(--text)]">Chrome</strong>{' '}
-                            {isNy ? 'kapena Edge pa Android.' : 'or Edge on Android.'}
-                          </>
+                  <div className="space-y-2.5">
+                    {targetApp === 'main' && (
+                      <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--accent)]/35 text-xs text-[var(--text)] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
+                            <Smartphone className="w-3.5 h-3.5" />
+                            <span>LOWERVIBE V.2 Android APK</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                            {apkInfo.available && apkInfo.sizeBytes
+                              ? `${(apkInfo.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                              : 'v2.0.0'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                          {apkInfo.available
+                            ? isNy
+                              ? 'Tsitsani fayilo yeniyeni ya LOWERVIBE V.2 APK pa foni yanu ya Android kuti nyimbo zizigwira m’mbuyo ndi pa loko.'
+                              : 'Download the native LOWERVIBE V.2 Android APK directly to your phone for sticky notification resume, background playback after closing Recents, and 15s lock-screen lyrics.'
+                            : isNy
+                            ? 'Khodi ya Android APK (v2.0.0) yakonzedwa. Pangani .apk kudzera ku GitHub Actions (build-android-apk.yml) kapena Android Studio kuti mutsitse mwachindunji, kapena ikani tsopano ndi batani lapansi.'
+                            : 'Native Android APK project (/android) is ready. Run the included GitHub Actions APK workflow or Android Studio to host LOWERVIBE-v2.apk here, or install the standalone app in 1 tap below.'}
+                        </p>
+                        {apkInfo.available && apkInfo.downloadUrl && (
+                          <a
+                            href={apkInfo.downloadUrl}
+                            download="LOWERVIBE-v2.apk"
+                            onClick={() => {
+                              triggerHaptic('confirm');
+                              void requestDeviceAlertsIfSupported();
+                            }}
+                            className="w-full min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center justify-center gap-2 hover:brightness-95 transition"
+                          >
+                            <Download className="w-4 h-4 shrink-0" />
+                            <span>
+                              {isNy ? 'Tsitsani LOWERVIBE V.2 APK' : 'Download LOWERVIBE V.2 APK'}
+                            </span>
+                          </a>
                         )}
-                      </li>
-                      <li>
-                        {isNy ? 'Dinani' : 'Tap'}{' '}
-                        <strong className="text-[var(--text)]">
-                          {isNy ? 'Ikani App' : 'Install App'}
-                        </strong>{' '}
-                        {isNy ? 'pansipa (kapena dinani' : 'below for 1-tap APK/WebAPK install (or open'}{' '}
-                        <strong className="text-[var(--text)]">⋮ → Install app</strong>).
-                      </li>
-                      <li>
-                        {isNy
-                          ? 'Lolani zidziwitso kuti muzilandira nyimbo zatsopano ndi lock-screen.'
-                          : 'Allow notifications for real lock-screen playback & release alerts.'}
-                      </li>
-                    </ol>
+                      </div>
+                    )}
+
+                    <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">
+                      <div className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
+                        <MoreVertical className="w-3.5 h-3.5" />
+                        {isNy ? 'Momwe mungaikire' : 'Install Real App:'}{' '}
+                        {targetApp === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}
+                      </div>
+                      <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
+                        <li>
+                          {browserKind === 'android_samsung' ? (
+                            <>
+                              {isNy ? 'Mu' : 'In'}{' '}
+                              <strong className="text-[var(--text)]">Samsung Internet</strong>,{' '}
+                              {isNy
+                                ? 'dinani menyu ya ≡ → "Add page to" → "Home screen".'
+                                : 'tap ≡ menu → "Add page to" → "Home screen".'}
+                            </>
+                          ) : browserKind === 'android_firefox' ? (
+                            <>
+                              {isNy ? 'Mu' : 'In'}{' '}
+                              <strong className="text-[var(--text)]">Firefox Android</strong>,{' '}
+                              {isNy ? 'dinani ⋮ → "Install".' : 'tap the ⋮ menu → "Install".'}
+                            </>
+                          ) : browserKind === 'desktop_chromium' ? (
+                            <>
+                              {isNy ? 'Dinani' : 'Tap'}{' '}
+                              <strong className="text-[var(--text)]">
+                                {isNy ? 'Ikani Tsopano' : 'Install Now'}
+                              </strong>{' '}
+                              {isNy
+                                ? 'pansipa kapena chizindikiro cha Install mu address bar.'
+                                : 'below, or click the Install icon in the browser address bar.'}
+                            </>
+                          ) : (
+                            <>
+                              {isNy ? 'Tsegulani mu' : 'Use'}{' '}
+                              <strong className="text-[var(--text)]">Chrome</strong>{' '}
+                              {isNy ? 'kapena Edge pa Android.' : 'or Edge on Android.'}
+                            </>
+                          )}
+                        </li>
+                        <li>
+                          {isNy ? 'Dinani' : 'Tap'}{' '}
+                          <strong className="text-[var(--text)]">
+                            {isNy ? 'Ikani App' : 'Install App'}
+                          </strong>{' '}
+                          {isNy ? 'pansipa (kapena dinani' : 'below for 1-tap install (or open'}{' '}
+                          <strong className="text-[var(--text)]">⋮ → Install app</strong>).
+                        </li>
+                        <li>
+                          {isNy
+                            ? 'Lolani zidziwitso kuti muzilandira lock-screen lyrics ndi sticky player.'
+                            : 'Allow notifications for sticky resume controls & 15s lock-screen lyrics.'}
+                        </li>
+                      </ol>
+                    </div>
                   </div>
                 ) : (
                   <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] space-y-2">

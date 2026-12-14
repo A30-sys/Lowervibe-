@@ -6,6 +6,7 @@ export type PinnedRepeatMode = 'off' | 'all' | 'one';
 
 export const PINNED_PLAYER_SESSION_KEY = 'lowervibe_pinned_player_session_v1';
 export const LEGACY_RESUME_PLAYBACK_KEY = 'lowervibe_resume_playback_v1';
+export const LAST_RECENT_PLAYER_SESSION_KEY = 'lowervibe_last_recent_player_v2';
 
 export interface PinnedPlayerSession {
   pinned: boolean;
@@ -18,6 +19,14 @@ export interface PinnedPlayerSession {
   repeatMode: PinnedRepeatMode;
   isShuffling: boolean;
   playbackRate: number;
+  queue: Track[];
+  updatedAt: number;
+}
+
+export interface LastRecentPlayerSnapshot {
+  track: Track;
+  currentTime: number;
+  duration: number;
   queue: Track[];
   updatedAt: number;
 }
@@ -55,48 +64,61 @@ function sanitizeTrackForSessionStorage(track: Track | null): Track | null {
   };
 }
 
+function parsePinnedSnapshotRaw(raw: string | null): PinnedPlayerSession | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PinnedPlayerSession>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const track = parsed.track && parsed.track.id ? parsed.track : null;
+    return {
+      pinned: Boolean(parsed.pinned && track),
+      track,
+      currentTime:
+        typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime)
+          ? Math.max(0, parsed.currentTime)
+          : 0,
+      duration:
+        typeof parsed.duration === 'number' && Number.isFinite(parsed.duration)
+          ? Math.max(0, parsed.duration)
+          : track?.durationSeconds || 0,
+      isPlaying: false,
+      volume:
+        typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+          ? Math.min(1, Math.max(0, parsed.volume))
+          : 0.85,
+      isMuted: Boolean(parsed.isMuted),
+      repeatMode:
+        parsed.repeatMode === 'one' || parsed.repeatMode === 'all' ? parsed.repeatMode : 'off',
+      isShuffling: Boolean(parsed.isShuffling),
+      playbackRate:
+        typeof parsed.playbackRate === 'number' && Number.isFinite(parsed.playbackRate)
+          ? Math.min(2, Math.max(0.5, parsed.playbackRate))
+          : 1,
+      queue: Array.isArray(parsed.queue) ? parsed.queue.filter((t) => Boolean(t?.id)) : [],
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function readInitialSession(): PinnedPlayerSession {
   if (typeof window === 'undefined') {
     return { ...DEFAULT_PINNED_SESSION };
   }
 
   try {
-    const raw = window.sessionStorage.getItem(PINNED_PLAYER_SESSION_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PinnedPlayerSession>;
-      if (parsed && typeof parsed === 'object') {
-        const track = parsed.track && parsed.track.id ? parsed.track : null;
-        return {
-          pinned: Boolean(parsed.pinned && track),
-          track,
-          currentTime:
-            typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime)
-              ? Math.max(0, parsed.currentTime)
-              : 0,
-          duration:
-            typeof parsed.duration === 'number' && Number.isFinite(parsed.duration)
-              ? Math.max(0, parsed.duration)
-              : track?.durationSeconds || 0,
-          // Never auto-start audio on fresh page reload without a user gesture,
-          // keep sticky pinned paused UI ready to resume instantly.
-          isPlaying: false,
-          volume:
-            typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
-              ? Math.min(1, Math.max(0, parsed.volume))
-              : 0.85,
-          isMuted: Boolean(parsed.isMuted),
-          repeatMode:
-            parsed.repeatMode === 'one' || parsed.repeatMode === 'all' ? parsed.repeatMode : 'off',
-          isShuffling: Boolean(parsed.isShuffling),
-          playbackRate:
-            typeof parsed.playbackRate === 'number' && Number.isFinite(parsed.playbackRate)
-              ? Math.min(2, Math.max(0.5, parsed.playbackRate))
-              : 1,
-          queue: Array.isArray(parsed.queue) ? parsed.queue.filter((t) => Boolean(t?.id)) : [],
-          updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
-        };
-      }
-    }
+    const fromSession = parsePinnedSnapshotRaw(
+      window.sessionStorage.getItem(PINNED_PLAYER_SESSION_KEY)
+    );
+    if (fromSession) return fromSession;
+  } catch {}
+
+  try {
+    const fromLocal = parsePinnedSnapshotRaw(
+      window.localStorage.getItem(PINNED_PLAYER_SESSION_KEY)
+    );
+    if (fromLocal) return fromLocal;
   } catch {}
 
   return { ...DEFAULT_PINNED_SESSION };
@@ -116,16 +138,21 @@ function emitChange() {
 
 function persistSnapshotToBrowserStorage(snapshot: PinnedPlayerSession) {
   if (typeof window === 'undefined') return;
+  const serializable: PinnedPlayerSession = {
+    ...snapshot,
+    track: sanitizeTrackForSessionStorage(snapshot.track),
+    queue: snapshot.queue
+      .slice(0, 40)
+      .map((q) => sanitizeTrackForSessionStorage(q))
+      .filter((q): q is Track => Boolean(q)),
+  };
+  const encoded = JSON.stringify(serializable);
+
   try {
-    const serializable: PinnedPlayerSession = {
-      ...snapshot,
-      track: sanitizeTrackForSessionStorage(snapshot.track),
-      queue: snapshot.queue
-        .slice(0, 40)
-        .map((q) => sanitizeTrackForSessionStorage(q))
-        .filter((q): q is Track => Boolean(q)),
-    };
-    window.sessionStorage.setItem(PINNED_PLAYER_SESSION_KEY, JSON.stringify(serializable));
+    window.sessionStorage.setItem(PINNED_PLAYER_SESSION_KEY, encoded);
+  } catch {}
+  try {
+    window.localStorage.setItem(PINNED_PLAYER_SESSION_KEY, encoded);
   } catch {}
 
   if (snapshot.pinned && snapshot.track) {
@@ -140,6 +167,65 @@ function persistSnapshotToBrowserStorage(snapshot: PinnedPlayerSession) {
         })
       );
     } catch {}
+    saveLastRecentPlayerSnapshot({
+      track: snapshot.track,
+      currentTime: snapshot.currentTime,
+      duration: snapshot.duration,
+      queue: snapshot.queue,
+    });
+  }
+}
+
+export function saveLastRecentPlayerSnapshot(input: {
+  track: Track;
+  currentTime: number;
+  duration: number;
+  queue?: Track[];
+}) {
+  if (typeof window === 'undefined' || !input.track?.id) return;
+  try {
+    const cleanTrack = sanitizeTrackForSessionStorage(input.track) || input.track;
+    const payload: LastRecentPlayerSnapshot = {
+      track: cleanTrack,
+      currentTime: Number.isFinite(input.currentTime) ? Math.max(0, input.currentTime) : 0,
+      duration:
+        Number.isFinite(input.duration) && input.duration > 0
+          ? input.duration
+          : cleanTrack.durationSeconds || 0,
+      queue: Array.isArray(input.queue)
+        ? input.queue
+            .slice(0, 30)
+            .map((q) => sanitizeTrackForSessionStorage(q))
+            .filter((q): q is Track => Boolean(q))
+        : [],
+      updatedAt: Date.now(),
+    };
+    window.localStorage.setItem(LAST_RECENT_PLAYER_SESSION_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+export function getLastRecentPlayerSnapshot(): LastRecentPlayerSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_RECENT_PLAYER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastRecentPlayerSnapshot>;
+    if (!parsed?.track?.id) return null;
+    return {
+      track: parsed.track,
+      currentTime:
+        typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime)
+          ? Math.max(0, parsed.currentTime)
+          : 0,
+      duration:
+        typeof parsed.duration === 'number' && Number.isFinite(parsed.duration)
+          ? Math.max(0, parsed.duration)
+          : parsed.track.durationSeconds || 0,
+      queue: Array.isArray(parsed.queue) ? parsed.queue.filter((t) => Boolean(t?.id)) : [],
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -207,8 +293,6 @@ export function updatePinnedPlayerPosition(
     updatedAt: Date.now(),
   };
 
-  // Avoid triggering subscriber re-renders on every sub-second timeupdate frame;
-  // only flush to sessionStorage once per second unless forced (seek / pause / pagehide).
   const now = Date.now();
   if (forcePersist || now - lastStorageFlushAt >= 1000) {
     lastStorageFlushAt = now;
@@ -222,7 +306,16 @@ export function flushPinnedPlayerSession() {
   persistSnapshotToBrowserStorage(currentSnapshot);
 }
 
-export function clearPinnedPlayerSession() {
+export function clearPinnedPlayerSession(options?: { preserveRecentForNotification?: boolean }) {
+  if (options?.preserveRecentForNotification !== false && currentSnapshot.track) {
+    saveLastRecentPlayerSnapshot({
+      track: currentSnapshot.track,
+      currentTime: currentSnapshot.currentTime,
+      duration: currentSnapshot.duration,
+      queue: currentSnapshot.queue,
+    });
+  }
+
   currentSnapshot = {
     ...DEFAULT_PINNED_SESSION,
     volume: currentSnapshot.volume,
@@ -237,6 +330,7 @@ export function clearPinnedPlayerSession() {
   if (typeof window !== 'undefined') {
     try {
       window.sessionStorage.removeItem(PINNED_PLAYER_SESSION_KEY);
+      window.localStorage.removeItem(PINNED_PLAYER_SESSION_KEY);
       window.localStorage.removeItem(LEGACY_RESUME_PLAYBACK_KEY);
     } catch {}
   }

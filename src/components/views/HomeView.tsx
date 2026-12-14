@@ -354,6 +354,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   } = useDayNightCadence();
   const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
+  const [flowTrackIndex, setFlowTrackIndex] = useState(0);
   const [flowTapPulse, setFlowTapPulse] = useState(false);
   const flowTapTimerRef = useRef<number | null>(null);
   const visitSeed = audioVisitSeed;
@@ -1131,8 +1132,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   'radial-gradient(circle at 76% 42%, rgba(251, 146, 60, 0.2) 0%, rgba(251, 191, 36, 0.12) 44%, transparent 72%)',
               };
 
+        const sessionLen = activeSessionTracks.length;
+        const safeFlowIndex = sessionLen > 0 ? ((flowTrackIndex % sessionLen) + sessionLen) % sessionLen : 0;
+        const chosenFlowTrack = activeSessionTracks[safeFlowIndex] || activeSessionTracks[0];
+
         const isSessionTrackActive = Boolean(
           currentTrack && activeSessionTracks.some((tr) => tr.id === currentTrack.id)
+        );
+        const isSelectedTrackPlaying = Boolean(
+          isPlaying && currentTrack && chosenFlowTrack && currentTrack.id === chosenFlowTrack.id
         );
         const isSessionPlaying = isSessionTrackActive && isPlaying;
 
@@ -1147,10 +1155,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
           }, 560);
         };
 
-        const handleOpenAndPlayFlow = (forceOpenFullscreen: boolean = true) => {
+        const handleSelectFlowIndex = (nextIdx: number) => {
+          if (sessionLen <= 1) return;
+          triggerHaptic('tap');
+          const normalized = ((nextIdx % sessionLen) + sessionLen) % sessionLen;
+          setFlowTrackIndex(normalized);
+        };
+
+        const handleOpenAndPlayFlow = (forceOpenFullscreen: boolean = true, overrideIndex?: number) => {
           triggerHaptic('confirm');
           triggerFlowTapAnimation();
-          if (isSessionTrackActive) {
+          const targetIdx = typeof overrideIndex === 'number' ? overrideIndex : safeFlowIndex;
+          const targetTrack = activeSessionTracks[targetIdx] || chosenFlowTrack;
+          const isTargetActive = Boolean(currentTrack && targetTrack && currentTrack.id === targetTrack.id);
+
+          if (isTargetActive) {
             if (!isPlaying) {
               togglePlayPause();
               if (forceOpenFullscreen) {
@@ -1167,17 +1186,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
           if (forceOpenFullscreen) {
             openFullscreenPlayer('playing');
           }
-          playTrackList(activeSessionTracks, 0, {
+          playTrackList(activeSessionTracks, targetIdx, {
             expandFullscreen: forceOpenFullscreen,
           });
-          showToast(flowMeta.toastText);
+          showToast(
+            targetTrack
+              ? `${flowMeta.toastText} · ${targetTrack.title}`
+              : flowMeta.toastText
+          );
         };
 
         return (
           <section
             role="button"
             tabIndex={0}
-            aria-label={`${flowMeta.title} · ${flowMeta.playLabel}`}
+            aria-label={`${flowMeta.title} · ${chosenFlowTrack?.title || flowMeta.playLabel}`}
             onClick={() => handleOpenAndPlayFlow(true)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -1306,10 +1329,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <ClimbingArtworkStack
                   tracks={activeSessionTracks}
                   alt={flowMeta.title}
-                  isPlaying={isSessionPlaying || flowTapPulse}
+                  isPlaying={isSelectedTrackPlaying || flowTapPulse}
+                  selectedIndex={safeFlowIndex}
+                  onSelectIndex={handleSelectFlowIndex}
+                  onPlaySelected={(_track, idx) => handleOpenAndPlayFlow(true, idx)}
                 />
 
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-1.5 flex-1">
                   <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--accent-text)]">
                     {flowMode === 'night' ? (
                       <Moon className="w-3.5 h-3.5 shrink-0" />
@@ -1317,14 +1343,45 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <Sun className="w-3.5 h-3.5 shrink-0" />
                     )}
                     <span className="truncate">{flowMeta.kicker}</span>
+                    {sessionLen > 1 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums text-[var(--text-muted)] font-semibold">
+                          {safeFlowIndex + 1}/{sessionLen}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <h2 className="text-base sm:text-lg font-extrabold font-heading text-[var(--text)] truncate group-hover:text-[var(--accent-text)] transition-colors">
                     {flowMeta.title}
                   </h2>
-                  <p className="text-xs text-[var(--text-muted)] line-clamp-2 max-w-md">
-                    {flowMeta.subtitle}
-                  </p>
+
+                  {chosenFlowTrack ? (
+                    <p className="text-xs text-[var(--text)] font-semibold truncate">
+                      {chosenFlowTrack.title}
+                      <span className="text-[var(--text-muted)] font-normal">
+                        {' '}· {chosenFlowTrack.artistName}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)] line-clamp-2 max-w-md">
+                      {flowMeta.subtitle}
+                    </p>
+                  )}
+
+                  {sessionLen > 1 && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center pt-0.5"
+                    >
+                      <span className="text-[11px] text-[var(--text-muted)] truncate">
+                        {isNy
+                          ? 'Yendetsani zithunzi kapena dinani khadi kuti musankhe nyimbo'
+                          : 'Swipe or tap stacked cards to pick a song'}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1333,19 +1390,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleOpenAndPlayFlow(!isSessionPlaying);
+                    handleOpenAndPlayFlow(!isSelectedTrackPlaying, safeFlowIndex);
                   }}
                   className="px-4 sm:px-5 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[44px] whitespace-nowrap shadow-sm"
                 >
-                  {isSessionTrackActive && isBuffering ? (
+                  {currentTrack?.id === chosenFlowTrack?.id && isBuffering ? (
                     <Loader2 className="w-4 h-4 animate-lv-spin" />
-                  ) : isSessionPlaying ? (
+                  ) : isSelectedTrackPlaying ? (
                     <Pause className="w-4 h-4 fill-current" />
                   ) : (
                     <Play className="w-4 h-4 fill-current" />
                   )}
                   <span>
-                    {isSessionPlaying ? t('pause', 'Pause') : flowMeta.playLabel}
+                    {isSelectedTrackPlaying ? t('pause', 'Pause') : flowMeta.playLabel}
                   </span>
                 </button>
               </div>

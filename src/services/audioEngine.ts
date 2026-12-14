@@ -680,6 +680,9 @@ class AudioEngine {
     if (el.readyState < 3) {
       this.bufferingActive = true;
       this.onBufferingChange?.(true);
+    } else {
+      this.bufferingActive = false;
+      this.onBufferingChange?.(false);
     }
     this.setPlaybackRate(this.playbackRate);
 

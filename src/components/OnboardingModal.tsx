@@ -7,6 +7,7 @@ import { useToast } from '../context/ToastContext';
 import { detectDefaultCountry, REGION_LIST } from '../data/regions';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { translateGenreCategory } from '../utils/genreCategories';
+import { triggerHaptic } from '../utils/haptics';
 import { RegionSelect } from './common/RegionSelect';
 
 const STARTER_GENRES = [
@@ -99,18 +100,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
   if (!isOpen) return null;
 
   const toggleGenre = (genre: string) => {
-    try {
-      if ('vibrate' in navigator) navigator.vibrate?.(8);
-    } catch {}
+    triggerHaptic('tick');
     setSelectedGenres((prev) =>
       prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre]
     );
   };
 
   const handleToggleArtist = (artistId: string) => {
-    try {
-      if ('vibrate' in navigator) navigator.vibrate?.(8);
-    } catch {}
+    triggerHaptic('tick');
     setFollowedIds((prev) =>
       prev.includes(artistId) ? prev.filter((id) => id !== artistId) : [...prev, artistId]
     );
@@ -258,9 +255,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                           key={opt.value}
                           type="button"
                           onClick={() => {
-                            try {
-                              if ('vibrate' in navigator) navigator.vibrate?.(8);
-                            } catch {}
+                            triggerHaptic('tick');
                             setGender(opt.value);
                           }}
                           className={`px-3 py-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all duration-150 active:scale-[0.98] cursor-pointer ${

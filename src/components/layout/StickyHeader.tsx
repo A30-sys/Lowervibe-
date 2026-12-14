@@ -48,6 +48,7 @@ import {
   showDeviceNotification,
 } from '../../utils/notificationSound';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { isRunningInsideNativeAndroidApk } from '../../services/nativeAndroidBridge';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 
@@ -101,6 +102,8 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
   const notifContainerRef = useRef<HTMLDivElement>(null);
+
+  const isNativeApk = isRunningInsideNativeAndroidApk();
 
   const canInstallArtistApp = Boolean(
     currentUser &&
@@ -392,6 +395,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
         <div className="flex items-center gap-2">
           {canInstallArtistApp &&
           !isPwaStandalone &&
+          !isNativeApk &&
           !isCreatorStandalone &&
           !isCreatorPwaInstalled &&
           (!isMainInstalled || currentRoute.route === 'studio') ? (
@@ -408,6 +412,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
             </button>
           ) : (
             !isPwaStandalone &&
+            !isNativeApk &&
             !isMainInstalled && (
               <button
                 type="button"

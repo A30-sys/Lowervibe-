@@ -35,6 +35,11 @@ import { fetchPublicEmailStatus, sendPasswordResetNoticeEmail } from './emailSer
 import { durableSetDoc, durableUpdateDoc } from './reliableSync';
 import { ActiveSessionRecord, AdminConfig, ArtistApplication, User, UserRole } from '../types';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
+import {
+  ARTIST_AUTO_APPROVAL_DELAY_MS,
+  evaluateArtistApplicationCompleteness,
+  resolveDemoUrlFromApplication,
+} from '../utils/artistApplicationUtils';
 
 export const PRIMARY_ADMIN_EMAIL = 'odulamw@gmail.com';
 const ADMIN_CONFIG_DOC = 'setup';
@@ -377,7 +382,7 @@ export async function registerUserAccount(
       ? Array.from(new Set(extra.favoriteArtistIds.filter(Boolean))).slice(0, 30)
       : [];
 
-    const submittedApp: ArtistApplication | undefined = extra?.application
+    const baseAppDraft: ArtistApplication | undefined = extra?.application
       ? {
           ...extra.application,
           id: `app-${Date.now()}`,
@@ -408,6 +413,26 @@ export async function registerUserAccount(
           status: 'pending',
           submittedAt: nowIso,
         }
+      : undefined;
+
+    const appCompleteness = baseAppDraft
+      ? evaluateArtistApplicationCompleteness(baseAppDraft, extra?.avatar)
+      : null;
+    const resolvedDemo = baseAppDraft ? resolveDemoUrlFromApplication(baseAppDraft) : '';
+    const submittedApp: ArtistApplication | undefined = baseAppDraft
+      ? stripUndefinedFields({
+          ...baseAppDraft,
+          ...(resolvedDemo ? { demoUrl: resolvedDemo } : {}),
+          completenessPercent: appCompleteness?.completenessPercent ?? 0,
+          isProfileComplete: Boolean(appCompleteness?.isComplete),
+          ...(appCompleteness?.isComplete
+            ? {
+                autoApproveAt: new Date(
+                  Date.now() + ARTIST_AUTO_APPROVAL_DELAY_MS
+                ).toISOString(),
+              }
+            : {}),
+        }) as ArtistApplication
       : undefined;
 
     const applicationStatus: 'none' | 'pending' | 'approved' | 'rejected' = submittedApp ? 'pending' : 'none';

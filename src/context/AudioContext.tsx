@@ -30,6 +30,7 @@ import {
   getAudioBlobUrl,
   getCachedAudioTrackIds,
   getOfflineTrackSnapshots,
+  importLocalAudioFilesToOffline,
   isTrackCachedOffline,
   readLocalOfflineSnapshotsSync,
   removeTrackOfflineCache,
@@ -79,14 +80,24 @@ import {
   DEFAULT_AVATAR_SVG,
   DEFAULT_BANNER_SVG,
   LOWERVIBE_ICON_ARTWORK,
+  normalizeAppAssetUrl,
 } from '../utils/artworkFallback';
 import {
   clearPinnedPlayerSession,
   flushPinnedPlayerSession,
+  getLastRecentPlayerSnapshot,
   getPinnedPlayerSession,
   pinPlayerSession,
+  saveLastRecentPlayerSnapshot,
   updatePinnedPlayerPosition,
 } from '../utils/playerSessionStore';
+import { getActiveLrcIndex, isInstrumentalLyricText, parseLrc } from '../utils/lrcParser';
+import {
+  keepNativeAndroidStickyNotification,
+  sendNativeAndroidLockScreenLyrics,
+  subscribeNativeAndroidCommands,
+  syncNativeAndroidTrackState,
+} from '../services/nativeAndroidBridge';
 import { useAuth } from './AuthContext';
 import { useRouter } from './RouterContext';
 import { useToast } from './ToastContext';
@@ -263,6 +274,7 @@ interface AudioContextType {
     artistTracks: Track[]
   ) => Promise<{ saved: number; skipped: number; failed: number; blockedReason?: string }>;
   removeTracksOfflineBatch: (trackIds: string[]) => Promise<number>;
+  importLocalOfflineTracks: (files: FileList | File[]) => Promise<{ added: Track[]; failed: number }>;
   deleteTrack: (trackId: string) => Promise<{ success: boolean; error?: string }>;
   setCertifiedStatus: (trackId: string, certified: boolean) => void;
   setTrackChartRank: (trackId: string, rank?: number) => void;
@@ -454,7 +466,7 @@ function buildMediaSessionArtwork(coverArt?: string): {
         { src: '/icons/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
       ];
 
-  const rawCover = (coverArt || '').trim();
+  const rawCover = normalizeAppAssetUrl(coverArt);
   const isDefaultFallbackPath =
     !rawCover ||
     rawCover === LOWERVIBE_ICON_ARTWORK ||
@@ -1225,8 +1237,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const timer = window.setTimeout(() => {
       safeCacheSnapshotWrite(TRACKS_STORAGE_KEY, tracks, 100, (t) => ({
         ...t,
-        coverArt: stripOversizedInlineDataUrl(t.coverArt) || DEFAULT_ARTWORK_SVG,
-        artistAvatar: stripOversizedInlineDataUrl(t.artistAvatar) || DEFAULT_AVATAR_SVG,
+        coverArt: normalizeAppAssetUrl(stripOversizedInlineDataUrl(t.coverArt)) || DEFAULT_ARTWORK_SVG,
+        artistAvatar: normalizeAppAssetUrl(stripOversizedInlineDataUrl(t.artistAvatar)) || DEFAULT_AVATAR_SVG,
       }));
     }, 800);
     return () => window.clearTimeout(timer);
@@ -1236,8 +1248,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const timer = window.setTimeout(() => {
       safeCacheSnapshotWrite(ARTISTS_STORAGE_KEY, artists, 100, (a) => ({
         ...a,
-        avatar: stripOversizedInlineDataUrl(a.avatar) || DEFAULT_AVATAR_SVG,
-        banner: stripOversizedInlineDataUrl(a.banner) || DEFAULT_BANNER_SVG,
+        avatar: normalizeAppAssetUrl(stripOversizedInlineDataUrl(a.avatar)) || DEFAULT_AVATAR_SVG,
+        banner: normalizeAppAssetUrl(stripOversizedInlineDataUrl(a.banner)) || DEFAULT_BANNER_SVG,
       }));
     }, 800);
     return () => window.clearTimeout(timer);
@@ -1308,10 +1320,53 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updatePinnedPlayerPosition(currentTimeRef.current, durationRef.current);
   }, [currentTrack?.id, playbackRate]);
 
-  // Restore saved track + position once catalog loads (for cold new tabs where sessionStorage wasn't populated)
+  // Restore saved track + position once catalog loads (even after closing from Recent Tabs)
   useEffect(() => {
     if (hasAttemptedResumeRestoreRef.current || tracks.length === 0) return;
     hasAttemptedResumeRestoreRef.current = true;
+
+    let urlResumeCmd: string | null = null;
+    let urlTrackId: string | null = null;
+    let urlPos = 0;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      urlResumeCmd = sp.get('lv_resume');
+      urlTrackId = sp.get('trackId');
+      const parsedPos = Number(sp.get('pos') || '0');
+      urlPos = Number.isFinite(parsedPos) && parsedPos > 0 ? parsedPos : 0;
+      if (urlResumeCmd) {
+        sp.delete('lv_resume');
+        sp.delete('trackId');
+        sp.delete('pos');
+        const nextSearch = sp.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } catch {}
+
+    if (urlResumeCmd === 'play' || urlResumeCmd === 'next') {
+      const snap = getLastRecentPlayerSnapshot();
+      const targetId = urlTrackId || snap?.track.id || initialPinnedSessionRef.current.track?.id;
+      const matched = targetId
+        ? tracks.find((t) => t.id === targetId && !t.isDraft && !t.isDeranked) || snap?.track
+        : snap?.track;
+      if (matched) {
+        if (urlResumeCmd === 'next') {
+          const queueList = snap?.queue && snap.queue.length > 0 ? snap.queue : tracks.filter((t) => !t.isDraft && !t.isDeranked);
+          const nextIdx = Math.max(0, queueList.findIndex((t) => t.id === matched.id) + 1) % Math.max(1, queueList.length);
+          const nextTrack = queueList[nextIdx] || matched;
+          playTrack(nextTrack);
+        } else {
+          const resumeAt = urlPos > 0 ? urlPos : snap?.currentTime || 0;
+          playTrack(matched, {
+            startAtSeconds: resumeAt,
+            queueOverride: snap?.queue && snap.queue.length > 0 ? snap.queue : undefined,
+          });
+        }
+        return;
+      }
+    }
+
     if (initialPinnedSessionRef.current.pinned && initialPinnedSessionRef.current.track) {
       // Refresh metadata snapshot from authoritative Firestore catalog without disturbing position
       const fresh = tracks.find(
@@ -1429,8 +1484,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id,
       artistId: remappedArtist ? remappedArtist.id : raw.artistId,
       artistName: remappedArtist ? remappedArtist.name : cleanArtistDisplayName(raw.artistName),
-      coverArt: raw.coverArt || DEFAULT_ARTWORK_SVG,
-      artistAvatar: raw.artistAvatar || DEFAULT_AVATAR_SVG,
+      coverArt: normalizeAppAssetUrl(raw.coverArt) || DEFAULT_ARTWORK_SVG,
+      artistAvatar: normalizeAppAssetUrl(raw.artistAvatar) || DEFAULT_AVATAR_SVG,
       durationSeconds: resolvedDuration,
       metadata: {
         ...(raw.metadata || {}),
@@ -1469,8 +1524,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       id,
       name: safeName,
       handle: safeHandle,
-      avatar: raw.avatar || DEFAULT_AVATAR_SVG,
-      banner: raw.banner || raw.headerImage || DEFAULT_BANNER_SVG,
+      avatar: normalizeAppAssetUrl(raw.avatar) || DEFAULT_AVATAR_SVG,
+      banner: normalizeAppAssetUrl(raw.banner || raw.headerImage) || DEFAULT_BANNER_SVG,
       bio: raw.bio || '',
       location: raw.location || raw.region || raw.country || 'Malawi',
       country: raw.country || raw.location || raw.region || '',
@@ -1574,7 +1629,21 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               .map((d) => mapTrackDoc(d.id, d.data() as Track))
               .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds))
           );
-          setTracks(freshTracks);
+          const freshIds = new Set(freshTracks.map((t) => t.id));
+          const offlineLocalSnaps = readLocalOfflineSnapshotsSync().filter(
+            (snap) => snap?.id && (snap.isLocalDeviceTrack || snap.id.startsWith('local-dev-')) && !freshIds.has(snap.id)
+          );
+          setTracks((prev) => {
+            const snapIdSet = new Set(offlineLocalSnaps.map((s) => s.id));
+            const prevLocal = prev.filter(
+              (t) =>
+                t?.id &&
+                (t.isLocalDeviceTrack || t.id.startsWith('local-dev-')) &&
+                !freshIds.has(t.id) &&
+                !snapIdSet.has(t.id)
+            );
+            return dedupeTracksById([...freshTracks, ...offlineLocalSnaps, ...prevLocal]);
+          });
           setIsCatalogLoaded(true);
           setCatalogError(null);
           setCurrentTrack((prev) => {
@@ -1875,10 +1944,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!nextCandidate) return;
     let cancelled = false;
     const saver = effectiveAudioQuality === 'saver';
-    if (offlineTrackIds.includes(nextCandidate.id)) {
+    const isNextLocalOrOffline =
+      Boolean(nextCandidate.isLocalDeviceTrack) || offlineTrackIds.includes(nextCandidate.id);
+    if (isNextLocalOrOffline) {
       void getAudioBlobUrl(nextCandidate.id).then((blobUrl) => {
         if (cancelled) return;
-        const url = blobUrl || nextCandidate?.audioUrl;
+        const url = blobUrl || (nextCandidate?.isLocalDeviceTrack ? '' : nextCandidate?.audioUrl);
         if (url) audioEngine.preloadNext(url, saver);
       });
     } else if (nextCandidate.audioUrl) {
@@ -1907,6 +1978,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
    * - Recorded server-side (/api/plays/record) with durable offline fallback.
    */
   const recordValidatedPlay = async (playedTrack: Track, listenedSeconds: number, trackDurationSeconds: number) => {
+    if (playedTrack.isLocalDeviceTrack || playedTrack.id.startsWith('local-dev-')) {
+      return;
+    }
     if (!currentUser || !auth.currentUser || auth.currentUser.uid !== currentUser.id) {
       return;
     }
@@ -2349,7 +2423,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const startTrackLyricsLoad = (
     track: Track,
     options?: { forceRefresh?: boolean }
-  ) => {
+  ): Promise<ResolvedTrackLyrics | null> => {
     const trackKey = `${track.id}::${track.lyrics || ''}`;
     lastLoadedLyricsKeyRef.current = trackKey;
 
@@ -2358,12 +2432,18 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       lyricsAbortControllerRef.current = null;
     }
 
+    if (track.isLocalDeviceTrack && !track.lyrics) {
+      setActiveTrackLyrics(null);
+      setIsLyricsLoading(false);
+      return Promise.resolve(null);
+    }
+
     const instant = !options?.forceRefresh ? getInstantCachedTrackLyrics(track) : null;
     if (instant) {
       setActiveTrackLyrics(instant);
       if (instant.parsed.isSynced || instant.source !== 'track') {
         setIsLyricsLoading(false);
-        return;
+        return Promise.resolve(instant);
       }
     } else {
       setActiveTrackLyrics(null);
@@ -2373,16 +2453,17 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lyricsAbortControllerRef.current = controller;
     setIsLyricsLoading(true);
 
-    void fetchTrackLyrics(track, {
+    return fetchTrackLyrics(track, {
       forceRefresh: options?.forceRefresh,
       signal: controller.signal,
     })
       .then((res) => {
-        if (controller.signal.aborted || activeTrackIdRef.current !== track.id) return;
+        if (controller.signal.aborted || activeTrackIdRef.current !== track.id) return null;
         setActiveTrackLyrics(res);
+        return res;
       })
       .catch(() => {
-        // Keep any instant lyrics fallback
+        return instant || null;
       })
       .finally(() => {
         if (!controller.signal.aborted && activeTrackIdRef.current === track.id) {
@@ -2460,8 +2541,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     autoCrossfadedSessionRef.current = null;
     streamRecoveryAttemptedRef.current = null;
 
-    // Only hit IndexedDB when the track is known to be cached offline
-    const isKnownOffline = offlineTrackIds.includes(track.id);
+    // Check IndexedDB when the track is cached offline or imported from the device
+    const isKnownOffline = Boolean(track.isLocalDeviceTrack) || offlineTrackIds.includes(track.id);
     if (!isKnownOffline && userSettings.dataSaver.streamWifiOnly) {
       const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
       if (conn?.type && conn.type === 'cellular') {
@@ -2471,15 +2552,50 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    // Start loading lyrics concurrently with audio loading so synced lyrics arrive immediately
-    activeTrackIdRef.current = track.id;
-    startTrackLyricsLoad(track);
+    const startPos = options?.startAtSeconds ?? 0;
+    const resolvedDuration = track.metadata?.Duration ?? track.metadata?.duration ?? track.durationSeconds;
 
-    setIsBuffering(!isKnownOffline);
-    const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(track.id) : null;
+    // Show target track & loading spinner while song audio + synced lyrics load together
+    activeTrackIdRef.current = track.id;
+    setPlaybackError(null);
+    setCurrentTrack(track);
+    syncPlaybackClock(startPos, resolvedDuration);
+    setPendingResumeSeekSeconds(0);
+    setHasPlayedInSession(true);
+    setIsPlaying(false);
+    setIsBuffering(true);
+    if (options?.expandFullscreen) {
+      setIsFullscreenPlayerOpen(true);
+    }
+
+    // Load lyrics simultaneously and hold playback start until lyrics load resolves (capped safely at 8s)
+    const lyricsSyncPromise = startTrackLyricsLoad(track);
+    const LYRICS_SYNC_WAIT_CAP_MS = 8000;
+    const boundedLyricsWait = Promise.race<void>([
+      lyricsSyncPromise.then(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, LYRICS_SYNC_WAIT_CAP_MS)),
+    ]);
+
+    const [offlineBlobUrl] = await Promise.all([
+      isKnownOffline ? getAudioBlobUrl(track.id) : Promise.resolve(null),
+      boundedLyricsWait,
+    ]);
     if (playSessionIdRef.current !== mySessionId) return;
 
-    setPlaybackError(null);
+    const resolvedAudioUrl =
+      offlineBlobUrl || (track.isLocalDeviceTrack ? '' : track.audioUrl);
+
+    if (!resolvedAudioUrl) {
+      setIsBuffering(false);
+      setIsPlaying(false);
+      pinPlayerSession({ isPlaying: false });
+      setPlaybackError(
+        track.isLocalDeviceTrack
+          ? 'This offline device song could not be loaded from storage.'
+          : 'This track does not have an audio file uploaded yet.'
+      );
+      return;
+    }
 
     const sameAlbum = Boolean(
       currentTrack &&
@@ -2506,19 +2622,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     sessionListenedSeconds.current = 0;
     actualListenedSecRef.current = 0;
-    lastTimeUpdatePosRef.current = options?.startAtSeconds ?? 0;
+    lastTimeUpdatePosRef.current = startPos;
     hasStreamBeenValidated.current = false;
-
-    const startPos = options?.startAtSeconds ?? 0;
-    const resolvedDuration = track.metadata?.Duration ?? track.metadata?.duration ?? track.durationSeconds;
-    setCurrentTrack(track);
-    syncPlaybackClock(startPos, resolvedDuration);
-    setPendingResumeSeekSeconds(0);
-    setHasPlayedInSession(true);
-    setIsPlaying(true);
-    if (options?.expandFullscreen) {
-      setIsFullscreenPlayerOpen(true);
-    }
 
     let nextQueueSnapshot = options?.queueOverride ?? queue;
     if (options?.queueOverride === undefined && queue.length === 0) {
@@ -2534,6 +2639,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setQueue(nextQueueSnapshot);
     }
 
+    setIsPlaying(true);
     pinPlayerSession({
       pinned: true,
       track,
@@ -2548,16 +2654,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       queue: nextQueueSnapshot,
     });
     syncMediaSessionPositionState(startPos, resolvedDuration, playbackRate);
-
-    const resolvedAudioUrl = offlineBlobUrl || track.audioUrl;
-
-    if (!resolvedAudioUrl) {
-      setIsBuffering(false);
-      setIsPlaying(false);
-      pinPlayerSession({ isPlaying: false });
-      setPlaybackError('This track does not have an audio file uploaded yet.');
-      return;
-    }
 
     audioEngine.setPlaybackRate(playbackRate);
     audioEngine.playCustomAudio(resolvedAudioUrl, fadeDuration, startPos);
@@ -2582,7 +2678,45 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     playTrack(head, { expandFullscreen: options?.expandFullscreen });
   };
 
+  const postStickyPlayerNotification = (payload: {
+    trackId: string;
+    title: string;
+    artist: string;
+    artworkUrl?: string;
+    positionSeconds: number;
+    isPlaying: boolean;
+    lyricLine?: string;
+  }) => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const message = { type: 'LOWERVIBE_SHOW_STICKY_PLAYER', payload };
+    try {
+      if (navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage(message);
+      } else {
+        void navigator.serviceWorker.ready
+          .then((reg) => {
+            reg.active?.postMessage(message);
+          })
+          .catch(() => {});
+      }
+    } catch {}
+  };
+
   const clearActiveTrack = () => {
+    const closingTrack = currentTrack;
+    const closingPos = currentTimeRef.current;
+    const closingDur = durationRef.current || closingTrack?.durationSeconds || 0;
+
+    if (closingTrack) {
+      saveLastRecentPlayerSnapshot({
+        track: closingTrack,
+        currentTime: closingPos,
+        duration: closingDur,
+        queue,
+      });
+    }
+
     if (lyricsAbortControllerRef.current) {
       lyricsAbortControllerRef.current.abort();
       lyricsAbortControllerRef.current = null;
@@ -2599,8 +2733,34 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     syncPlaybackClock(0, 0);
     setPlaybackError(null);
     setIsFullscreenPlayerOpen(false);
-    clearPinnedPlayerSession();
-    clearMediaSessionMetadata();
+    clearPinnedPlayerSession({ preserveRecentForNotification: true });
+
+    if (closingTrack) {
+      const safeArt =
+        closingTrack.coverArt && !closingTrack.coverArt.startsWith('data:')
+          ? closingTrack.coverArt
+          : '/icons/pwa-192x192.png';
+      postStickyPlayerNotification({
+        trackId: closingTrack.id,
+        title: closingTrack.title || 'LOWERVIBE',
+        artist: closingTrack.artistName || 'LOWERVIBE Music',
+        artworkUrl: safeArt,
+        positionSeconds: closingPos,
+        isPlaying: false,
+      });
+      keepNativeAndroidStickyNotification({
+        trackId: closingTrack.id,
+        title: closingTrack.title || 'LOWERVIBE',
+        artist: closingTrack.artistName || 'LOWERVIBE Music',
+        artworkUrl: safeArt,
+        audioUrl: closingTrack.audioUrl,
+        positionMs: Math.round(closingPos * 1000),
+        durationMs: Math.round(closingDur * 1000),
+        isPlaying: false,
+      });
+    } else {
+      clearMediaSessionMetadata();
+    }
   };
 
   const isMiniPlayerVisible = Boolean(
@@ -2637,16 +2797,38 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } else {
       setHasPlayedInSession(true);
       if (!audioEngine.getIsActive()) {
-        const isKnownOffline = offlineTrackIds.includes(currentTrack.id);
-        setIsBuffering(!isKnownOffline);
-        const offlineBlobUrl = isKnownOffline ? await getAudioBlobUrl(currentTrack.id) : null;
-        const resolvedAudioUrl = offlineBlobUrl || currentTrack.audioUrl;
+        const mySessionId = playSessionIdRef.current;
+        const isKnownOffline = Boolean(currentTrack.isLocalDeviceTrack) || offlineTrackIds.includes(currentTrack.id);
+        setIsBuffering(true);
+        activeTrackIdRef.current = currentTrack.id;
+        const needsLyricsWait =
+          !currentTrack.isLocalDeviceTrack &&
+          (!activeTrackLyrics || activeTrackLyrics.trackId !== currentTrack.id);
+        const lyricsWaitPromise = needsLyricsWait
+          ? Promise.race<void>([
+              startTrackLyricsLoad(currentTrack).then(() => undefined),
+              new Promise<void>((resolve) => window.setTimeout(resolve, 8000)),
+            ])
+          : Promise.resolve();
+
+        const [offlineBlobUrl] = await Promise.all([
+          isKnownOffline ? getAudioBlobUrl(currentTrack.id) : Promise.resolve(null),
+          lyricsWaitPromise,
+        ]);
+        if (playSessionIdRef.current !== mySessionId) return;
+
+        const resolvedAudioUrl =
+          offlineBlobUrl || (currentTrack.isLocalDeviceTrack ? '' : currentTrack.audioUrl);
 
         if (!resolvedAudioUrl) {
           setIsBuffering(false);
           setIsPlaying(false);
           pinPlayerSession({ isPlaying: false });
-          setPlaybackError('This track does not have an audio file available.');
+          setPlaybackError(
+            currentTrack.isLocalDeviceTrack
+              ? 'This offline device song could not be loaded from storage.'
+              : 'This track does not have an audio file available.'
+          );
           return;
         }
 
@@ -2859,6 +3041,44 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pinPlayerSession({ queue: [] });
   };
 
+  const lockLyricsWindowUntilRef = useRef<number>(0);
+
+  const resumeRecentTrack = async (overridePositionSeconds?: number) => {
+    if (currentTrack) {
+      if (isPlaying && audioEngine.getIsActive()) return;
+      if (!audioEngine.getIsActive() || !audioEngine.getIsCustomAudio()) {
+        await togglePlayPause();
+      } else {
+        audioEngine.resume();
+        setIsPlaying(true);
+        pinPlayerSession({
+          pinned: true,
+          track: currentTrack,
+          currentTime: currentTimeRef.current,
+          duration: durationRef.current,
+          isPlaying: true,
+        });
+      }
+      return;
+    }
+
+    const snap = getLastRecentPlayerSnapshot();
+    const matched = snap?.track
+      ? tracks.find((t) => t.id === snap.track.id && !t.isDraft && !t.isDeranked) || snap.track
+      : tracks.find((t) => !t.isDraft && !t.isDeranked && Boolean(t.audioUrl));
+
+    if (!matched) return;
+    const targetPos =
+      typeof overridePositionSeconds === 'number' && Number.isFinite(overridePositionSeconds)
+        ? Math.max(0, overridePositionSeconds)
+        : snap?.currentTime || 0;
+
+    playTrack(matched, {
+      startAtSeconds: targetPos,
+      queueOverride: snap?.queue && snap.queue.length > 0 ? snap.queue : undefined,
+    });
+  };
+
   const mediaControlRef = useRef({
     currentTime: 0,
     duration: 0,
@@ -2869,6 +3089,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     playNextTrack: () => {},
     seekTo: (_pos: number) => {},
     clearActiveTrack: () => {},
+    resumeRecentTrack: (_pos?: number) => {},
   });
 
   mediaControlRef.current = {
@@ -2881,123 +3102,214 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     playNextTrack,
     seekTo,
     clearActiveTrack,
+    resumeRecentTrack,
   };
 
-  // Device / lockscreen Media Session metadata, position state & hardware controls
+  // Listen to Service Worker sticky-notification & native Android APK notification commands
   useEffect(() => {
-    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
-    if (!currentTrack) {
-      clearMediaSessionMetadata();
+    const dispatchCommand = (
+      command: string,
+      opts?: { positionSeconds?: number }
+    ) => {
+      if (command === 'play') {
+        void mediaControlRef.current.resumeRecentTrack(opts?.positionSeconds);
+      } else if (command === 'pause') {
+        if (mediaControlRef.current.isPlaying) {
+          mediaControlRef.current.togglePlayPause();
+        }
+      } else if (command === 'next') {
+        mediaControlRef.current.playNextTrack();
+      } else if (command === 'prev') {
+        mediaControlRef.current.playPrevTrack();
+      } else if (command === 'seek' && typeof opts?.positionSeconds === 'number') {
+        mediaControlRef.current.seekTo(opts.positionSeconds);
+      }
+    };
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || data.type !== 'LOWERVIBE_MEDIA_COMMAND') return;
+      dispatchCommand(String(data.command || 'play'), {
+        positionSeconds:
+          typeof data.positionSeconds === 'number' ? data.positionSeconds : undefined,
+      });
+    };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    const unsubNative = subscribeNativeAndroidCommands((cmd, extra) => {
+      const seekSec = cmd === 'seek' && extra ? Number(extra) / 1000 : undefined;
+      dispatchCommand(cmd, { positionSeconds: seekSec });
+    });
+
+    return () => {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+      unsubNative();
+    };
+  }, []);
+
+  // Device / lockscreen Media Session metadata, 15s lockscreen lyrics, sticky notification & hardware controls
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const lastRecent = !currentTrack ? getLastRecentPlayerSnapshot() : null;
+    const effectiveTrack = currentTrack || lastRecent?.track || null;
+
+    if (!effectiveTrack) {
+      if ('mediaSession' in navigator) {
+        clearMediaSessionMetadata();
+      }
       return;
     }
 
     let cancelled = false;
-    const { artwork, trackCoverUrl, fallbackIcons } = buildMediaSessionArtwork(currentTrack.coverArt);
-    const baseLabel = currentTrack.recordLabel?.trim() || currentTrack.genre?.trim();
+    const { artwork, trackCoverUrl, fallbackIcons } = buildMediaSessionArtwork(effectiveTrack.coverArt);
+    const baseLabel = effectiveTrack.recordLabel?.trim() || effectiveTrack.genre?.trim();
     const albumLabel = baseLabel
       ? baseLabel.toLowerCase().includes('lowervibe')
         ? baseLabel
         : `${baseLabel} · LOWERVIBE`
       : 'LOWERVIBE Music';
 
-    const applyMetadata = (chosenArtwork: MediaImage[]) => {
+    const applyMetadata = (
+      chosenArtwork: MediaImage[],
+      overrideArtist?: string,
+      overrideAlbum?: string
+    ) => {
+      if (!('mediaSession' in navigator)) return;
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: currentTrack.title || 'Untitled Track',
-          artist: currentTrack.artistName || 'LOWERVIBE Artist',
-          album: albumLabel,
+          title: effectiveTrack.title || 'Untitled Track',
+          artist: overrideArtist || effectiveTrack.artistName || 'LOWERVIBE Artist',
+          album: overrideAlbum || albumLabel,
           artwork: chosenArtwork,
         });
       } catch {}
     };
 
-    applyMetadata(artwork);
+    let resolvedArtwork = artwork;
+    applyMetadata(resolvedArtwork);
 
-    // Verify remote track artwork resolves; fall back to PNG LOWERVIBE icons if broken
     if (trackCoverUrl && !trackCoverUrl.startsWith('data:')) {
       const probe = new Image();
       probe.referrerPolicy = 'no-referrer';
       probe.onerror = () => {
         if (!cancelled) {
+          resolvedArtwork = fallbackIcons;
           applyMetadata(fallbackIcons);
         }
       };
       probe.src = trackCoverUrl;
     }
 
-    syncMediaSessionPositionState(
-      mediaControlRef.current.currentTime,
-      durationRef.current || currentTrack.durationSeconds || 0,
-      mediaControlRef.current.playbackRate
-    );
+    if (currentTrack) {
+      syncMediaSessionPositionState(
+        mediaControlRef.current.currentTime,
+        durationRef.current || currentTrack.durationSeconds || 0,
+        mediaControlRef.current.playbackRate
+      );
+    }
 
-    const registerHandler = <T extends MediaSessionAction>(
-      action: T,
-      handler: MediaSessionActionHandler
-    ) => {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler);
-      } catch {}
-    };
+    if ('mediaSession' in navigator) {
+      const registerHandler = <T extends MediaSessionAction>(
+        action: T,
+        handler: MediaSessionActionHandler
+      ) => {
+        try {
+          navigator.mediaSession.setActionHandler(action, handler);
+        } catch {}
+      };
 
-    registerHandler('play', () => {
-      if (!audioEngine.getIsCustomAudio()) {
-        mediaControlRef.current.togglePlayPause();
-      } else {
-        audioEngine.resume();
-        setIsPlaying(true);
-        pinPlayerSession({ isPlaying: true });
-      }
-      try {
-        navigator.mediaSession.playbackState = 'playing';
-      } catch {}
-    });
-
-    registerHandler('pause', () => {
-      audioEngine.pause();
-      setIsPlaying(false);
-      pinPlayerSession({
-        isPlaying: false,
-        currentTime: mediaControlRef.current.currentTime,
+      registerHandler('play', () => {
+        mediaControlRef.current.resumeRecentTrack();
+        try {
+          navigator.mediaSession.playbackState = 'playing';
+        } catch {}
       });
-      try {
-        navigator.mediaSession.playbackState = 'paused';
-      } catch {}
+
+      registerHandler('pause', () => {
+        audioEngine.pause();
+        setIsPlaying(false);
+        pinPlayerSession({
+          isPlaying: false,
+          currentTime: mediaControlRef.current.currentTime,
+        });
+        try {
+          navigator.mediaSession.playbackState = 'paused';
+        } catch {}
+      });
+
+      registerHandler('previoustrack', () => {
+        mediaControlRef.current.playPrevTrack();
+      });
+
+      registerHandler('nexttrack', () => {
+        mediaControlRef.current.playNextTrack();
+      });
+
+      registerHandler('seekbackward', (details) => {
+        const { currentTime: t, duration: d, playbackRate: r } = mediaControlRef.current;
+        const target = Math.max(0, t - (details?.seekOffset || 10));
+        mediaControlRef.current.seekTo(target);
+        syncMediaSessionPositionState(target, d, r);
+      });
+
+      registerHandler('seekforward', (details) => {
+        const { currentTime: t, duration: d, playbackRate: r } = mediaControlRef.current;
+        const target = Math.min(d || 0, t + (details?.seekOffset || 10));
+        mediaControlRef.current.seekTo(target);
+        syncMediaSessionPositionState(target, d, r);
+      });
+
+      registerHandler('seekto', (details) => {
+        if (details?.seekTime !== undefined) {
+          const { duration: d, playbackRate: r } = mediaControlRef.current;
+          mediaControlRef.current.seekTo(details.seekTime);
+          syncMediaSessionPositionState(details.seekTime, d, r);
+        }
+      });
+
+      registerHandler('stop', () => {
+        mediaControlRef.current.clearActiveTrack();
+      });
+    }
+
+    // Sync sticky notification + native Android foreground service
+    const safeArtwork =
+      effectiveTrack.coverArt && !effectiveTrack.coverArt.startsWith('data:')
+        ? effectiveTrack.coverArt
+        : '/icons/pwa-192x192.png';
+    const posSec = currentTrack ? mediaControlRef.current.currentTime : lastRecent?.currentTime || 0;
+    const durSec = currentTrack
+      ? durationRef.current || currentTrack.durationSeconds || 0
+      : lastRecent?.duration || effectiveTrack.durationSeconds || 0;
+
+    syncNativeAndroidTrackState({
+      trackId: effectiveTrack.id,
+      title: effectiveTrack.title || 'Untitled Track',
+      artist: effectiveTrack.artistName || 'LOWERVIBE Artist',
+      album: albumLabel,
+      artworkUrl: safeArtwork,
+      audioUrl: effectiveTrack.audioUrl,
+      isPlaying: Boolean(currentTrack && isPlaying),
+      isClosed: !currentTrack,
+      positionMs: Math.round(posSec * 1000),
+      durationMs: Math.round(durSec * 1000),
     });
 
-    registerHandler('previoustrack', () => {
-      mediaControlRef.current.playPrevTrack();
-    });
-
-    registerHandler('nexttrack', () => {
-      mediaControlRef.current.playNextTrack();
-    });
-
-    registerHandler('seekbackward', (details) => {
-      const { currentTime: t, duration: d, playbackRate: r } = mediaControlRef.current;
-      const target = Math.max(0, t - (details?.seekOffset || 10));
-      mediaControlRef.current.seekTo(target);
-      syncMediaSessionPositionState(target, d, r);
-    });
-
-    registerHandler('seekforward', (details) => {
-      const { currentTime: t, duration: d, playbackRate: r } = mediaControlRef.current;
-      const target = Math.min(d || 0, t + (details?.seekOffset || 10));
-      mediaControlRef.current.seekTo(target);
-      syncMediaSessionPositionState(target, d, r);
-    });
-
-    registerHandler('seekto', (details) => {
-      if (details?.seekTime !== undefined) {
-        const { duration: d, playbackRate: r } = mediaControlRef.current;
-        mediaControlRef.current.seekTo(details.seekTime);
-        syncMediaSessionPositionState(details.seekTime, d, r);
-      }
-    });
-
-    registerHandler('stop', () => {
-      mediaControlRef.current.clearActiveTrack();
-    });
+    if (currentTrack) {
+      postStickyPlayerNotification({
+        trackId: currentTrack.id,
+        title: currentTrack.title || 'LOWERVIBE',
+        artist: currentTrack.artistName || 'LOWERVIBE Music',
+        artworkUrl: safeArtwork,
+        positionSeconds: posSec,
+        isPlaying,
+      });
+    }
 
     return () => {
       cancelled = true;
@@ -3010,10 +3322,150 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentTrack?.recordLabel,
     currentTrack?.genre,
     currentTrack?.durationSeconds,
+    isPlaying,
   ]);
 
+  // Lock-screen 15-second synced lyrics broadcaster
   useEffect(() => {
-    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !currentTrack) return;
+    if (typeof window === 'undefined' || !currentTrack || !isPlaying) return;
+
+    const parsedFromActive = activeTrackLyrics?.parsed?.isSynced ? activeTrackLyrics.parsed : null;
+    const parsedFromTrack =
+      !parsedFromActive && currentTrack.lyrics ? parseLrc(currentTrack.lyrics) : null;
+    const syncedLines = parsedFromActive?.isSynced
+      ? parsedFromActive.lines
+      : parsedFromTrack?.isSynced
+      ? parsedFromTrack.lines
+      : [];
+
+    if (syncedLines.length === 0) return;
+
+    const { artwork } = buildMediaSessionArtwork(currentTrack.coverArt);
+    const baseLabel = currentTrack.recordLabel?.trim() || currentTrack.genre?.trim();
+    const albumLabel = baseLabel
+      ? baseLabel.toLowerCase().includes('lowervibe')
+        ? baseLabel
+        : `${baseLabel} · LOWERVIBE`
+      : 'LOWERVIBE Music';
+    const safeArtwork =
+      currentTrack.coverArt && !currentTrack.coverArt.startsWith('data:')
+        ? currentTrack.coverArt
+        : '/icons/pwa-192x192.png';
+
+    let lastPushedLine = '';
+    let expiryTimer: number | null = null;
+    let pollTimer: number | null = null;
+
+    const restoreCanonicalMetadata = () => {
+      lastPushedLine = '';
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: currentTrack.title || 'Untitled Track',
+            artist: currentTrack.artistName || 'LOWERVIBE Artist',
+            album: albumLabel,
+            artwork,
+          });
+        } catch {}
+      }
+      sendNativeAndroidLockScreenLyrics(
+        currentTrack.title || 'Untitled Track',
+        currentTrack.artistName || 'LOWERVIBE Artist',
+        ''
+      );
+      postStickyPlayerNotification({
+        trackId: currentTrack.id,
+        title: currentTrack.title || 'LOWERVIBE',
+        artist: currentTrack.artistName || 'LOWERVIBE Music',
+        artworkUrl: safeArtwork,
+        positionSeconds: currentTimeRef.current,
+        isPlaying: true,
+      });
+    };
+
+    const pushCurrentLockLyric = () => {
+      if (Date.now() > lockLyricsWindowUntilRef.current) {
+        if (lastPushedLine) restoreCanonicalMetadata();
+        return;
+      }
+      const idx = getActiveLrcIndex(syncedLines, currentTimeRef.current, 0.25);
+      const activeLine = idx >= 0 ? syncedLines[idx] : syncedLines.find((l) => !l.isInstrumental);
+      const rawText = activeLine?.text?.trim() || '';
+      const cleanLyric =
+        rawText && !isInstrumentalLyricText(rawText)
+          ? rawText
+          : syncedLines.find((l) => !l.isInstrumental && !isInstrumentalLyricText(l.text))?.text || '';
+
+      if (!cleanLyric || cleanLyric === lastPushedLine) return;
+      lastPushedLine = cleanLyric;
+
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: currentTrack.title || 'Untitled Track',
+            artist: `♪ ${cleanLyric}`,
+            album: `${currentTrack.artistName || 'LOWERVIBE'} · LOWERVIBE`,
+            artwork,
+          });
+        } catch {}
+      }
+      sendNativeAndroidLockScreenLyrics(
+        currentTrack.title || 'Untitled Track',
+        currentTrack.artistName || 'LOWERVIBE Artist',
+        cleanLyric
+      );
+      postStickyPlayerNotification({
+        trackId: currentTrack.id,
+        title: currentTrack.title || 'LOWERVIBE',
+        artist: currentTrack.artistName || 'LOWERVIBE Music',
+        artworkUrl: safeArtwork,
+        positionSeconds: currentTimeRef.current,
+        isPlaying: true,
+        lyricLine: cleanLyric,
+      });
+    };
+
+    const start15SecondWindow = () => {
+      lockLyricsWindowUntilRef.current = Date.now() + 15_000;
+      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
+      expiryTimer = window.setTimeout(() => {
+        restoreCanonicalMetadata();
+      }, 15_050);
+      pushCurrentLockLyric();
+    };
+
+    start15SecondWindow();
+    pollTimer = window.setInterval(pushCurrentLockLyric, 700);
+
+    const handleLockOrHide = () => {
+      if (document.visibilityState === 'hidden') {
+        start15SecondWindow();
+      }
+    };
+    const handleBlur = () => start15SecondWindow();
+
+    document.addEventListener('visibilitychange', handleLockOrHide);
+    window.addEventListener('blur', handleBlur);
+
+    return () => {
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
+      document.removeEventListener('visibilitychange', handleLockOrHide);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [currentTrack?.id, isPlaying, activeTrackLyrics]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!currentTrack) {
+      const snap = getLastRecentPlayerSnapshot();
+      if (snap?.track) {
+        try {
+          navigator.mediaSession.playbackState = 'paused';
+        } catch {}
+      }
+      return;
+    }
     const syncState = () => {
       try {
         navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
@@ -3138,12 +3590,15 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addReaction = (trackId: string, emoji: string) => {
+    const isLocalOnly = trackId.startsWith('local-dev-');
     setTracks((prev) =>
       prev.map((t) => {
         if (t.id === trackId) {
           const reactions = { ...(t.reactions || {}) };
           reactions[emoji] = (reactions[emoji] || 0) + 1;
-          void durableUpdateDoc('tracks', trackId, { reactions });
+          if (!isLocalOnly && !t.isLocalDeviceTrack) {
+            void durableUpdateDoc('tracks', trackId, { reactions });
+          }
           return { ...t, reactions };
         }
         return t;
@@ -3527,6 +3982,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
     return removed;
+  };
+
+  const importLocalOfflineTracks = async (
+    files: FileList | File[]
+  ): Promise<{ added: Track[]; failed: number }> => {
+    const result = await importLocalAudioFilesToOffline(files);
+    if (result.added.length > 0) {
+      setTracks((prev) => dedupeTracksById([...result.added, ...prev]));
+      setOfflineTrackIds((prev) =>
+        Array.from(new Set([...result.added.map((t) => t.id), ...prev]))
+      );
+      setIsCatalogLoaded(true);
+    }
+    return result;
   };
 
   const buildNewTrackRecord = (
@@ -5251,6 +5720,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addCommentToTrack = (trackId: string, comment: Omit<TrackComment, 'id' | 'createdAt' | 'likes'>) => {
+    const isLocalOnly = trackId.startsWith('local-dev-');
     const newComment: TrackComment = {
       ...comment,
       id: `comment-${Date.now()}`,
@@ -5261,7 +5731,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       prev.map((t) => {
         if (t.id === trackId) {
           const nextComments = [newComment, ...(t.comments || [])];
-          void durableUpdateDoc('tracks', trackId, { comments: nextComments });
+          if (!isLocalOnly && !t.isLocalDeviceTrack) {
+            void durableUpdateDoc('tracks', trackId, { comments: nextComments });
+          }
           return { ...t, comments: nextComments };
         }
         return t;
@@ -5276,13 +5748,16 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const likeComment = (trackId: string, commentId: string) => {
+    const isLocalOnly = trackId.startsWith('local-dev-');
     setTracks((prev) =>
       prev.map((t) => {
         if (t.id === trackId) {
           const nextComments = (t.comments || []).map((c) =>
             c.id === commentId ? { ...c, likes: c.likes + 1 } : c
           );
-          void durableUpdateDoc('tracks', trackId, { comments: nextComments });
+          if (!isLocalOnly && !t.isLocalDeviceTrack) {
+            void durableUpdateDoc('tracks', trackId, { comments: nextComments });
+          }
           return { ...t, comments: nextComments };
         }
         return t;
@@ -5569,6 +6044,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         downloadPlaylistOffline,
         downloadArtistCatalogOffline,
         removeTracksOfflineBatch,
+        importLocalOfflineTracks,
         deleteTrack,
         setCertifiedStatus,
         setTrackChartRank,

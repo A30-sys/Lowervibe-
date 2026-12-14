@@ -4,7 +4,7 @@
  * lock-screen push/periodic cadence notifications, instant updates, and click navigation.
  */
 
-const CACHE_NAME = 'lowervibe-cache-v18';
+const CACHE_NAME = 'lowervibe-cache-v19';
 const CADENCE_STATE_CACHE_KEY = '/_lv_cadence_state.json';
 const PRECACHE_ASSETS = [
   '/',
@@ -210,6 +210,60 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  if (payload.type === 'LOWERVIBE_SHOW_STICKY_PLAYER' && payload.payload) {
+    const p = payload.payload;
+    const isPlaying = Boolean(p.isPlaying);
+    const title = p.title || 'LOWERVIBE';
+    const artist = p.artist || 'LOWERVIBE Music';
+    const lyricSnippet = p.lyricLine ? `♪ ${p.lyricLine}` : '';
+    const body = lyricSnippet
+      ? `${artist} · ${lyricSnippet}`
+      : isPlaying
+      ? `${artist} · Playing in background`
+      : `${artist} · Tap Play to resume`;
+
+    const actionButtons = isPlaying
+      ? [
+          { action: 'pause_track', title: '⏸ Pause' },
+          { action: 'next_track', title: '⏭ Next' },
+        ]
+      : [
+          { action: 'resume_play', title: '▶ Play' },
+          { action: 'next_track', title: '⏭ Next' },
+        ];
+
+    event.waitUntil(
+      self.registration.showNotification(title, {
+        body,
+        icon: p.artworkUrl || '/icons/pwa-192x192.png',
+        badge: '/icons/pwa-192x192.png',
+        tag: 'lv-sticky-player',
+        renotify: false,
+        silent: true,
+        requireInteraction: true,
+        actions: actionButtons,
+        data: {
+          url: `/?lv_resume=play&trackId=${encodeURIComponent(p.trackId || '')}&pos=${Math.floor(
+            p.positionSeconds || 0
+          )}`,
+          stickyPlayer: true,
+          trackId: p.trackId || '',
+          positionSeconds: Math.floor(p.positionSeconds || 0),
+        },
+      })
+    );
+    return;
+  }
+
+  if (payload.type === 'LOWERVIBE_CLEAR_STICKY_PLAYER') {
+    event.waitUntil(
+      self.registration.getNotifications({ tag: 'lv-sticky-player' }).then((list) => {
+        list.forEach((n) => n.close());
+      })
+    );
+    return;
+  }
+
   if (payload.type === 'LOWERVIBE_SHOW_NOTIFICATION' && payload.payload) {
     const n = payload.payload;
     event.waitUntil(
@@ -289,8 +343,15 @@ self.addEventListener('push', (event) => {
 });
 
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const rawTarget = (event.notification.data && event.notification.data.url) || '/';
+  const notifData = event.notification.data || {};
+  const isStickyPlayer = Boolean(notifData.stickyPlayer || event.notification.tag === 'lv-sticky-player');
+  const action = event.action || '';
+
+  if (!isStickyPlayer) {
+    event.notification.close();
+  }
+
+  const rawTarget = notifData.url || '/';
   let parsedUrl;
   try {
     parsedUrl = new URL(String(rawTarget), self.location.origin);
@@ -300,6 +361,19 @@ self.addEventListener('notificationclick', (event) => {
   } catch {
     parsedUrl = new URL('/', self.location.origin);
   }
+
+  if (isStickyPlayer) {
+    const cmd =
+      action === 'next_track' ? 'next' : action === 'pause_track' ? 'pause' : 'play';
+    parsedUrl.searchParams.set('lv_resume', cmd);
+    if (notifData.trackId) {
+      parsedUrl.searchParams.set('trackId', String(notifData.trackId));
+    }
+    if (typeof notifData.positionSeconds === 'number') {
+      parsedUrl.searchParams.set('pos', String(notifData.positionSeconds));
+    }
+  }
+
   const fullTargetUrl = parsedUrl.href;
   const relativeTarget = `${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}` || '/';
 
@@ -307,11 +381,24 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
       for (const client of clients) {
         if ('focus' in client) {
+          if (!isStickyPlayer || action === '') {
+            try {
+              await client.focus();
+            } catch {}
+          }
           try {
-            await client.focus();
-          } catch {}
-          try {
-            client.postMessage({ type: 'LOWERVIBE_NAVIGATE', url: relativeTarget });
+            if (isStickyPlayer) {
+              const cmd =
+                action === 'next_track' ? 'next' : action === 'pause_track' ? 'pause' : 'play';
+              client.postMessage({
+                type: 'LOWERVIBE_MEDIA_COMMAND',
+                command: cmd,
+                trackId: notifData.trackId || '',
+                positionSeconds: notifData.positionSeconds || 0,
+              });
+            } else {
+              client.postMessage({ type: 'LOWERVIBE_NAVIGATE', url: relativeTarget });
+            }
             return;
           } catch {
             if ('navigate' in client && typeof client.navigate === 'function') {
@@ -343,6 +430,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/downloads/') ||
     url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||

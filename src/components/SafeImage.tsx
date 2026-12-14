@@ -5,6 +5,7 @@ import {
   DEFAULT_AVATAR_SVG,
   DEFAULT_BANNER_SVG,
   LOWERVIBE_ICON_ARTWORK,
+  normalizeAppAssetUrl,
 } from '../utils/artworkFallback';
 import { resolveMediaAssetFallbackUrl } from '../utils/mediaRecovery';
 
@@ -38,15 +39,17 @@ const appendRetryHint = (url: string, attempt: number): string => {
 };
 
 export const SafeImage: React.FC<SafeImageProps> = ({
-  src,
+  src: rawSrc,
   alt = 'Image',
   className = '',
   containerClassName = '',
-  fallbackSrc = LOWERVIBE_ICON_ARTWORK,
+  fallbackSrc: rawFallbackSrc = LOWERVIBE_ICON_ARTWORK,
   showMissingSkeleton = true,
   decoding = 'async',
   ...props
 }) => {
+  const src = normalizeAppAssetUrl(rawSrc) || undefined;
+  const fallbackSrc = normalizeAppAssetUrl(rawFallbackSrc) || LOWERVIBE_ICON_ARTWORK;
   const imgRef = useRef<HTMLImageElement | null>(null);
   const resolvedInitial = src || fallbackSrc;
   const [imgSrc, setImgSrc] = useState(resolvedInitial);

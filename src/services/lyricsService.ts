@@ -43,6 +43,11 @@ const FOUND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ITEMS = 60;
 const MAX_BEAT_SYNC_BYTES = 14 * 1024 * 1024;
+const LRCLIB_RATE_LIMIT_COOLDOWN_MS = 2 * 60 * 1000;
+
+let lrclibClientCooldownUntil = 0;
+const prefetchedTrackIds = new Set<string>();
+let prefetchQueue: Promise<void> = Promise.resolve();
 
 const CHICHEWA_CUES_REGEX =
   /\b(ndikukonda|chikondi|chifukwa|mtima|moyo|wanga|zoona|palibe|bwera|amayi|mulungu|dziko|mtsikana|nyimbo|ndimakukonda|koma|iye|ine|ife|anthu|madzi|usiku|mawa|lero|chikhalidwe|ndikufuna|mwandilandira|zakuda|malawi|blantyre|lilongwe|nsanje|zomba|mzuzu|kodi|chiani|bwanji|zikomo|chonde|ndithu|mphavu|muli|tili|ndiwe|ndine|ndani|pali|kuno|uko|muno|ndi|kuti|kapena|mwina|ambiri|onse|zonse|panopa|tsopano|chaka|mwezi|tsiku)\b/i;
@@ -406,6 +411,8 @@ async function fetchFromLrclib(
   track: Track,
   signal?: AbortSignal
 ): Promise<string | null> {
+  if (Date.now() < lrclibClientCooldownUntil) return null;
+
   const cleanTitle = cleanQueryTitle(track.title);
   const rawCleanArtist = cleanQueryArtist(track.artistName || '');
   const isGenericArtist =
@@ -433,6 +440,11 @@ async function fetchFromLrclib(
         headers: { Accept: 'application/json' },
       });
 
+      if (res.status === 429) {
+        lrclibClientCooldownUntil = Date.now() + LRCLIB_RATE_LIMIT_COOLDOWN_MS;
+        return null;
+      }
+
       if (res.ok) {
         const data = (await res.json()) as {
           syncedLyrics?: string | null;
@@ -444,18 +456,24 @@ async function fetchFromLrclib(
       }
     }
 
-    if (controller.signal.aborted) return null;
+    if (controller.signal.aborted || Date.now() < lrclibClientCooldownUntil) return null;
 
     const searchQueries = cleanArtist
       ? [`${cleanArtist} ${cleanTitle}`, cleanTitle]
       : [cleanTitle];
 
     for (const qVal of searchQueries) {
+      if (controller.signal.aborted || Date.now() < lrclibClientCooldownUntil) break;
       const searchParams = new URLSearchParams({ q: qVal });
       const searchRes = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`, {
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       });
+
+      if (searchRes.status === 429) {
+        lrclibClientCooldownUntil = Date.now() + LRCLIB_RATE_LIMIT_COOLDOWN_MS;
+        break;
+      }
 
       if (!searchRes.ok) continue;
       const list = (await searchRes.json()) as Array<{
@@ -513,13 +531,21 @@ async function fetchFromLrclib(
   }
 }
 
+type BackendResolveOutcome =
+  | {
+      backendResponded: true;
+      found: boolean;
+      rawLyrics: string;
+      source: LyricsSource;
+    }
+  | {
+      backendResponded: false;
+    };
+
 async function resolveFromBackend(
   track: Track,
   signal?: AbortSignal
-): Promise<{
-  rawLyrics: string;
-  source: LyricsSource;
-} | null> {
+): Promise<BackendResolveOutcome> {
   try {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 5_500);
@@ -538,9 +564,9 @@ async function resolveFromBackend(
         }),
         signal: controller.signal,
       });
-      if (!res.ok) return null;
+      if (!res.ok) return { backendResponded: false };
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!contentType.includes('application/json')) return null;
+      if (!contentType.includes('application/json')) return { backendResponded: false };
       const json = (await res.json()) as {
         ok?: boolean;
         found?: boolean;
@@ -549,17 +575,27 @@ async function resolveFromBackend(
       };
       if (json.ok && json.found && json.rawLyrics?.trim()) {
         return {
+          backendResponded: true,
+          found: true,
           rawLyrics: json.rawLyrics.trim(),
           source: json.source || 'lrclib',
         };
       }
-      return null;
+      if (json.ok) {
+        return {
+          backendResponded: true,
+          found: false,
+          rawLyrics: '',
+          source: 'none',
+        };
+      }
+      return { backendResponded: false };
     } finally {
       window.clearTimeout(timeoutId);
       signal?.removeEventListener('abort', onAbort);
     }
   } catch {
-    return null;
+    return { backendResponded: false };
   }
 }
 
@@ -704,24 +740,30 @@ async function resolveTrackLyricsInternal(
     return buildResult(track.id, '', 'none');
   }
 
-  // Run external LRCLIB + backend resolver concurrently — strictly accept synced LRC only
-  const [externalLyrics, serverHit] = await Promise.all([
-    fetchFromLrclib(track, options?.signal).catch(() => null),
-    resolveFromBackend(track, options?.signal).catch(() => null),
-  ]);
+  // Resolve via backend proxy first so LRCLIB 404/429 responses are cached server-side
+  // without polluting browser console network errors. Fall back to direct browser lookup
+  // only when the backend endpoint is unavailable (e.g. standalone offline APK).
+  const serverOutcome = await resolveFromBackend(track, options?.signal).catch(
+    (): BackendResolveOutcome => ({ backendResponded: false })
+  );
 
+  if (serverOutcome.backendResponded) {
+    if (serverOutcome.found && parseLrc(serverOutcome.rawLyrics).isSynced) {
+      writeLocalCache(track.id, {
+        rawLyrics: serverOutcome.rawLyrics,
+        source: serverOutcome.source,
+        cachedAt: Date.now(),
+      });
+      return buildResult(track.id, serverOutcome.rawLyrics, serverOutcome.source);
+    }
+    writeLocalCache(track.id, { rawLyrics: '', source: 'none', cachedAt: Date.now() });
+    return buildResult(track.id, '', 'none');
+  }
+
+  const externalLyrics = await fetchFromLrclib(track, options?.signal).catch(() => null);
   if (externalLyrics && parseLrc(externalLyrics).isSynced) {
     writeLocalCache(track.id, { rawLyrics: externalLyrics, source: 'lrclib', cachedAt: Date.now() });
     return buildResult(track.id, externalLyrics, 'lrclib');
-  }
-
-  if (serverHit && parseLrc(serverHit.rawLyrics).isSynced) {
-    writeLocalCache(track.id, {
-      rawLyrics: serverHit.rawLyrics,
-      source: serverHit.source,
-      cachedAt: Date.now(),
-    });
-    return buildResult(track.id, serverHit.rawLyrics, serverHit.source);
   }
 
   writeLocalCache(track.id, { rawLyrics: '', source: 'none', cachedAt: Date.now() });
@@ -754,10 +796,26 @@ export async function fetchTrackLyrics(
 
 export function prefetchTrendingLyrics(tracks: Track[]): void {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-  const candidates = tracks.filter((t) => t && t.title).slice(0, 3);
-  candidates.forEach((track, idx) => {
-    window.setTimeout(() => {
-      void fetchTrackLyrics(track).catch(() => {});
-    }, 350 * (idx + 1));
+  const candidates = tracks
+    .filter((t) => {
+      if (!t?.id || !t.title) return false;
+      if (prefetchedTrackIds.has(t.id)) return false;
+      if (getInstantCachedTrackLyrics(t) || getCachedEntry(t.id)) {
+        prefetchedTrackIds.add(t.id);
+        return false;
+      }
+      return true;
+    })
+    .slice(0, 3);
+
+  if (candidates.length === 0) return;
+
+  candidates.forEach((track) => {
+    prefetchedTrackIds.add(track.id);
+    prefetchQueue = prefetchQueue.then(async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 450));
+      await fetchTrackLyrics(track).catch(() => {});
+    });
   });
 }

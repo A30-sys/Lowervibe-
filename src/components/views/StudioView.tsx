@@ -74,6 +74,15 @@ import { clearCachedTrackLyrics, syncArtistLyricsToBeat } from '../../services/l
 import { verifyServerToken } from '../../services/payoutTokenService';
 import { PayoutProviderType, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG, LOWERVIBE_ICON_ARTWORK } from '../../utils/artworkFallback';
+import {
+  ARTIST_AUTO_APPROVAL_DELAY_MS,
+  ArtistCompletenessFieldKey,
+  evaluateArtistApplicationCompleteness,
+  formatRemainingCountdown,
+  isRealUploadedAvatarUrl,
+  resolveAutoApproveAtMillis,
+  resolveDemoUrlFromApplication,
+} from '../../utils/artistApplicationUtils';
 import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
@@ -120,8 +129,11 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     currentUser,
     isAdmin,
     isArtist,
+    applications,
     submitArtistApplication,
+    checkAutoApprovalNow,
     refreshUserProfile,
+    updateCurrentUser,
     requireReauth,
   } = useAuth();
   const {
@@ -313,17 +325,123 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     }
   };
 
-  // Listener -> Artist application inputs
+  // Listener -> Artist application inputs (100% data required for 5-hour automatic approval)
   const [upgradeStageName, setUpgradeStageName] = useState(currentUser?.name || '');
   const [upgradeLegalName, setUpgradeLegalName] = useState(currentUser?.name || '');
-  const [upgradePrimaryGenre, setUpgradePrimaryGenre] = useState('Afro-Fusion');
+  const [upgradePrimaryGenre, setUpgradePrimaryGenre] = useState(
+    currentUser?.preferredGenres?.[0] || 'Afro-Fusion'
+  );
   const [upgradeCountry, setUpgradeCountry] = useState(currentUser?.country || 'Malawi');
-  const [upgradeCity, setUpgradeCity] = useState('');
+  const [upgradeCity, setUpgradeCity] = useState(currentUser?.city || '');
   const [upgradeDemoUrl, setUpgradeDemoUrl] = useState('');
   const [upgradeBio, setUpgradeBio] = useState(currentUser?.bio || '');
+  const [upgradeAvatarUrl, setUpgradeAvatarUrl] = useState(currentUser?.avatar || '');
   const [upgradeRightsConfirmed, setUpgradeRightsConfirmed] = useState(false);
   const [isSubmittingApplication, setIsSubmittingApplication] = useState(false);
   const [isRefreshingApprovalStatus, setIsRefreshingApprovalStatus] = useState(false);
+  const [isUploadingUpgradeAvatar, setIsUploadingUpgradeAvatar] = useState(false);
+  const [upgradeAvatarProgress, setUpgradeAvatarProgress] = useState(0);
+  const upgradeAvatarInputRef = useRef<HTMLInputElement | null>(null);
+  const prefilledAppKeyRef = useRef<string>('');
+  const autoCheckTriggeredRef = useRef<string>('');
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+
+  const activePendingApp = useMemo(() => {
+    if (!currentUser) return undefined;
+    const fromCollection = applications.find(
+      (a) => a.userId === currentUser.id && a.status === 'pending'
+    );
+    if (fromCollection && currentUser.artistApplication?.id === fromCollection.id) {
+      return { ...currentUser.artistApplication, ...fromCollection };
+    }
+    return fromCollection || currentUser.artistApplication;
+  }, [applications, currentUser]);
+
+  const pendingAppCompleteness = useMemo(
+    () => evaluateArtistApplicationCompleteness(activePendingApp, currentUser?.avatar),
+    [activePendingApp, currentUser?.avatar]
+  );
+
+  const formCompleteness = useMemo(
+    () =>
+      evaluateArtistApplicationCompleteness(
+        {
+          stageName: upgradeStageName,
+          legalName: upgradeLegalName,
+          country: upgradeCountry,
+          city: upgradeCity,
+          primaryGenre: upgradePrimaryGenre,
+          bio: upgradeBio,
+          avatarUrl: upgradeAvatarUrl || currentUser?.avatar || '',
+          demoUrl: upgradeDemoUrl,
+          rightsConfirmed: upgradeRightsConfirmed,
+        },
+        currentUser?.avatar
+      ),
+    [
+      upgradeStageName,
+      upgradeLegalName,
+      upgradeCountry,
+      upgradeCity,
+      upgradePrimaryGenre,
+      upgradeBio,
+      upgradeAvatarUrl,
+      upgradeDemoUrl,
+      upgradeRightsConfirmed,
+      currentUser?.avatar,
+    ]
+  );
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const key = `${currentUser.id}:${activePendingApp?.id || 'draft'}`;
+    if (prefilledAppKeyRef.current === key) return;
+    prefilledAppKeyRef.current = key;
+    if (activePendingApp?.stageName) setUpgradeStageName(activePendingApp.stageName);
+    else if (currentUser.name) setUpgradeStageName(currentUser.name);
+    if (activePendingApp?.legalName) setUpgradeLegalName(activePendingApp.legalName);
+    else if (currentUser.name) setUpgradeLegalName(currentUser.name);
+    if (activePendingApp?.primaryGenre) setUpgradePrimaryGenre(activePendingApp.primaryGenre);
+    if (activePendingApp?.country) setUpgradeCountry(activePendingApp.country);
+    if (activePendingApp?.city) setUpgradeCity(activePendingApp.city);
+    const existingDemo = resolveDemoUrlFromApplication(activePendingApp);
+    if (existingDemo) setUpgradeDemoUrl(existingDemo);
+    if (activePendingApp?.bio) setUpgradeBio(activePendingApp.bio);
+    else if (currentUser.bio) setUpgradeBio(currentUser.bio);
+    if (isRealUploadedAvatarUrl(activePendingApp?.avatarUrl)) {
+      setUpgradeAvatarUrl(activePendingApp!.avatarUrl);
+    } else if (isRealUploadedAvatarUrl(currentUser.avatar)) {
+      setUpgradeAvatarUrl(currentUser.avatar);
+    }
+  }, [currentUser, activePendingApp]);
+
+  useEffect(() => {
+    if (
+      !currentUser ||
+      isArtist ||
+      currentUser.applicationStatus !== 'pending' ||
+      !pendingAppCompleteness.isComplete
+    ) {
+      return;
+    }
+    setNowTickMs(Date.now());
+    const intervalId = window.setInterval(() => {
+      const now = Date.now();
+      setNowTickMs(now);
+      const dueMs = resolveAutoApproveAtMillis(activePendingApp);
+      if (dueMs > 0 && now >= dueMs && autoCheckTriggeredRef.current !== (activePendingApp?.id || 'pending')) {
+        autoCheckTriggeredRef.current = activePendingApp?.id || 'pending';
+        void checkAutoApprovalNow();
+      }
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [
+    currentUser,
+    isArtist,
+    pendingAppCompleteness.isComplete,
+    activePendingApp,
+    checkAutoApprovalNow,
+  ]);
 
   // Strict owner-only creator artist profile resolution matching ownerId (or legacy ownerUserId)
   const currentArtist = useMemo(() => {
@@ -1321,15 +1439,26 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     );
   }
 
-  // Listener / Non-owner Artist Application Wait Page & Submission Gate
+  // Listener / Non-owner Artist Application Wait Page & 100% Data Submission Gate
   // Note: Admin role does NOT bypass artist ownership in Studio; admins manage platform moderation in /administrationside.
   if (!isArtist && !isVerifiedStudioOwner) {
-    if (currentUser.applicationStatus === 'pending') {
-      const app = currentUser.artistApplication;
-      const submittedMs = app?.submittedAt ? new Date(app.submittedAt).getTime() : 0;
+    if (currentUser.applicationStatus === 'pending' && pendingAppCompleteness.isComplete) {
+      const app = activePendingApp;
+      const autoApproveAtMs = resolveAutoApproveAtMillis(app);
+      const submittedMs =
+        autoApproveAtMs > 0 ? autoApproveAtMs - ARTIST_AUTO_APPROVAL_DELAY_MS : 0;
+      const elapsedMs =
+        submittedMs > 0 ? Math.max(0, nowTickMs - submittedMs) : 0;
+      const remainingMs =
+        autoApproveAtMs > 0 ? Math.max(0, autoApproveAtMs - nowTickMs) : ARTIST_AUTO_APPROVAL_DELAY_MS;
+      const isDueNow = autoApproveAtMs > 0 && remainingMs <= 0;
+      const progressPct = isDueNow
+        ? 100
+        : Math.min(98, Math.max(6, Math.round((elapsedMs / ARTIST_AUTO_APPROVAL_DELAY_MS) * 100)));
+      const countdownText = formatRemainingCountdown(remainingMs);
       const elapsedMinutes =
         submittedMs > 0 && Number.isFinite(submittedMs)
-          ? Math.max(0, Math.floor((Date.now() - submittedMs) / 60000))
+          ? Math.max(0, Math.floor((nowTickMs - submittedMs) / 60000))
           : null;
       const submittedRelative =
         elapsedMinutes === null
@@ -1344,14 +1473,10 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
           ? isNy
             ? `Mphindi ${elapsedMinutes} zapitazo`
             : `${elapsedMinutes} min ago`
-          : elapsedMinutes < 1440
-          ? isNy
-            ? `Maola ${Math.floor(elapsedMinutes / 60)} apitawo`
-            : `${Math.floor(elapsedMinutes / 60)} hr ago`
           : isNy
-          ? `Masiku ${Math.floor(elapsedMinutes / 1440)} apitawo`
-          : `${Math.floor(elapsedMinutes / 1440)}d ago`;
-      const safeDemoLink = normalizeSafeHttpUrl(app?.demoUrl || app?.sampleTrackUrl);
+          ? `Maola ${Math.floor(elapsedMinutes / 60)} apitawo`
+          : `${Math.floor(elapsedMinutes / 60)} hr ago`;
+      const safeDemoLink = normalizeSafeHttpUrl(resolveDemoUrlFromApplication(app));
       const locationSummary = [app?.city, app?.country].filter(Boolean).join(', ');
 
       const handleCheckApprovalStatus = async () => {
@@ -1359,19 +1484,28 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
         triggerHaptic('tap');
         setIsRefreshingApprovalStatus(true);
         try {
+          const autoApproved = await checkAutoApprovalNow();
+          if (autoApproved) {
+            showToast(
+              isNy
+                ? 'Situdiyo yanu yatsegulidwa yokha patatha maola 5!'
+                : 'Your Creator Studio unlocked automatically!',
+              'success'
+            );
+            return;
+          }
           const updated = await refreshUserProfile();
           if (updated) {
             showToast(
               isNy
-                ? 'Akaunti yanu ya woimba yatsitsimutsidwa!'
-                : 'Profile synced! Checking your current studio status.',
-              'success'
+                ? `Zatsitsimutsidwa! Kwatsala ${countdownText} kuti situdiyo itsegulidwe yokha.`
+                : `Synced! Automatic Studio activation completes in ${countdownText}.`
             );
           } else {
             showToast(
               isNy
-                ? 'Pempho lanu likuwunikiridwabe — tidzakudziwitsani pakangovomerezedwa.'
-                : 'Still in review — we will alert you automatically as soon as you are approved.'
+                ? 'Pempho lanu likudikira kukwana maola 5 — tidzatsegula yokha.'
+                : 'Your 5-hour countdown is active — Studio will unlock automatically.'
             );
           }
         } finally {
@@ -1399,31 +1533,42 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                   {translate('studio_pending_badge')}
                 </span>
                 <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-[var(--text)] [text-wrap:balance]">
-                  {isNy
-                    ? 'Pempho lanu la woimba likuwunikiridwa'
-                    : 'Your artist studio is under review'}
+                  {isDueNow
+                    ? isNy
+                      ? 'Tikutsegula situdiyo yanu tsopano...'
+                      : 'Activating your Creator Studio...'
+                    : isNy
+                    ? 'Zambiri zanu 100% zalandiridwa'
+                    : 'Your 100% artist profile is in 5-hour auto-approval'}
                 </h1>
                 <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-lg mx-auto leading-relaxed">
                   {isNy
-                    ? 'Gulu lathu likutsimikizira zambiri zanu kuti liteteze ufulu wa nyimbo zenizeni pa LOWERVIBE. Nthawi zambiri zimatenga maola ochepa mpaka 24. Tikadzamaliza, tidzakutumizirani uthenga mu pulogalamu ndi ku imelo yanu nthawi yomweyo — mukudikira, mutha kumvera ndi kusunga nyimbo popanda vuto.'
-                    : 'Our team verifies each creator application to keep original music protected on LOWERVIBE. Reviews usually finish within 24 hours, and you will receive an automatic email and in-app notification the moment your Studio unlocks. While waiting, you can keep listening, liking, and building playlists freely.'}
+                    ? 'Chifukwa mwatitumizira 100% ya zambiri zanu za woimba, situdiyo yanu idzavomerezedwa ndi kutsegulidwa yokha pakangotha maola 5. Mukudikira, mutha kumvera ndi kusunga nyimbo popanda vuto.'
+                    : 'Now that 100% of your artist details have been verified and received, LOWERVIBE will approve and unlock your Creator Studio automatically after 5 hours. Keep listening, liking, and saving playlists while the timer finishes.'}
                 </p>
               </div>
             </div>
 
-            {/* Animated 3-Step Studio Review Tracker */}
+            {/* Live 5-Hour Auto-Approval Countdown */}
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs px-0.5">
                 <span className="font-bold text-[var(--text)]">
-                  {isNy ? 'Zomwe Zikuchitika Tsopano' : 'Review Progress'}
+                  {isNy ? 'Nthawi Yokwanira Maola 5' : '5-Hour Auto-Approval Timer'}
                 </span>
-                <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-                  {isNy ? 'Gawo 2 pa 3' : 'Step 2 of 3'} · {submittedRelative}
+                <span className="font-mono text-xs font-bold text-[var(--accent-text)] tabular-nums">
+                  {isDueNow
+                    ? isNy
+                      ? '00:00:00 · Ikutsegula'
+                      : '00:00:00 · Ready'
+                    : `${countdownText} · ${progressPct}%`}
                 </span>
               </div>
 
               <div className="h-1.5 w-full rounded-full bg-[var(--surface-2)] border border-[var(--border)] overflow-hidden relative">
-                <div className="h-full w-2/3 rounded-full bg-[var(--accent)]" />
+                <div
+                  className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
+                  style={{ width: `${progressPct}%` }}
+                />
                 <div
                   aria-hidden="true"
                   className="lv-review-bar absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent"
@@ -1436,15 +1581,15 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                     <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                     <div className="min-w-0">
                       <p className="font-bold text-[var(--text)] truncate">
-                        {isNy ? '1. Pempho lalandiridwa' : '1. Creator submission received'}
+                        {isNy ? '1. Zambiri zonse 100% zalandiridwa' : '1. 100% artist data collected'}
                       </p>
                       <p className="text-[11px] text-[var(--text-muted)]">
-                        {isNy ? 'Zambiri zanu zasungidwa bwino' : 'Profile & rights confirmation saved'}
+                        {isNy ? 'Zigawo zonse 9 ndi chithunzi zatsimikizika' : 'All 9 profile & rights requirements saved'}
                       </p>
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono text-[var(--accent-text)] shrink-0">
-                    {isNy ? 'Chatha' : 'Done'}
+                  <span className="text-[11px] font-mono text-[var(--accent-text)] tabular-nums shrink-0">
+                    100%
                   </span>
                 </div>
 
@@ -1453,17 +1598,21 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                     <Clock className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                     <div className="min-w-0">
                       <p className="font-bold text-[var(--text)] truncate">
-                        {isNy ? '2. Kuwunikira zambiri za woimba' : '2. Reviewing stage identity & catalog info'}
+                        {isNy ? '2. Kuvomerezedwa kokha pakatha maola 5' : '2. 5-hour automatic verification window'}
                       </p>
                       <p className="text-[11px] text-[var(--text-muted)]">
-                        {isNy
-                          ? 'Tikuyang\'anira zambiri zanu kuti tilimbikitse chitetezo'
-                          : 'Typically reviewed within 24 hours with automatic alerts'}
+                        {autoApproveAtMs > 0
+                          ? isNy
+                            ? `Idzatsegula pa ${new Date(autoApproveAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                            : `Unlocks automatically at ${new Date(autoApproveAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                          : isNy
+                          ? 'Idzatsegulidwa yokha pakatha maola 5'
+                          : 'Unlocks automatically 5 hours after submission'}
                       </p>
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono font-semibold text-[var(--violet)] shrink-0">
-                    {isNy ? 'Mkati' : 'In Review'}
+                  <span className="text-[11px] font-mono font-semibold text-[var(--violet)] tabular-nums shrink-0">
+                    {countdownText}
                   </span>
                 </div>
 
@@ -1478,8 +1627,8 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                       </p>
                       <p className="text-[11px] opacity-80 truncate">
                         {isNy
-                          ? 'Situdiyo idzatsegulidwa yokha mukavomerezedwa'
-                          : 'Full Creator Studio opens automatically once approved'}
+                          ? 'Situdiyo idzatsegulidwa yokha nthawi ikakwana'
+                          : 'Full Creator Studio opens automatically once the 5-hour timer finishes'}
                       </p>
                     </div>
                   </div>
@@ -1556,6 +1705,10 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                     ? isNy
                       ? 'Ikuyang\'ana...'
                       : 'Checking...'
+                    : isDueNow
+                    ? isNy
+                      ? 'Tsegulani Situdiyo Tsopano'
+                      : 'Activate Studio Now'
                     : isNy
                     ? 'Yang\'anani Pempho Langa'
                     : 'Check Approval Status'}
@@ -1582,12 +1735,80 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
     }
 
     const wasRejected = currentUser.applicationStatus === 'rejected';
+    const hasPendingIncompleteDraft =
+      currentUser.applicationStatus === 'pending' && !pendingAppCompleteness.isComplete;
     const previewStageName = upgradeStageName.trim() || (isNy ? 'Dzina Lanu la Woimba' : 'Your Stage Name');
     const previewLocation = [upgradeCity.trim(), upgradeCountry.trim()].filter(Boolean).join(', ');
     const previewGenre = translateGenreCategory(
       normalizeGenreCategory(upgradePrimaryGenre) || 'Afro-Fusion',
       language
     );
+    const activePreviewAvatar =
+      (isRealUploadedAvatarUrl(upgradeAvatarUrl) && upgradeAvatarUrl) ||
+      (isRealUploadedAvatarUrl(currentUser.avatar) && currentUser.avatar) ||
+      DEFAULT_AVATAR_SVG;
+
+    const fieldLabel = (key: ArtistCompletenessFieldKey): string => {
+      switch (key) {
+        case 'stageName':
+          return isNy ? 'Dzina la woimba' : 'Stage name';
+        case 'legalName':
+          return isNy ? 'Dzina lenileni' : 'Legal name';
+        case 'country':
+          return isNy ? 'Dziko' : 'Country';
+        case 'city':
+          return isNy ? 'Mzinda' : 'City';
+        case 'primaryGenre':
+          return isNy ? 'Mtundu wa nyimbo' : 'Primary genre';
+        case 'bio':
+          return isNy ? 'Zambiri (20+)' : 'Bio (20+ chars)';
+        case 'demoUrl':
+          return isNy ? 'Ulalo wa nyimbo/social' : 'Demo or social URL';
+        case 'avatarUrl':
+          return isNy ? 'Chithunzi chenicheni' : 'Profile photo';
+        case 'rightsConfirmed':
+          return isNy ? 'Chitsimikizo cha ufulu' : 'Rights confirmation';
+      }
+    };
+
+    const handleUpgradeAvatarFileChange = async (
+      e: React.ChangeEvent<HTMLInputElement>
+    ) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !currentUser) return;
+      setIsUploadingUpgradeAvatar(true);
+      setUpgradeAvatarProgress(10);
+      try {
+        const uploaded = await uploadCompressedAvatar({
+          userId: currentUser.id,
+          file,
+          onProgress: (snap) => setUpgradeAvatarProgress(snap.percent),
+        });
+        setUpgradeAvatarUrl(uploaded.downloadUrl);
+        await updateCurrentUser({
+          avatar: uploaded.downloadUrl,
+          storageAvatarPath: uploaded.storagePath,
+        });
+        showNotice(
+          isNy
+            ? 'Chithunzi chanu cha woimba chasungidwa bwino.'
+            : 'Artist profile photo uploaded cleanly.'
+        );
+      } catch (err) {
+        showNotice(
+          err instanceof Error
+            ? err.message
+            : isNy
+            ? 'Sitinathe kukweza chithunzi chanu.'
+            : 'Could not upload profile photo.',
+          'err'
+        );
+      } finally {
+        setIsUploadingUpgradeAvatar(false);
+        setUpgradeAvatarProgress(0);
+      }
+    };
 
     return (
       <div className="max-w-4xl mx-auto px-4 py-8 pb-10 animate-fadeIn">
@@ -1596,9 +1817,16 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
             onSubmit={async (e) => {
               e.preventDefault();
               const cleanStage = upgradeStageName.trim();
-              const cleanLegal = upgradeLegalName.trim() || currentUser.name || cleanStage;
+              const cleanLegal = upgradeLegalName.trim();
+              const cleanCity = upgradeCity.trim();
+              const cleanBio = upgradeBio.trim();
               const rawDemo = upgradeDemoUrl.trim();
               const validDemo = rawDemo ? normalizeSafeHttpUrl(rawDemo) : null;
+              const resolvedAvatar = isRealUploadedAvatarUrl(upgradeAvatarUrl)
+                ? upgradeAvatarUrl
+                : isRealUploadedAvatarUrl(currentUser.avatar)
+                ? currentUser.avatar
+                : '';
 
               if (cleanStage.length < 2) {
                 showNotice(
@@ -1609,11 +1837,47 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                 );
                 return;
               }
-              if (rawDemo && !validDemo) {
+              if (cleanLegal.length < 2) {
+                showNotice(
+                  isNy
+                    ? 'Lembani dzina lanu lenileni kuti likwane 100%.'
+                    : 'Enter your legal full name so your artist record reaches 100%.',
+                  'err'
+                );
+                return;
+              }
+              if (cleanCity.length < 2) {
+                showNotice(
+                  isNy
+                    ? 'Lembani mzinda wanu kuti tikufikitseni ku 100%.'
+                    : 'Enter your city or music scene (required for 100% completion).',
+                  'err'
+                );
+                return;
+              }
+              if (!validDemo) {
                 showNotice(
                   isNy
                     ? 'Ulalo wa nyimbo kapena social media uyenera kuyamba ndi https:// kapena http://.'
                     : 'Enter a valid demo or social link starting with https:// or http://.',
+                  'err'
+                );
+                return;
+              }
+              if (cleanBio.length < 20) {
+                showNotice(
+                  isNy
+                    ? 'Lembani zambiri za nyimbo zanu osachepera zilembo 20.'
+                    : 'Write at least 20 characters about your sound and artistry.',
+                  'err'
+                );
+                return;
+              }
+              if (!resolvedAvatar) {
+                showNotice(
+                  isNy
+                    ? 'Kwezani chithunzi chanu chenicheni cha mbiri kuti mutsimikizike.'
+                    : 'Upload a real artist profile photo to reach 100% data.',
                   'err'
                 );
                 return;
@@ -1637,18 +1901,18 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                   stageName: cleanStage,
                   legalName: cleanLegal,
                   country: upgradeCountry || 'Malawi',
-                  city: upgradeCity.trim() || undefined,
+                  city: cleanCity,
                   primaryGenre: normalizeGenreCategory(upgradePrimaryGenre) || 'Afro-Fusion',
-                  demoUrl: validDemo || undefined,
-                  sampleTrackUrl: validDemo || undefined,
-                  bio: upgradeBio.trim(),
-                  avatarUrl: currentUser.avatar,
+                  demoUrl: validDemo,
+                  sampleTrackUrl: validDemo,
+                  bio: cleanBio,
+                  avatarUrl: resolvedAvatar,
                   rightsConfirmed: true,
                 });
                 showToast(
                   isNy
-                    ? 'Pempho la woimba latumizidwa! Chonde dikirani kuvomerezedwa.'
-                    : 'Artist application submitted! You will be alerted as soon as it is approved.',
+                    ? '100% ya zambiri yalandiridwa! Situdiyo idzatsegulidwa yokha patatha maola 5.'
+                    : '100% artist profile received! Your Studio will auto-approve in 5 hours.',
                   'success'
                 );
               } finally {
@@ -1667,10 +1931,60 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                 </h1>
                 <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
                   {isNy
-                    ? 'Fotokozani zambiri za dzina lanu la woimba, malo ndi mtundu wa nyimbo kuti mutsegule Situdiyo yathunthu.'
-                    : 'Complete your creator profile to publish singles, albums, lyrics, and real-time analytics on LOWERVIBE.'}
+                    ? 'Malizani 100% ya zambiri zanu za woimba pansipa. Tikalandira zonse, situdiyo yanu idzavomerezedwa yokha pakatha maola 5.'
+                    : 'Complete 100% of your artist data below. Once submitted, LOWERVIBE approves your Creator Studio automatically in 5 hours.'}
                 </p>
               </div>
+            </div>
+
+            {hasPendingIncompleteDraft && (
+              <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--accent)]/40 text-xs text-[var(--text)] space-y-1">
+                <div className="font-bold text-[var(--accent-text)]">
+                  {isNy
+                    ? 'Malizani zambiri zotsala kuti muyambitse maola 5:'
+                    : 'Finish the remaining artist fields to start your 5-hour auto-approval:'}
+                </div>
+                <p className="text-[var(--text-muted)] leading-relaxed">
+                  {isNy
+                    ? `Panopa muli pa ${pendingAppCompleteness.completenessPercent}%. Kwezani chithunzi ndi zotsala zonse kuti zikwane 100%.`
+                    : `Your signup draft is at ${pendingAppCompleteness.completenessPercent}%. Complete all missing fields below to reach 100%.`}
+                </p>
+              </div>
+            )}
+
+            {/* 100% Artist Data Progress Meter */}
+            <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[var(--text)]">
+                  {isNy ? 'Zambiri za Woimba Zofunika (100%)' : 'Artist Profile Completeness'}
+                </span>
+                <span className="font-mono font-bold text-[var(--accent-text)] tabular-nums">
+                  {formCompleteness.completedCount}/{formCompleteness.totalCount} · {formCompleteness.completenessPercent}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+                  style={{ width: `${formCompleteness.completenessPercent}%` }}
+                />
+              </div>
+              {formCompleteness.missingFields.length > 0 ? (
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  {isNy ? 'Zotsala: ' : 'Still needed: '}
+                  <span className="text-[var(--text)] font-medium">
+                    {formCompleteness.missingFields.map(fieldLabel).join(' · ')}
+                  </span>
+                </p>
+              ) : (
+                <p className="text-[11px] font-semibold text-[var(--accent-text)] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isNy
+                      ? '100% yakwana — mutha kutumiza kuti kuvomereza kwa maola 5 kuyambe.'
+                      : '100% complete — ready to submit for 5-hour automatic approval.'}
+                  </span>
+                </p>
+              )}
             </div>
 
             {wasRejected && currentUser.artistApplication?.adminFeedback && (
@@ -1683,6 +1997,61 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
             )}
 
             <div className="space-y-4">
+              {/* Required Artist Profile Photo Upload */}
+              <div className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={activePreviewAvatar}
+                    alt={previewStageName}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = DEFAULT_AVATAR_SVG;
+                    }}
+                    className="w-12 h-12 rounded-2xl object-cover border border-[var(--border)] bg-[var(--surface)] shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[var(--text)] truncate">
+                      {isNy ? 'Chithunzi cha Woimba *' : 'Artist Profile Photo *'}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] truncate">
+                      {formCompleteness.checks.avatarUrl
+                        ? isNy
+                          ? 'Chithunzi chenicheni chasungidwa'
+                          : 'Verified photo ready'
+                        : isNy
+                        ? 'Kwezani chithunzi chanu chenicheni'
+                        : 'Upload a real profile photo (required)'}
+                    </p>
+                  </div>
+                </div>
+                <input
+                  ref={upgradeAvatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUpgradeAvatarFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => upgradeAvatarInputRef.current?.click()}
+                  disabled={isUploadingUpgradeAvatar}
+                  className="px-4 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer min-h-[44px] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                  <span>
+                    {isUploadingUpgradeAvatar
+                      ? `${upgradeAvatarProgress}%`
+                      : formCompleteness.checks.avatarUrl
+                      ? isNy
+                        ? 'Sinthani'
+                        : 'Change photo'
+                      : isNy
+                      ? 'Kwezani'
+                      : 'Upload photo'}
+                  </span>
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text)]">
@@ -1702,10 +2071,12 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Dzina lenileni' : 'Legal / Full name'}
+                    {isNy ? 'Dzina lenileni *' : 'Legal / Full name *'}
                   </label>
                   <input
                     type="text"
+                    required
+                    minLength={2}
                     maxLength={100}
                     value={upgradeLegalName}
                     onChange={(e) => setUpgradeLegalName(e.target.value)}
@@ -1741,10 +2112,12 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Mzinda (ngati mukufuna)' : 'City / Music scene'}
+                    {isNy ? 'Mzinda / Dera la nyimbo *' : 'City / Music scene *'}
                   </label>
                   <input
                     type="text"
+                    required
+                    minLength={2}
                     maxLength={80}
                     value={upgradeCity}
                     onChange={(e) => setUpgradeCity(e.target.value)}
@@ -1755,10 +2128,11 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Ulalo wa nyimbo kapena social' : 'Demo or social link (optional)'}
+                    {isNy ? 'Ulalo wa nyimbo kapena social *' : 'Demo or social link *'}
                   </label>
                   <input
                     type="url"
+                    required
                     maxLength={300}
                     value={upgradeDemoUrl}
                     onChange={(e) => setUpgradeDemoUrl(e.target.value)}
@@ -1771,14 +2145,16 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Zambiri za nyimbo zanu (ngati mukufuna)' : 'About your sound & story (optional)'}
+                    {isNy ? 'Zambiri za nyimbo zanu (osachepera 20) *' : 'About your sound & story (20+ chars) *'}
                   </label>
                   <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
-                    {upgradeBio.length}/500
+                    {upgradeBio.trim().length}/500
                   </span>
                 </div>
                 <textarea
                   rows={3}
+                  required
+                  minLength={20}
                   maxLength={500}
                   value={upgradeBio}
                   onChange={(e) => setUpgradeBio(e.target.value)}
@@ -1821,14 +2197,20 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
             <button
               type="submit"
-              disabled={isSubmittingApplication}
-              className="w-full py-3.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer disabled:opacity-60 min-h-[48px] transition active:scale-[0.98]"
+              disabled={isSubmittingApplication || isUploadingUpgradeAvatar || !formCompleteness.isComplete}
+              className="w-full py-3.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[48px] transition active:scale-[0.98]"
             >
-              {isSubmittingApplication ? translate('studio_submitting') : translate('studio_submit_btn')}
+              {isSubmittingApplication
+                ? translate('studio_submitting')
+                : !formCompleteness.isComplete
+                ? isNy
+                  ? `Malizani 100% kaye (${formCompleteness.completenessPercent}%)`
+                  : `Complete 100% profile data first (${formCompleteness.completenessPercent}%)`
+                : translate('studio_submit_btn')}
             </button>
           </form>
 
-          {/* Live Artist Card Preview & Review Guide */}
+          {/* Live Artist Card Preview & 5-Hour Auto-Approval Guide */}
           <aside className="lg:col-span-5 space-y-4">
             <div className="rounded-[26px] bg-[var(--surface)] border border-[var(--border)] p-6 space-y-4">
               <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
@@ -1837,7 +2219,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
               <div className="flex items-center gap-3.5">
                 <img
-                  src={currentUser.avatar || DEFAULT_AVATAR_SVG}
+                  src={activePreviewAvatar}
                   alt={previewStageName}
                   referrerPolicy="no-referrer"
                   onError={(e) => {
@@ -1869,23 +2251,23 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
 
             <div className="rounded-[26px] bg-[var(--surface)] border border-[var(--border)] p-6 space-y-3">
               <h3 className="text-sm font-extrabold font-heading text-[var(--text)]">
-                {isNy ? 'Zomwe Zimachitika Mukatumiza' : 'What Happens After You Apply'}
+                {isNy ? 'Zomwe Zimachitika Mukatumiza 100%' : 'How 5-Hour Auto-Approval Works'}
               </h3>
               <ul className="space-y-2.5 text-xs text-[var(--text-muted)]">
                 <li className="flex items-start gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
                   <span>
                     {isNy
-                      ? 'Gulu lathu limayang\'anira dzina ndi zambiri zanu mwachangu (nthawi zambiri pasanathe maola 24).'
-                      : 'Our review team checks your stage identity and rights declaration, usually within 24 hours.'}
+                      ? 'LOWERVIBE imatenga 100% ya zambiri za woimba (zigawo 9 ndi chithunzi chenicheni) ndikuyambitsa nthawi yokha ya maola 5.'
+                      : 'Once LOWERVIBE receives 100% of your artist data (all 9 items including bio, demo link, city & photo), your 5-hour auto-approval clock begins.'}
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <BellRing className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
                   <span>
                     {isNy
-                      ? 'Uthenga wa imelo ndi mu pulogalamu umatumizidwa zokha nthawi yomweyo mwavomerezedwa.'
-                      : 'You receive an automatic email and in-app alert the moment approval goes live.'}
+                      ? 'Pakangotha maola 5, situdiyo yanu imavomerezedwa ndi kutsegulidwa yokha ndipo mumalandira uthenga.'
+                      : 'After 5 hours, your Creator Studio unlocks automatically with an in-app and email alert.'}
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
@@ -1893,7 +2275,7 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
                   <span>
                     {isNy
                       ? 'Mukudikira, pitirizani kumvera nyimbo ndi kupanga mindandanda popanda choletsa.'
-                      : 'Keep streaming, liking songs, and saving offline playlists freely while in review.'}
+                      : 'Keep streaming, liking songs, and saving offline playlists freely while the 5-hour timer finishes.'}
                   </span>
                 </li>
               </ul>

@@ -6,9 +6,10 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlatformSync } from '../hooks/usePlatformSync';
 import { prefetchTrendingLyrics } from '../services/lyricsService';
 import { Track } from '../types';
-import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
+import { DEFAULT_ARTWORK_SVG, normalizeAppAssetUrl } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
 import { formatNumber, getTrackLikeCount } from '../utils/formatters';
+import { pickFreshIntroTrendingTracks, recordIntroTrackId } from '../utils/mixEngine';
 import { BRAND_LOGO_SRC, LowerVibeLogo } from './brand/LowerVibeLogo';
 import { SafeImage } from './SafeImage';
 
@@ -104,7 +105,7 @@ export const LowerVibeWaveLoader: React.FC<{ label?: string }> = ({ label }) => 
     aria-live="polite"
   >
     <div className="relative flex items-center justify-center">
-      <LowerVibeLogo size="md" />
+      <LowerVibeLogo size="md" isGlitching />
     </div>
     {label && <p className="text-xs font-medium text-[var(--text-muted)]">{label}</p>}
   </div>
@@ -188,7 +189,12 @@ export const InitialLoader: React.FC = () => {
     return () => window.clearTimeout(finishTimer);
   }, [authReady, enterRequested, elapsedMs, targetDurationMs, isDone, isExiting]);
 
-  // Live trending catalog ranked by real plays + engagement likes
+  const introSeedRef = useRef<number>(
+    ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0
+  );
+  const openingLeadIdRef = useRef<string | null>(null);
+
+  // Live trending catalog ranked by real plays + engagement likes, rotated so every app open starts on a different song
   const trendingTracks = useMemo(() => {
     const available = tracks.filter(
       (item) =>
@@ -202,7 +208,7 @@ export const InitialLoader: React.FC = () => {
         (!isOffline || offlineTrackIds.includes(item.id))
     );
     const pool = available.length > 0 ? available : tracks.filter((item) => item && item.title);
-    return [...pool]
+    const ranked = [...pool]
       .sort(
         (a, b) =>
           (b.plays || 0) +
@@ -210,7 +216,24 @@ export const InitialLoader: React.FC = () => {
           ((a.plays || 0) + getTrackLikeCount(a) * 3)
       )
       .slice(0, 12);
+
+    const rotated = pickFreshIntroTrendingTracks(
+      ranked,
+      introSeedRef.current,
+      openingLeadIdRef.current
+    );
+    if (!openingLeadIdRef.current && rotated[0]?.id) {
+      openingLeadIdRef.current = rotated[0].id;
+    }
+    return rotated;
   }, [tracks, offlineTrackIds, isOffline]);
+
+  useEffect(() => {
+    const leadId = trendingTracks[0]?.id;
+    if (leadId) {
+      recordIntroTrackId(leadId);
+    }
+  }, [trendingTracks]);
 
   const mosaicSlots = useMemo(() => {
     if (trendingTracks.length === 0) return [];
@@ -223,7 +246,7 @@ export const InitialLoader: React.FC = () => {
 
   const spotlightIdx = useMemo(() => {
     if (trendingTracks.length <= 1) return 0;
-    const cycle = Math.floor(elapsedMs / 2000);
+    const cycle = Math.floor(elapsedMs / 2200);
     return cycle % Math.min(trendingTracks.length, 4);
   }, [elapsedMs, trendingTracks.length]);
 
@@ -275,7 +298,7 @@ export const InitialLoader: React.FC = () => {
     warmedCatalogRef.current = true;
 
     trendingTracks.slice(0, 8).forEach((track) => {
-      const src = track.coverArt;
+      const src = normalizeAppAssetUrl(track.coverArt);
       if (!src || src === DEFAULT_ARTWORK_SVG || src.startsWith('data:')) return;
       const img = new Image();
       img.decoding = 'async';
@@ -406,14 +429,38 @@ export const InitialLoader: React.FC = () => {
             }`}
           />
 
-          {/* Official LOWERVIBE Brand Logo */}
-          <div className="relative z-10 w-52 h-16 sm:w-64 sm:h-[74px] rounded-2xl bg-white border border-white/30 shadow-[0_24px_64px_rgba(0,0,0,0.65)] flex items-center justify-center overflow-hidden px-3 animate-lv-beat-in">
+          {/* Official LOWERVIBE Brand Logo with Loading Glitch Effect */}
+          <div
+            className={`relative z-10 w-52 h-16 sm:w-64 sm:h-[74px] rounded-2xl bg-white border border-white/30 shadow-[0_24px_64px_rgba(0,0,0,0.65)] flex items-center justify-center overflow-hidden px-3 animate-lv-beat-in ${
+              !isConstrainedMotion ? 'lv-logo-glitch-wrap' : ''
+            }`}
+          >
             <img
               src={BRAND_LOGO_SRC}
               alt="LOWERVIBE"
               draggable={false}
-              className="w-full h-full object-cover object-[50%_52.5%] scale-[1.3] pointer-events-none select-none"
+              className={`w-full h-full object-cover object-[50%_52.5%] scale-[1.3] pointer-events-none select-none ${
+                !isConstrainedMotion ? 'lv-logo-glitch-base' : ''
+              }`}
             />
+            {!isConstrainedMotion && (
+              <>
+                <img
+                  src={BRAND_LOGO_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="lv-logo-glitch-a object-cover object-[50%_52.5%] scale-[1.3]"
+                />
+                <img
+                  src={BRAND_LOGO_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="lv-logo-glitch-b object-cover object-[50%_52.5%] scale-[1.3]"
+                />
+              </>
+            )}
           </div>
         </div>
 

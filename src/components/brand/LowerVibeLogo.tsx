@@ -5,6 +5,7 @@ interface LowerVibeLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'hero';
   showTagline?: boolean;
   isPlaying?: boolean;
+  isGlitching?: boolean;
   onClick?: () => void;
 }
 
@@ -97,6 +98,7 @@ export const LowerVibeLogo: React.FC<LowerVibeLogoProps> = ({
   size = 'md',
   showTagline = false,
   isPlaying = false,
+  isGlitching = false,
   onClick,
 }) => {
   const frameSizes: Record<NonNullable<LowerVibeLogoProps['size']>, string> = {
@@ -115,14 +117,34 @@ export const LowerVibeLogo: React.FC<LowerVibeLogoProps> = ({
       <div
         className={`relative overflow-hidden bg-white border border-[var(--border)] shadow-xs flex items-center justify-center transition-transform ${
           onClick ? 'group-hover:scale-[1.02] active:scale-[0.98]' : ''
-        } ${isPlaying ? 'ring-1 ring-[var(--violet)]/45' : ''} ${frameSizes[size]}`}
+        } ${isPlaying ? 'ring-1 ring-[var(--violet)]/45' : ''} ${isGlitching ? 'lv-logo-glitch-wrap' : ''} ${frameSizes[size]}`}
       >
         <img
           src={BRAND_LOGO_SRC}
           alt="LOWERVIBE"
           draggable={false}
-          className="w-full h-full object-cover object-[50%_52.5%] scale-[1.32] pointer-events-none select-none"
+          className={`w-full h-full object-cover object-[50%_52.5%] scale-[1.32] pointer-events-none select-none ${
+            isGlitching ? 'lv-logo-glitch-base' : ''
+          }`}
         />
+        {isGlitching && (
+          <>
+            <img
+              src={BRAND_LOGO_SRC}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="lv-logo-glitch-a object-cover object-[50%_52.5%] scale-[1.32]"
+            />
+            <img
+              src={BRAND_LOGO_SRC}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="lv-logo-glitch-b object-cover object-[50%_52.5%] scale-[1.32]"
+            />
+          </>
+        )}
       </div>
 
       {showTagline && (

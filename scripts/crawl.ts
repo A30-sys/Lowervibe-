@@ -21,6 +21,21 @@ interface CrawlResult {
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
+function resolveChromiumExecutablePath(): string | undefined {
+  const candidates = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
+    '/root/.cache/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
+  ].filter((p): p is string => Boolean(p));
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 const ROUTES_TO_CRAWL = [
   '/',
   '/discover',
@@ -47,8 +62,10 @@ async function runCrawler() {
   const startTime = Date.now();
   const results: CrawlResult[] = [];
 
+  const executablePath = resolveChromiumExecutablePath();
   const browser = await chromium.launch({
     headless: true,
+    ...(executablePath ? { executablePath } : {}),
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
   });
 

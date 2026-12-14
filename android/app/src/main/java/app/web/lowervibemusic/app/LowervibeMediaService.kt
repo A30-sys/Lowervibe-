@@ -1,0 +1,521 @@
+package app.web.lowervibemusic.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import androidx.core.app.NotificationCompat
+import androidx.media.app.NotificationCompat.MediaStyle
+import androidx.media.session.MediaButtonReceiver
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+class LowervibeMediaService : Service() {
+
+    companion object {
+        const val CHANNEL_ID = "lowervibe_media_playback_v2"
+        const val NOTIFICATION_ID = 2002
+        const val PREFS_NAME = "lowervibe_media_prefs"
+
+        const val ACTION_SYNC_STATE = "app.web.lowervibemusic.action.SYNC_STATE"
+        const val ACTION_KEEP_STICKY = "app.web.lowervibemusic.action.KEEP_STICKY"
+        const val ACTION_LYRICS = "app.web.lowervibemusic.action.LYRICS"
+        const val ACTION_CMD_PLAY = "app.web.lowervibemusic.action.PLAY"
+        const val ACTION_CMD_PAUSE = "app.web.lowervibemusic.action.PAUSE"
+        const val ACTION_CMD_NEXT = "app.web.lowervibemusic.action.NEXT"
+        const val ACTION_CMD_PREV = "app.web.lowervibemusic.action.PREV"
+        const val ACTION_NATIVE_COMMAND_BROADCAST = "app.web.lowervibemusic.NATIVE_MEDIA_CMD"
+
+        const val EXTRA_PAYLOAD_JSON = "payload_json"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_ARTIST = "artist"
+        const val EXTRA_LYRIC_LINE = "lyric_line"
+        const val EXTRA_COMMAND = "command"
+        const val EXTRA_POSITION_MS = "position_ms"
+    }
+
+    private lateinit var mediaSession: MediaSessionCompat
+    private lateinit var audioManager: AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private var nativePlayer: MediaPlayer? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var appTaskDetached: Boolean = false
+
+    private var currentTrackId: String = ""
+    private var currentTitle: String = "LOWERVIBE"
+    private var currentArtist: String = "LOWERVIBE Music"
+    private var currentAlbum: String = "LOWERVIBE"
+    private var currentArtworkUrl: String = ""
+    private var currentAudioUrl: String = ""
+    private var currentPositionMs: Long = 0L
+    private var currentDurationMs: Long = 0L
+    private var isPlaying: Boolean = false
+    private var currentLockLyric: String = ""
+    private var cachedArtworkUrl: String = ""
+    private var cachedArtworkBitmap: Bitmap? = null
+
+    private val clearLyricsRunnable = Runnable {
+        currentLockLyric = ""
+        updateMediaSessionAndNotification()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        ensureNotificationChannel()
+        restoreRecentTrackFromPrefs()
+
+        mediaSession = MediaSessionCompat(this, "LowervibeMediaSession").apply {
+            setFlags(
+                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() {
+                    handlePlayCommand()
+                }
+
+                override fun onPause() {
+                    handlePauseCommand()
+                }
+
+                override fun onSkipToNext() {
+                    handleNextCommand()
+                }
+
+                override fun onSkipToPrevious() {
+                    handlePrevCommand()
+                }
+
+                override fun onSeekTo(pos: Long) {
+                    currentPositionMs = pos.coerceAtLeast(0L)
+                    savePrefs()
+                    nativePlayer?.let { mp ->
+                        runCatching { mp.seekTo(currentPositionMs.toInt()) }
+                    }
+                    sendCommandToUi("seek", currentPositionMs.toString())
+                    updateMediaSessionAndNotification()
+                }
+            })
+            isActive = true
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        MediaButtonReceiver.handleIntent(mediaSession, intent)
+
+        when (intent?.action) {
+            ACTION_SYNC_STATE -> {
+                val raw = intent.getStringExtra(EXTRA_PAYLOAD_JSON)
+                if (!raw.isNullOrBlank()) {
+                    applyPayloadJson(raw, keepNativeAudioIfDetached = true)
+                }
+            }
+            ACTION_KEEP_STICKY -> {
+                val raw = intent.getStringExtra(EXTRA_PAYLOAD_JSON)
+                if (!raw.isNullOrBlank()) {
+                    applyPayloadJson(raw, keepNativeAudioIfDetached = false)
+                }
+                isPlaying = false
+                stopNativeAudio()
+                savePrefs()
+                updateMediaSessionAndNotification()
+            }
+            ACTION_LYRICS -> {
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: currentTitle
+                val artist = intent.getStringExtra(EXTRA_ARTIST) ?: currentArtist
+                val line = intent.getStringExtra(EXTRA_LYRIC_LINE).orEmpty().trim()
+                if (title.isNotBlank()) currentTitle = title
+                if (artist.isNotBlank()) currentArtist = artist
+                currentLockLyric = line
+                mainHandler.removeCallbacks(clearLyricsRunnable)
+                if (line.isNotEmpty()) {
+                    mainHandler.postDelayed(clearLyricsRunnable, 15_000L)
+                }
+                updateMediaSessionAndNotification()
+            }
+            ACTION_CMD_PLAY -> handlePlayCommand()
+            ACTION_CMD_PAUSE -> handlePauseCommand()
+            ACTION_CMD_NEXT -> handleNextCommand()
+            ACTION_CMD_PREV -> handlePrevCommand()
+            else -> updateMediaSessionAndNotification()
+        }
+
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        appTaskDetached = true
+        savePrefs()
+        if (isPlaying && currentAudioUrl.startsWith("http")) {
+            startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
+        } else {
+            updateMediaSessionAndNotification()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(clearLyricsRunnable)
+        stopNativeAudio()
+        mediaSession.isActive = false
+        mediaSession.release()
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun applyPayloadJson(raw: String, keepNativeAudioIfDetached: Boolean) {
+        runCatching {
+            val json = JSONObject(raw)
+            val newTrackId = json.optString("trackId", currentTrackId)
+            val title = json.optString("title", currentTitle)
+            val artist = json.optString("artist", currentArtist)
+            val album = json.optString("album", currentAlbum)
+            val artwork = json.optString("artworkUrl", currentArtworkUrl)
+            val audioUrl = json.optString("audioUrl", currentAudioUrl)
+            val posMs = json.optLong("positionMs", currentPositionMs)
+            val durMs = json.optLong("durationMs", currentDurationMs)
+            val playing = json.optBoolean("isPlaying", isPlaying)
+            val lyric = json.optString("lyricLine", "")
+
+            val trackChanged = newTrackId.isNotBlank() && newTrackId != currentTrackId
+            currentTrackId = newTrackId
+            if (title.isNotBlank()) currentTitle = title
+            if (artist.isNotBlank()) currentArtist = artist
+            if (album.isNotBlank()) currentAlbum = album
+            if (artwork.isNotBlank()) currentArtworkUrl = artwork
+            if (audioUrl.isNotBlank()) currentAudioUrl = audioUrl
+            if (posMs >= 0L) currentPositionMs = posMs
+            if (durMs > 0L) currentDurationMs = durMs
+            isPlaying = playing
+            if (lyric.isNotBlank()) {
+                currentLockLyric = lyric
+                mainHandler.removeCallbacks(clearLyricsRunnable)
+                mainHandler.postDelayed(clearLyricsRunnable, 15_000L)
+            } else if (trackChanged) {
+                currentLockLyric = ""
+            }
+            appTaskDetached = false
+            if (!keepNativeAudioIfDetached || !isPlaying) {
+                stopNativeAudio()
+            }
+            savePrefs()
+            fetchArtworkAsyncIfNeeded(currentArtworkUrl)
+            updateMediaSessionAndNotification()
+        }
+    }
+
+    private fun handlePlayCommand() {
+        restoreRecentTrackFromPrefs()
+        if (currentAudioUrl.startsWith("http") && (appTaskDetached || !MainActivity.isUiAlive)) {
+            isPlaying = true
+            startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
+        } else {
+            isPlaying = true
+            sendCommandToUi("play", (currentPositionMs).toString())
+        }
+        savePrefs()
+        updateMediaSessionAndNotification()
+    }
+
+    private fun handlePauseCommand() {
+        nativePlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) {
+                    currentPositionMs = mp.currentPosition.toLong()
+                    mp.pause()
+                }
+            }
+        }
+        isPlaying = false
+        sendCommandToUi("pause", currentPositionMs.toString())
+        savePrefs()
+        updateMediaSessionAndNotification()
+    }
+
+    private fun handleNextCommand() {
+        sendCommandToUi("next", "")
+        updateMediaSessionAndNotification()
+    }
+
+    private fun handlePrevCommand() {
+        sendCommandToUi("prev", "")
+        updateMediaSessionAndNotification()
+    }
+
+    private fun startOrResumeNativePlayer(url: String, seekPosMs: Long) {
+        requestAudioFocus()
+        runCatching {
+            val mp = nativePlayer ?: MediaPlayer().also { nativePlayer = it }
+            if (mp.isPlaying && currentAudioUrl == url) {
+                return
+            }
+            mp.reset()
+            mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            mp.setDataSource(url)
+            mp.setOnPreparedListener { prepared ->
+                currentDurationMs = prepared.duration.toLong().coerceAtLeast(currentDurationMs)
+                if (seekPosMs > 1000L && seekPosMs < currentDurationMs) {
+                    prepared.seekTo(seekPosMs.toInt())
+                }
+                prepared.start()
+                isPlaying = true
+                updateMediaSessionAndNotification()
+            }
+            mp.setOnCompletionListener {
+                isPlaying = false
+                currentPositionMs = 0L
+                savePrefs()
+                updateMediaSessionAndNotification()
+            }
+            mp.prepareAsync()
+        }
+    }
+
+    private fun stopNativeAudio() {
+        nativePlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) {
+                    currentPositionMs = mp.currentPosition.toLong()
+                    mp.stop()
+                }
+                mp.reset()
+                mp.release()
+            }
+        }
+        nativePlayer = null
+    }
+
+    private fun requestAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { change ->
+                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    ) {
+                        handlePauseCommand()
+                    }
+                }
+                .build()
+                .also { audioFocusRequest = it }
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                null,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+    }
+
+    private fun sendCommandToUi(command: String, extra: String) {
+        val intent = Intent(ACTION_NATIVE_COMMAND_BROADCAST).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_COMMAND, command)
+            putExtra(EXTRA_POSITION_MS, extra)
+        }
+        sendBroadcast(intent)
+    }
+
+    private fun updateMediaSessionAndNotification() {
+        val displayArtist = if (isPlaying && currentLockLyric.isNotBlank()) {
+            "♪ $currentLockLyric"
+        } else {
+            currentArtist
+        }
+
+        val state = if (isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+        val actions = PlaybackStateCompat.ACTION_PLAY or
+            PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackStateCompat.ACTION_SEEK_TO
+
+        mediaSession.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(actions)
+                .setState(state, currentPositionMs, 1.0f)
+                .build()
+        )
+
+        val metaBuilder = MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, displayArtist)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, currentAlbum)
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs.coerceAtLeast(0L))
+
+        cachedArtworkBitmap?.let { bmp ->
+            metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
+        }
+        mediaSession.setMetadata(metaBuilder.build())
+
+        val notification = buildStickyNotification(displayArtist)
+        startForeground(NOTIFICATION_ID, notification)
+    }
+
+    private fun buildStickyNotification(displayArtist: String): Notification {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("resumeTrackId", currentTrackId)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            10,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val prevPending = serviceActionPendingIntent(ACTION_CMD_PREV, 11)
+        val playPauseAction = if (isPlaying) {
+            NotificationCompat.Action(
+                android.R.drawable.ic_media_pause,
+                "Pause",
+                serviceActionPendingIntent(ACTION_CMD_PAUSE, 12)
+            )
+        } else {
+            NotificationCompat.Action(
+                android.R.drawable.ic_media_play,
+                "Play",
+                serviceActionPendingIntent(ACTION_CMD_PLAY, 13)
+            )
+        }
+        val nextPending = serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
+
+        val fallbackIcon = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(currentTitle)
+            .setContentText(displayArtist)
+            .setSubText(if (isPlaying) "Playing" else "Tap Play to resume")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setLargeIcon(cachedArtworkBitmap ?: fallbackIcon)
+            .setContentIntent(contentPendingIntent)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(android.R.drawable.ic_media_previous, "Previous", prevPending)
+            .addAction(playPauseAction)
+            .addAction(android.R.drawable.ic_media_next, "Next", nextPending)
+            .setStyle(
+                MediaStyle()
+                    .setMediaSession(mediaSession.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+            .build()
+    }
+
+    private fun serviceActionPendingIntent(action: String, reqCode: Int): PendingIntent {
+        val intent = Intent(this, LowervibeMediaService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notification_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.notification_channel_desc)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun fetchArtworkAsyncIfNeeded(url: String) {
+        if (!url.startsWith("http") || url == cachedArtworkUrl) return
+        cachedArtworkUrl = url
+        ioExecutor.execute {
+            runCatching {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 4000
+                conn.readTimeout = 4000
+                conn.doInput = true
+                conn.connect()
+                conn.inputStream.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            }.getOrNull()?.let { bmp ->
+                mainHandler.post {
+                    cachedArtworkBitmap = bmp
+                    updateMediaSessionAndNotification()
+                }
+            }
+        }
+    }
+
+    private fun savePrefs() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString("trackId", currentTrackId)
+            .putString("title", currentTitle)
+            .putString("artist", currentArtist)
+            .putString("album", currentAlbum)
+            .putString("artworkUrl", currentArtworkUrl)
+            .putString("audioUrl", currentAudioUrl)
+            .putLong("positionMs", currentPositionMs)
+            .putLong("durationMs", currentDurationMs)
+            .apply()
+    }
+
+    private fun restoreRecentTrackFromPrefs() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (currentTrackId.isBlank()) {
+            currentTrackId = prefs.getString("trackId", "").orEmpty()
+            currentTitle = prefs.getString("title", "LOWERVIBE").orEmpty().ifBlank { "LOWERVIBE" }
+            currentArtist = prefs.getString("artist", "LOWERVIBE Music").orEmpty().ifBlank { "LOWERVIBE Music" }
+            currentAlbum = prefs.getString("album", "LOWERVIBE").orEmpty().ifBlank { "LOWERVIBE" }
+            currentArtworkUrl = prefs.getString("artworkUrl", "").orEmpty()
+            currentAudioUrl = prefs.getString("audioUrl", "").orEmpty()
+            currentPositionMs = prefs.getLong("positionMs", 0L)
+            currentDurationMs = prefs.getLong("durationMs", 0L)
+        }
+    }
+}

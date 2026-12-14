@@ -1138,8 +1138,8 @@ export const FullscreenPlayerModal: React.FC = () => {
                 className={`relative w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 active:scale-95 transition cursor-pointer shadow-xl ${
                   isBuffering ? 'ring-2 ring-[#C6FF3D]/40' : ''
                 }`}
-                title={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
-                aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
+                title={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
               >
                 {isBuffering ? (
                   <>
@@ -1830,7 +1830,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                       className={`relative w-12 h-12 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center cursor-pointer shadow-lg ${
                         isBuffering ? 'ring-2 ring-[#C6FF3D]/40' : ''
                       }`}
-                      aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
+                      aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
                     >
                       {isBuffering ? (
                         <>

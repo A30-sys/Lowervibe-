@@ -1,3 +1,6 @@
+import { hasUserActivated } from './haptics';
+import { normalizeAppAssetUrl } from './artworkFallback';
+
 export type NotificationSoundVariant =
   | 'artist'
   | 'admin'
@@ -63,7 +66,7 @@ export function sanitizeNotificationRoute(rawRoute?: string | null): string | un
  */
 export function sanitizeNotificationArtwork(rawUrl?: string | null): string | undefined {
   if (!rawUrl || typeof rawUrl !== 'string') return undefined;
-  const trimmed = rawUrl.trim();
+  const trimmed = normalizeAppAssetUrl(rawUrl);
   if (!trimmed) return undefined;
   if (trimmed.startsWith('/')) {
     return trimmed.startsWith('//') ? undefined : trimmed;
@@ -262,10 +265,15 @@ export async function playNotificationSound(
   }
   lastPlayedAtMs = nowMs;
 
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+  const userActive = hasUserActivated();
+  if (userActive && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
       navigator.vibrate(variant === 'alert' ? [18, 45, 22] : [12, 30, 16]);
     } catch {}
+  }
+
+  if (!audioUnlocked && !userActive) {
+    return false;
   }
 
   const ctx = getNotifAudioContext();

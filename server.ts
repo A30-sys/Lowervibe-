@@ -807,8 +807,26 @@ function injectCrawlableRootSnapshot(
     )
     .join('');
 
-  const imageMarkup = snapshot.imageUrl
-    ? `<figure><img src="${escapeHtmlAttr(snapshot.imageUrl)}" alt="${escapeHtmlAttr(
+  let safeSnapshotImageUrl = snapshot.imageUrl;
+  if (safeSnapshotImageUrl && /^https?:\/\//i.test(safeSnapshotImageUrl)) {
+    try {
+      const parsedImg = new URL(safeSnapshotImageUrl);
+      if (
+        /^ais-(?:dev|pre)-[a-z0-9.-]+\.run\.app$/i.test(parsedImg.hostname) &&
+        (parsedImg.pathname.startsWith('/icons/') ||
+          parsedImg.pathname.startsWith('/og/') ||
+          parsedImg.pathname.startsWith('/api/media/') ||
+          parsedImg.pathname.startsWith('/assets/'))
+      ) {
+        safeSnapshotImageUrl = `${parsedImg.pathname}${parsedImg.search}`;
+      }
+    } catch {
+      // Keep original URL on parse failure
+    }
+  }
+
+  const imageMarkup = safeSnapshotImageUrl
+    ? `<figure><img src="${escapeHtmlAttr(safeSnapshotImageUrl)}" alt="${escapeHtmlAttr(
         snapshot.imageAlt || snapshot.heading
       )}" width="320" height="320" /></figure>`
     : '';
@@ -5279,6 +5297,8 @@ async function startServer() {
       source: 'lrclib' | 'transcribe' | 'none';
     }
   >();
+  let lrclibServerCooldownUntil = 0;
+  const LRCLIB_SERVER_COOLDOWN_MS = 2 * 60 * 1000;
 
   async function loadServerAudioBuffer(
     audioUrl: string
@@ -5824,7 +5844,7 @@ async function startServer() {
       const cleanArtist = normalizeCleanArtist(artistName);
 
       // Server-side LRCLIB exact + search lookup (no blind AI audio guessing for unwritten songs)
-      if (cleanTitle) {
+      if (cleanTitle && Date.now() >= lrclibServerCooldownUntil) {
         try {
           if (cleanArtist) {
             const getParams = new URLSearchParams({
@@ -5838,6 +5858,11 @@ async function startServer() {
               headers: { Accept: 'application/json', 'User-Agent': 'LOWERVIBE/2.0 (https://lowervibemusic.web.app)' },
               signal: AbortSignal.timeout(4500),
             });
+            if (directRes.status === 429) {
+              lrclibServerCooldownUntil = Date.now() + LRCLIB_SERVER_COOLDOWN_MS;
+              res.status(200).json({ ok: true, found: false, source: 'none', rawLyrics: '', rateLimited: true });
+              return;
+            }
             if (directRes.ok) {
               const directJson = (await directRes.json()) as {
                 syncedLyrics?: string | null;
@@ -5858,6 +5883,7 @@ async function startServer() {
 
           const queries = cleanArtist ? [`${cleanArtist} ${cleanTitle}`, cleanTitle] : [cleanTitle];
           for (const qText of queries) {
+            if (Date.now() < lrclibServerCooldownUntil) break;
             const searchRes = await fetch(
               `https://lrclib.net/api/search?${new URLSearchParams({ q: qText }).toString()}`,
               {
@@ -5865,6 +5891,10 @@ async function startServer() {
                 signal: AbortSignal.timeout(4500),
               }
             );
+            if (searchRes.status === 429) {
+              lrclibServerCooldownUntil = Date.now() + LRCLIB_SERVER_COOLDOWN_MS;
+              break;
+            }
             if (!searchRes.ok) continue;
             const list = (await searchRes.json()) as Array<{
               trackName?: string;
@@ -6151,7 +6181,7 @@ async function startServer() {
         }
         const { track, artist } = await lookupPublicTrackForSeo(id, { includeDrafts });
         if (!track) {
-          res.status(404).json({ ok: false, found: false, error: 'Track not found or unpublished' });
+          res.status(200).json({ ok: false, found: false, error: 'Track not found or unpublished' });
           return;
         }
         const safeTrack = String(track.title || 'Track').trim();
@@ -6206,7 +6236,7 @@ async function startServer() {
         }
         const { artist, tracksCount } = await lookupPublicArtistForSeo(id);
         if (!artist) {
-          res.status(404).json({ ok: false, found: false, error: 'Artist not found' });
+          res.status(200).json({ ok: false, found: false, error: 'Artist not found' });
           return;
         }
         const safeName = String(artist.name || 'Independent Artist').trim();
@@ -6244,7 +6274,7 @@ async function startServer() {
         }
         const { album, artist, tracks } = await lookupPublicAlbumForSeo(id);
         if (!album) {
-          res.status(404).json({ ok: false, found: false, error: 'Album not found' });
+          res.status(200).json({ ok: false, found: false, error: 'Album not found' });
           return;
         }
         const safeTitle = String(album.title || 'Album').trim();
@@ -7169,6 +7199,71 @@ async function startServer() {
       schedulePushSubscriptionsFlush();
     }
     res.status(200).json({ ok: true });
+  });
+
+  // 4b. Android Native APK V.2 status & real downloadable binary endpoint
+  const resolveBuiltAndroidApk = (): { filePath: string; sizeBytes: number } | null => {
+    const candidates = [
+      path.resolve(__dirname, 'public', 'downloads', 'lowervibe-v2.apk'),
+      path.resolve(__dirname, 'dist', 'downloads', 'lowervibe-v2.apk'),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const stat = fs.statSync(candidate);
+          if (stat.isFile() && stat.size > 1024) {
+            return { filePath: candidate, sizeBytes: stat.size };
+          }
+        }
+      } catch {}
+    }
+    return null;
+  };
+
+  app.get('/api/apk/status', (_req, res) => {
+    const builtApk = resolveBuiltAndroidApk();
+    const externalUrl = process.env.ANDROID_APK_URL?.trim() || '';
+    const hasExternal = Boolean(externalUrl && /^https?:\/\//i.test(externalUrl));
+
+    res.status(200).json({
+      ok: true,
+      available: Boolean(builtApk || hasExternal),
+      downloadUrl: builtApk ? '/downloads/lowervibe-v2.apk' : hasExternal ? externalUrl : null,
+      filename: 'LOWERVIBE-v2.apk',
+      version: '2.0.0',
+      packageName: 'app.web.lowervibemusic.app',
+      sizeBytes: builtApk ? builtApk.sizeBytes : null,
+      source: builtApk ? 'local' : hasExternal ? 'external' : 'unbuilt',
+      buildWorkflowPath: '.github/workflows/build-android-apk.yml',
+      reason:
+        builtApk || hasExternal
+          ? null
+          : 'APK binary requires Java 17 + Android SDK build via .github/workflows/build-android-apk.yml (or Android Studio / gradle assembleRelease).',
+    });
+  });
+
+  app.get('/downloads/lowervibe-v2.apk', (_req, res) => {
+    const builtApk = resolveBuiltAndroidApk();
+    if (builtApk) {
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', 'attachment; filename="LOWERVIBE-v2.apk"');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(builtApk.filePath);
+      return;
+    }
+
+    const externalUrl = process.env.ANDROID_APK_URL?.trim() || '';
+    if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
+      res.redirect(302, externalUrl);
+      return;
+    }
+
+    res.status(404).json({
+      ok: false,
+      available: false,
+      error:
+        'LOWERVIBE-v2.apk has not been compiled yet in this environment. Run .github/workflows/build-android-apk.yml or cd android && gradle assembleRelease.',
+    });
   });
 
   // 5. Dynamic SEO / OpenGraph SSR pre-injection for Track, Artist, Charts, Short & Legacy Query Pages + Vite / Production serving
