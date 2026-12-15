@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -13,11 +14,13 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -51,6 +54,7 @@ class LowervibeMediaService : Service() {
         const val EXTRA_LYRIC_LINE = "lyric_line"
         const val EXTRA_COMMAND = "command"
         const val EXTRA_POSITION_MS = "position_ms"
+        private const val DEVICE_AUDIO_PATH_PREFIX = "/__lv_device_audio/"
     }
 
     private lateinit var mediaSession: MediaSessionCompat
@@ -177,7 +181,7 @@ class LowervibeMediaService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         appTaskDetached = true
         savePrefs()
-        if (isPlaying && currentAudioUrl.startsWith("http")) {
+        if (isPlaying && isPlayableAudioSource(currentAudioUrl)) {
             startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
         } else {
             updateMediaSessionAndNotification()
@@ -299,11 +303,22 @@ class LowervibeMediaService : Service() {
         }
     }
 
+    private fun resolveDeviceMediaUri(url: String): Uri? {
+        if (!url.contains(DEVICE_AUDIO_PATH_PREFIX)) return null
+        val idStr = url.substringAfter(DEVICE_AUDIO_PATH_PREFIX).substringBefore('?').substringBefore('/')
+        val mediaId = idStr.toLongOrNull() ?: return null
+        return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, mediaId)
+    }
+
+    private fun isPlayableAudioSource(url: String): Boolean {
+        return url.startsWith("http") || url.startsWith("content://")
+    }
+
     private fun handlePlayCommand() {
         restoreRecentTrackFromPrefs()
         positionAnchorTrackMs = currentPositionMs
         positionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
-        if (currentAudioUrl.startsWith("http") && (appTaskDetached || !MainActivity.isUiAlive)) {
+        if (isPlayableAudioSource(currentAudioUrl) && (appTaskDetached || !MainActivity.isUiAlive)) {
             isPlaying = true
             startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
         } else {
@@ -357,7 +372,21 @@ class LowervibeMediaService : Service() {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            mp.setDataSource(url)
+            val deviceUri = resolveDeviceMediaUri(url)
+            if (deviceUri != null) {
+                mp.setDataSource(applicationContext, deviceUri)
+            } else if (url.startsWith("content://")) {
+                mp.setDataSource(applicationContext, Uri.parse(url))
+            } else {
+                mp.setDataSource(url)
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                isPlaying = false
+                mainHandler.removeCallbacks(lyricTickerRunnable)
+                savePrefs()
+                updateMediaSessionAndNotification()
+                true
+            }
             mp.setOnPreparedListener { prepared ->
                 currentDurationMs = prepared.duration.toLong().coerceAtLeast(currentDurationMs)
                 if (seekPosMs > 1000L && seekPosMs < currentDurationMs) {
@@ -365,15 +394,20 @@ class LowervibeMediaService : Service() {
                 }
                 prepared.start()
                 isPlaying = true
+                restartLyricTicker()
                 updateMediaSessionAndNotification()
             }
             mp.setOnCompletionListener {
                 isPlaying = false
                 currentPositionMs = 0L
+                mainHandler.removeCallbacks(lyricTickerRunnable)
                 savePrefs()
                 updateMediaSessionAndNotification()
             }
             mp.prepareAsync()
+        }.onFailure {
+            isPlaying = false
+            updateMediaSessionAndNotification()
         }
     }
 
@@ -467,9 +501,17 @@ class LowervibeMediaService : Service() {
     }
 
     private fun buildStickyNotification(displayArtist: String): Notification {
+        val resumeUriBuilder = Uri.parse("https://lowervibemusic.web.app/?pwa=main").buildUpon()
+        if (!isPlaying && currentTrackId.isNotBlank()) {
+            resumeUriBuilder
+                .appendQueryParameter("lv_resume", "play")
+                .appendQueryParameter("trackId", currentTrackId)
+                .appendQueryParameter("pos", (currentPositionMs / 1000L).coerceAtLeast(0L).toString())
+        }
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("resumeTrackId", currentTrackId)
+            putExtra("resumeUrl", resumeUriBuilder.build().toString())
         }
         val contentPendingIntent = PendingIntent.getActivity(
             this,
@@ -494,7 +536,7 @@ class LowervibeMediaService : Service() {
         }
         val nextPending = serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
 
-        val fallbackIcon = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+        val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(currentTitle)

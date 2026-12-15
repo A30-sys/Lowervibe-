@@ -330,6 +330,8 @@ export const InitialLoader: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
+      aria-hidden={isExiting || undefined}
+      data-lv-initial-loader={isExiting ? 'exiting' : 'active'}
       aria-label={t('intro_tagline', 'Independent African Music')}
       className={`fixed inset-0 z-[9999] flex flex-col items-center justify-between px-5 sm:px-6 py-7 sm:py-10 bg-[var(--bg)] text-[var(--text)] select-none overflow-hidden transition-all duration-[460ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
         isExiting ? 'opacity-0 scale-[1.025] pointer-events-none' : 'opacity-100 scale-100'
@@ -476,8 +478,11 @@ export const InitialLoader: React.FC = () => {
                 <button
                   type="button"
                   key={activeTrendingTrack.id}
+                  data-lv-splash-track="true"
+                  disabled={isExiting}
+                  tabIndex={isExiting ? -1 : 0}
                   onClick={() => handleEnterWithTrack(activeTrendingTrack)}
-                  className="animate-lv-beat-in w-full flex items-center gap-3.5 p-3 rounded-2xl bg-[var(--surface)]/92 backdrop-blur-md border border-[var(--border-strong)] hover:border-[var(--accent)] shadow-2xl text-left transition cursor-pointer group"
+                  className="animate-lv-beat-in w-full flex items-center gap-3.5 p-3 rounded-2xl bg-[var(--surface)]/92 backdrop-blur-md border border-[var(--border-strong)] hover:border-[var(--accent)] shadow-2xl text-left transition cursor-pointer group disabled:pointer-events-none"
                 >
                   <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)]">
                     <SafeImage
@@ -522,8 +527,11 @@ export const InitialLoader: React.FC = () => {
                     <button
                       key={`spotlight-${item.id}`}
                       type="button"
+                      data-lv-splash-track="true"
+                      disabled={isExiting}
+                      tabIndex={isExiting ? -1 : 0}
                       onClick={() => handleEnterWithTrack(item)}
-                      className="p-2 rounded-xl bg-[var(--surface)]/80 backdrop-blur-sm border border-[var(--border)] hover:border-[var(--accent)] text-left flex items-center gap-2 transition cursor-pointer min-h-[44px]"
+                      className="p-2 rounded-xl bg-[var(--surface)]/80 backdrop-blur-sm border border-[var(--border)] hover:border-[var(--accent)] text-left flex items-center gap-2 transition cursor-pointer min-h-[44px] disabled:pointer-events-none"
                     >
                       <SafeImage
                         src={item.coverArt || DEFAULT_ARTWORK_SVG}

@@ -97,22 +97,33 @@ async function runSmokeTests() {
   // Step 2: Wait through opening loader / trigger track playback & Bottom Player
   {
     const stepStart = Date.now();
-    // Wait up to 9s for opening InitialLoader overlay to finish or click a trending track on it
-    const trendingBtn = page.locator('button:has-text("Trending right now")').first();
+    // Wait briefly for a trending track on the active splash overlay, or wait for splash to finish detaching before clicking main Play
+    const splashLoader = page.locator('[data-lv-initial-loader]');
+    const splashTrackBtn = page.locator('[data-lv-initial-loader="active"] [data-lv-splash-track]').first();
     let playClicked = false;
-    if (await trendingBtn.isVisible().catch(() => false)) {
-      await trendingBtn.click();
+
+    const splashReady = await splashTrackBtn
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+
+    if (splashReady && (await splashTrackBtn.isVisible().catch(() => false))) {
+      await splashTrackBtn.click().catch(() => {});
       playClicked = true;
     }
 
-    await page.waitForTimeout(1200);
-    // Wait for main app navigation if loader is still closing
-    await page.locator('button:has-text("Discover"), button:has-text("Library"), button[aria-label="Toggle theme"]').first().waitFor({ state: 'visible', timeout: 9500 }).catch(() => {});
+    await splashLoader.waitFor({ state: 'detached', timeout: 11000 }).catch(() => {});
+    await page
+      .locator('button:has-text("Discover"), button:has-text("Library"), button[aria-label="Toggle theme"]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 8000 })
+      .catch(() => {});
 
     if (!playClicked) {
       const playButton = page
-        .locator('button[aria-label^="Play "], button:has-text("Play"), button[title*="Play"]')
+        .locator('main button[aria-label^="Play "], main button:has-text("Play mix"), button[aria-label^="Play "], button[title*="Play"]')
         .first();
+      await playButton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
       if (await playButton.isVisible().catch(() => false)) {
         await playButton.click();
         playClicked = true;
@@ -297,6 +308,10 @@ async function runSmokeTests() {
   const totalDuration = Date.now() - startTime;
 
   generateSmokeReport(testSteps, consoleErrors, totalDuration);
+
+  if (testSteps.some(s => !s.passed)) {
+    process.exitCode = 1;
+  }
 }
 
 function generateSmokeReport(steps: TestStep[], errors: string[], totalDuration: number) {

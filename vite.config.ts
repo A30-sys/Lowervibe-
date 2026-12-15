@@ -21,11 +21,18 @@ export default defineConfig(() => {
     build: {
       target: 'es2020',
       cssCodeSplit: true,
+      chunkSizeWarningLimit: 900,
       rollupOptions: {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return;
-            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('@firebase/firestore') || id.includes('firebase/firestore')) {
+              return 'vendor-firebase-firestore';
+            }
+            if (id.includes('@firebase/auth') || id.includes('firebase/auth')) {
+              return 'vendor-firebase-auth';
+            }
+            if (id.includes('firebase')) return 'vendor-firebase-core';
             if (id.includes('lucide-react')) return 'vendor-icons';
             if (id.includes('/motion/') || id.includes('framer-motion')) return 'vendor-motion';
             if (id.includes('/recharts/') || id.includes('/d3-')) return 'vendor-charts';

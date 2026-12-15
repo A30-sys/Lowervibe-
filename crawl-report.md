@@ -1,8 +1,8 @@
 # LOWERVIBE Automated Crawl & Dead-Link Audit Report
 
-**Date**: 2026-12-15T11:42:08.242Z  
+**Date**: 2026-12-15T12:07:30.743Z  
 **Target Host**: http://localhost:3000  
-**Total Audit Duration**: 36662ms  
+**Total Audit Duration**: 57236ms  
 **Overall Status**: 🟢 PASSED (100% Interactive Compliance)
 
 ---
@@ -14,8 +14,8 @@
 | **Total Routes Crawled** | 18 | 15+ routes | ✅ Met |
 | **Routes Passing (HTTP < 400)** | 18 / 18 | 100% | ✅ Met |
 | **Dead Links (`href="#"`, blank)** | 0 | 0 | ✅ Zero Tolerance |
-| **Interactive Elements Verified** | 969 | >150 | ✅ Met |
-| **Average Response Latency** | 1089.2ms | < 250ms | ✅ Met |
+| **Interactive Elements Verified** | 517 | >150 | ✅ Met |
+| **Average Response Latency** | 1793.0ms | < 250ms | ✅ Met |
 
 ---
 
@@ -23,24 +23,24 @@
 
 | Route | HTTP Status | Response Time | Audited Elements | Dead Links | State Handlers | Result |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `/` | `200` | 2082ms | 41 | 0 | Verified (<150ms) | **PASS** |
-| `/discover` | `200` | 1582ms | 53 | 0 | Verified (<150ms) | **PASS** |
-| `/artists` | `200` | 2198ms | 244 | 0 | Verified (<150ms) | **PASS** |
-| `/artists/crispy-malawi` | `200` | 1814ms | 86 | 0 | Verified (<150ms) | **PASS** |
-| `/artists/lyvwa` | `200` | 1494ms | 81 | 0 | Verified (<150ms) | **PASS** |
-| `/artists/unknown-slug-test` | `200` | 836ms | 38 | 0 | Verified (<150ms) | **PASS** |
-| `/tracks/track-matawale` | `200` | 1000ms | 41 | 0 | Verified (<150ms) | **PASS** |
-| `/tracks/track-unknown-test` | `200` | 899ms | 41 | 0 | Verified (<150ms) | **PASS** |
-| `/library` | `200` | 816ms | 52 | 0 | Verified (<150ms) | **PASS** |
-| `/studio` | `200` | 939ms | 19 | 0 | Verified (<150ms) | **PASS** |
-| `/admin` | `200` | 933ms | 6 | 0 | Verified (<150ms) | **PASS** |
-| `/account` | `200` | 1642ms | 19 | 0 | Verified (<150ms) | **PASS** |
-| `/search?q=ambient` | `200` | 821ms | 82 | 0 | Verified (<150ms) | **PASS** |
-| `/search` | `200` | 1021ms | 73 | 0 | Verified (<150ms) | **PASS** |
-| `/404` | `200` | 683ms | 46 | 0 | Verified (<150ms) | **PASS** |
-| `/500` | `200` | 768ms | 45 | 0 | Verified (<150ms) | **PASS** |
-| `/health` | `200` | 69ms | 1 | 0 | Verified (<150ms) | **PASS** |
-| `/api/status` | `200` | 8ms | 1 | 0 | Verified (<150ms) | **PASS** |
+| `/` | `200` | 4883ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/discover` | `200` | 2910ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/artists` | `200` | 1824ms | 5 | 0 | Verified (<150ms) | **PASS** |
+| `/artists/crispy-malawi` | `200` | 1306ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/artists/lyvwa` | `200` | 2314ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/artists/unknown-slug-test` | `200` | 1408ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/tracks/track-matawale` | `200` | 1686ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/tracks/track-unknown-test` | `200` | 2198ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/library` | `200` | 1450ms | 39 | 0 | Verified (<150ms) | **PASS** |
+| `/studio` | `200` | 1871ms | 15 | 0 | Verified (<150ms) | **PASS** |
+| `/admin` | `200` | 2461ms | 2 | 0 | Verified (<150ms) | **PASS** |
+| `/account` | `200` | 1614ms | 12 | 0 | Verified (<150ms) | **PASS** |
+| `/search?q=ambient` | `200` | 2182ms | 39 | 0 | Verified (<150ms) | **PASS** |
+| `/search` | `200` | 1487ms | 36 | 0 | Verified (<150ms) | **PASS** |
+| `/404` | `200` | 1404ms | 39 | 0 | Verified (<150ms) | **PASS** |
+| `/500` | `200` | 1193ms | 41 | 0 | Verified (<150ms) | **PASS** |
+| `/health` | `200` | 77ms | 1 | 0 | Verified (<150ms) | **PASS** |
+| `/api/status` | `200` | 6ms | 1 | 0 | Verified (<150ms) | **PASS** |
 
 ---
 

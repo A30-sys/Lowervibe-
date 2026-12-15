@@ -393,6 +393,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val initialUrl = intent?.data?.toString()
+            ?: intent?.getStringExtra("resumeUrl")
             ?: getString(R.string.lowervibe_start_url)
         webView.loadUrl(initialUrl)
     }
