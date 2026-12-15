@@ -31,6 +31,7 @@ import {
   getCachedAudioTrackIds,
   getOfflineTrackSnapshots,
   importLocalAudioFilesToOffline,
+  importNativeDeviceTracksToOffline,
   isTrackCachedOffline,
   readLocalOfflineSnapshotsSync,
   removeTrackOfflineCache,
@@ -94,6 +95,7 @@ import {
 import { getActiveLrcIndex, isInstrumentalLyricText, parseLrc } from '../utils/lrcParser';
 import {
   keepNativeAndroidStickyNotification,
+  NativeScannedAudioItem,
   sendNativeAndroidLockScreenLyrics,
   subscribeNativeAndroidCommands,
   syncNativeAndroidTrackState,
@@ -275,6 +277,7 @@ interface AudioContextType {
   ) => Promise<{ saved: number; skipped: number; failed: number; blockedReason?: string }>;
   removeTracksOfflineBatch: (trackIds: string[]) => Promise<number>;
   importLocalOfflineTracks: (files: FileList | File[]) => Promise<{ added: Track[]; failed: number }>;
+  importNativeScannedTracks: (items: NativeScannedAudioItem[]) => Promise<{ added: Track[]; total: number }>;
   deleteTrack: (trackId: string) => Promise<{ success: boolean; error?: string }>;
   setCertifiedStatus: (trackId: string, certified: boolean) => void;
   setTrackChartRank: (trackId: string, rank?: number) => void;
@@ -1949,7 +1952,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (isNextLocalOrOffline) {
       void getAudioBlobUrl(nextCandidate.id).then((blobUrl) => {
         if (cancelled) return;
-        const url = blobUrl || (nextCandidate?.isLocalDeviceTrack ? '' : nextCandidate?.audioUrl);
+        const url =
+          blobUrl ||
+          (nextCandidate?.audioUrl?.includes('/__lv_device_audio/')
+            ? nextCandidate.audioUrl
+            : nextCandidate?.isLocalDeviceTrack
+            ? ''
+            : nextCandidate?.audioUrl);
         if (url) audioEngine.preloadNext(url, saver);
       });
     } else if (nextCandidate.audioUrl) {
@@ -2583,7 +2592,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (playSessionIdRef.current !== mySessionId) return;
 
     const resolvedAudioUrl =
-      offlineBlobUrl || (track.isLocalDeviceTrack ? '' : track.audioUrl);
+      offlineBlobUrl ||
+      (track.audioUrl?.includes('/__lv_device_audio/')
+        ? track.audioUrl
+        : track.isLocalDeviceTrack
+        ? ''
+        : track.audioUrl);
 
     if (!resolvedAudioUrl) {
       setIsBuffering(false);
@@ -2818,7 +2832,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (playSessionIdRef.current !== mySessionId) return;
 
         const resolvedAudioUrl =
-          offlineBlobUrl || (currentTrack.isLocalDeviceTrack ? '' : currentTrack.audioUrl);
+          offlineBlobUrl ||
+          (currentTrack.audioUrl?.includes('/__lv_device_audio/')
+            ? currentTrack.audioUrl
+            : currentTrack.isLocalDeviceTrack
+            ? ''
+            : currentTrack.audioUrl);
 
         if (!resolvedAudioUrl) {
           setIsBuffering(false);
@@ -3040,8 +3059,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setQueue([]);
     pinPlayerSession({ queue: [] });
   };
-
-  const lockLyricsWindowUntilRef = useRef<number>(0);
 
   const resumeRecentTrack = async (overridePositionSeconds?: number) => {
     if (currentTrack) {
@@ -3287,6 +3304,18 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ? durationRef.current || currentTrack.durationSeconds || 0
       : lastRecent?.duration || effectiveTrack.durationSeconds || 0;
 
+    const nativeLyricsLines = (() => {
+      const src = effectiveTrack.lyrics ? parseLrc(effectiveTrack.lyrics) : null;
+      if (!src?.isSynced || src.lines.length === 0) return undefined;
+      return src.lines
+        .filter((line) => line.text?.trim() && !isInstrumentalLyricText(line.text))
+        .slice(0, 220)
+        .map((line) => ({
+          t: Math.max(0, Math.round(line.timeSeconds * 1000)),
+          l: line.text.trim().slice(0, 140),
+        }));
+    })();
+
     syncNativeAndroidTrackState({
       trackId: effectiveTrack.id,
       title: effectiveTrack.title || 'Untitled Track',
@@ -3298,6 +3327,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isClosed: !currentTrack,
       positionMs: Math.round(posSec * 1000),
       durationMs: Math.round(durSec * 1000),
+      lyricsLines: nativeLyricsLines,
     });
 
     if (currentTrack) {
@@ -3325,7 +3355,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isPlaying,
   ]);
 
-  // Lock-screen 15-second synced lyrics broadcaster
+  // Continuous lock-screen synced lyrics broadcaster (runs throughout the entire song until paused or ended)
   useEffect(() => {
     if (typeof window === 'undefined' || !currentTrack || !isPlaying) return;
 
@@ -3352,8 +3382,32 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ? currentTrack.coverArt
         : '/icons/pwa-192x192.png';
 
+    const compactNativeLines = syncedLines
+      .filter((line) => line.text?.trim() && !isInstrumentalLyricText(line.text))
+      .slice(0, 220)
+      .map((line) => ({
+        t: Math.max(0, Math.round(line.timeSeconds * 1000)),
+        l: line.text.trim().slice(0, 140),
+      }));
+
+    if (compactNativeLines.length > 0) {
+      syncNativeAndroidTrackState({
+        trackId: currentTrack.id,
+        title: currentTrack.title || 'Untitled Track',
+        artist: currentTrack.artistName || 'LOWERVIBE Artist',
+        album: albumLabel,
+        artworkUrl: safeArtwork,
+        audioUrl: currentTrack.audioUrl,
+        isPlaying: true,
+        isClosed: false,
+        positionMs: Math.round(currentTimeRef.current * 1000),
+        durationMs: Math.round((durationRef.current || currentTrack.durationSeconds || 0) * 1000),
+        lyricsLines: compactNativeLines,
+      });
+    }
+
     let lastPushedLine = '';
-    let expiryTimer: number | null = null;
+    let nextLineTimer: number | null = null;
     let pollTimer: number | null = null;
 
     const restoreCanonicalMetadata = () => {
@@ -3379,15 +3433,27 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         artist: currentTrack.artistName || 'LOWERVIBE Music',
         artworkUrl: safeArtwork,
         positionSeconds: currentTimeRef.current,
-        isPlaying: true,
+        isPlaying: false,
       });
     };
 
-    const pushCurrentLockLyric = () => {
-      if (Date.now() > lockLyricsWindowUntilRef.current) {
-        if (lastPushedLine) restoreCanonicalMetadata();
-        return;
+    const scheduleNextLyricWake = (activeIdx: number) => {
+      if (nextLineTimer !== null) {
+        window.clearTimeout(nextLineTimer);
+        nextLineTimer = null;
       }
+      const nextIdx = activeIdx >= 0 ? activeIdx + 1 : 0;
+      const upcoming = syncedLines[nextIdx];
+      if (!upcoming) return;
+      const rate = mediaControlRef.current.playbackRate || 1;
+      const delayMs = Math.max(
+        180,
+        Math.min(12_000, Math.round(((upcoming.timeSeconds - currentTimeRef.current) / rate) * 1000))
+      );
+      nextLineTimer = window.setTimeout(pushCurrentLockLyric, delayMs);
+    };
+
+    const pushCurrentLockLyric = () => {
       const idx = getActiveLrcIndex(syncedLines, currentTimeRef.current, 0.25);
       const activeLine = idx >= 0 ? syncedLines[idx] : syncedLines.find((l) => !l.isInstrumental);
       const rawText = activeLine?.text?.trim() || '';
@@ -3395,6 +3461,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         rawText && !isInstrumentalLyricText(rawText)
           ? rawText
           : syncedLines.find((l) => !l.isInstrumental && !isInstrumentalLyricText(l.text))?.text || '';
+
+      scheduleNextLyricWake(idx);
 
       if (!cleanLyric || cleanLyric === lastPushedLine) return;
       lastPushedLine = cleanLyric;
@@ -3425,33 +3493,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     };
 
-    const start15SecondWindow = () => {
-      lockLyricsWindowUntilRef.current = Date.now() + 15_000;
-      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
-      expiryTimer = window.setTimeout(() => {
-        restoreCanonicalMetadata();
-      }, 15_050);
+    pushCurrentLockLyric();
+    pollTimer = window.setInterval(pushCurrentLockLyric, 650);
+
+    const handleVisibilityOrFocus = () => {
       pushCurrentLockLyric();
     };
 
-    start15SecondWindow();
-    pollTimer = window.setInterval(pushCurrentLockLyric, 700);
-
-    const handleLockOrHide = () => {
-      if (document.visibilityState === 'hidden') {
-        start15SecondWindow();
-      }
-    };
-    const handleBlur = () => start15SecondWindow();
-
-    document.addEventListener('visibilitychange', handleLockOrHide);
-    window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('blur', handleVisibilityOrFocus);
 
     return () => {
       if (pollTimer !== null) window.clearInterval(pollTimer);
-      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
-      document.removeEventListener('visibilitychange', handleLockOrHide);
-      window.removeEventListener('blur', handleBlur);
+      if (nextLineTimer !== null) window.clearTimeout(nextLineTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('blur', handleVisibilityOrFocus);
+      restoreCanonicalMetadata();
     };
   }, [currentTrack?.id, isPlaying, activeTrackLyrics]);
 
@@ -3988,6 +4045,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     files: FileList | File[]
   ): Promise<{ added: Track[]; failed: number }> => {
     const result = await importLocalAudioFilesToOffline(files);
+    if (result.added.length > 0) {
+      setTracks((prev) => dedupeTracksById([...result.added, ...prev]));
+      setOfflineTrackIds((prev) =>
+        Array.from(new Set([...result.added.map((t) => t.id), ...prev]))
+      );
+      setIsCatalogLoaded(true);
+    }
+    return result;
+  };
+
+  const importNativeScannedTracks = async (
+    items: NativeScannedAudioItem[]
+  ): Promise<{ added: Track[]; total: number }> => {
+    const result = await importNativeDeviceTracksToOffline(items);
     if (result.added.length > 0) {
       setTracks((prev) => dedupeTracksById([...result.added, ...prev]));
       setOfflineTrackIds((prev) =>
@@ -6045,6 +6116,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         downloadArtistCatalogOffline,
         removeTracksOfflineBatch,
         importLocalOfflineTracks,
+        importNativeScannedTracks,
         deleteTrack,
         setCertifiedStatus,
         setTrackChartRank,

@@ -32,7 +32,7 @@ import { MACRO_REGIONS, matchesLocationFilter, WORLD_REGIONS } from '../../data/
 import { getTrendingGenres, subscribeToFirestoreGenres } from '../../services/genresService';
 import { FirestoreGenre, GenreSortMode, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { formatTime, getTrackLikeCount, isTrackLikedByUser } from '../../utils/formatters';
+import { formatTime, getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { bumpVisitMixSeed, getVisitMixSeed, mixTracksForVisit, pickFeaturedTrackForVisit } from '../../utils/mixEngine';
 import { getTrackSubTags, trackMatchesTag } from '../../utils/tags';
@@ -473,13 +473,19 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     {featuredRecord.title}
                   </button>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => onSelectArtist(featuredRecord.artistId)}
-                  className="text-sm font-bold text-[var(--text-muted)] hover:text-[var(--accent-text)] transition cursor-pointer"
-                >
-                  {featuredRecord.artistName}
-                </button>
+                {isLocalOfflineTrack(featuredRecord) ? (
+                  <span className="text-sm font-bold text-[var(--text-muted)] block">
+                    {featuredRecord.artistName}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSelectArtist(featuredRecord.artistId)}
+                    className="text-sm font-bold text-[var(--text-muted)] hover:text-[var(--accent-text)] transition cursor-pointer"
+                  >
+                    {featuredRecord.artistName}
+                  </button>
+                )}
               </div>
 
               {featuredVibe?.curatorNote && (
@@ -925,16 +931,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                             >
                               {t.title}
                             </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectArtist(t.artistId);
-                              }}
-                              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] hover:underline truncate block text-left max-w-full cursor-pointer"
-                            >
-                              {t.artistName}
-                            </button>
+                            {isLocalOfflineTrack(t) ? (
+                              <span className="text-[11px] text-[var(--text-muted)] truncate block text-left max-w-full">
+                                {t.artistName}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectArtist(t.artistId);
+                                }}
+                                className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] hover:underline truncate block text-left max-w-full cursor-pointer"
+                              >
+                                {t.artistName}
+                              </button>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -1079,16 +1091,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mt-0.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectArtist(track.artistId);
-                            }}
-                            className="hover:text-[var(--text)] transition truncate font-medium hover:underline text-left cursor-pointer"
-                          >
-                            {track.artistName}
-                          </button>
+                          {isLocalOfflineTrack(track) ? (
+                            <span className="truncate font-medium text-left">
+                              {track.artistName}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectArtist(track.artistId);
+                              }}
+                              className="hover:text-[var(--text)] transition truncate font-medium hover:underline text-left cursor-pointer"
+                            >
+                              {track.artistName}
+                            </button>
+                          )}
                           <span className="opacity-40 hidden sm:inline">•</span>
                           <button
                             type="button"
@@ -1251,16 +1269,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         </div>
 
                         <div className="flex items-center justify-between text-xs gap-2">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectArtist(track.artistId);
-                            }}
-                            className="text-[var(--text-muted)] hover:text-[var(--accent-text)] truncate cursor-pointer text-left"
-                          >
-                            {track.artistName}
-                          </button>
+                          {isLocalOfflineTrack(track) ? (
+                            <span className="text-[var(--text-muted)] truncate text-left">
+                              {track.artistName}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectArtist(track.artistId);
+                              }}
+                              className="text-[var(--text-muted)] hover:text-[var(--accent-text)] truncate cursor-pointer text-left"
+                            >
+                              {track.artistName}
+                            </button>
+                          )}
                           {track.region && (
                             <button
                               type="button"

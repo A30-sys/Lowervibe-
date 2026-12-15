@@ -1,8 +1,24 @@
 /**
  * Native Android APK Bridge for LOWERVIBE V.2
  * Connects the web player to Android's native MediaPlaybackService (MediaSessionCompat + ForegroundService)
- * when running inside the compiled LOWERVIBE Android APK, while degrading cleanly to browser PWA APIs.
+ * and MediaStore device audio scanner when running inside the compiled LOWERVIBE Android APK.
  */
+
+export interface NativeLockLyricLine {
+  t: number; // start time in milliseconds
+  l: string; // lyric text
+}
+
+export interface NativeScannedAudioItem {
+  id: string;
+  title: string;
+  artistName: string;
+  durationSeconds: number;
+  mimeType?: string;
+  sizeBytes?: number;
+  fileName?: string;
+  playbackUrl: string;
+}
 
 export interface LowervibeAndroidNativeInterface {
   syncTrackState?: (payloadJson: string) => void;
@@ -13,6 +29,7 @@ export interface LowervibeAndroidNativeInterface {
   pauseNativeTrack?: () => void;
   resumeNativeTrack?: () => void;
   seekNativeTrack?: (positionMs: number) => void;
+  requestAndScanDeviceAudio?: () => void;
   getAppVersion?: () => string;
 }
 
@@ -20,6 +37,8 @@ declare global {
   interface Window {
     LowervibeAndroid?: LowervibeAndroidNativeInterface;
     __lvOnNativeMediaCommand?: (command: string, extra?: string) => void;
+    __lvOnNativeAudioScanResult?: (itemsJson: string) => void;
+    __lvOnNativeAudioScanDenied?: (reason?: string) => void;
   }
 }
 
@@ -40,6 +59,7 @@ export function syncNativeAndroidTrackState(payload: {
   positionMs: number;
   durationMs: number;
   lyricLine?: string;
+  lyricsLines?: NativeLockLyricLine[];
 }): void {
   if (typeof window === 'undefined') return;
   try {
@@ -93,5 +113,46 @@ export function subscribeNativeAndroidCommands(
   };
   return () => {
     window.__lvOnNativeMediaCommand = prev;
+  };
+}
+
+export function requestNativeAndroidAudioScan(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.requestAndScanDeviceAudio;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeNativeAudioScan(handlers: {
+  onResult: (items: NativeScannedAudioItem[]) => void;
+  onDenied?: (reason?: string) => void;
+}): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prevRes = window.__lvOnNativeAudioScanResult;
+  const prevDenied = window.__lvOnNativeAudioScanDenied;
+
+  window.__lvOnNativeAudioScanResult = (itemsJson: string) => {
+    try {
+      const parsed = JSON.parse(itemsJson);
+      handlers.onResult(Array.isArray(parsed) ? (parsed as NativeScannedAudioItem[]) : []);
+    } catch {
+      handlers.onResult([]);
+    }
+    prevRes?.(itemsJson);
+  };
+
+  window.__lvOnNativeAudioScanDenied = (reason?: string) => {
+    handlers.onDenied?.(reason);
+    prevDenied?.(reason);
+  };
+
+  return () => {
+    window.__lvOnNativeAudioScanResult = prevRes;
+    window.__lvOnNativeAudioScanDenied = prevDenied;
   };
 }

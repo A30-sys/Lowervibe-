@@ -15,7 +15,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { Artist, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
-import { formatTime } from '../../utils/formatters';
+import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import {
   artistMatchesTag,
@@ -745,19 +745,25 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                             {topResult.item.title}
                           </button>
                           <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const linked = artistLookup.get(topResult.item.artistId);
-                                navigate(
-                                  `/artists/${encodeURIComponent(linked?.slug || topResult.item.artistId)}`
-                                );
-                              }}
-                              className="hover:text-[var(--text)] font-medium cursor-pointer"
-                            >
-                              {topResult.item.artistName}
-                            </button>
+                            {isLocalOfflineTrack(topResult.item) ? (
+                              <span className="font-medium">
+                                {topResult.item.artistName}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const linked = artistLookup.get(topResult.item.artistId);
+                                  navigate(
+                                    `/artists/${encodeURIComponent(linked?.slug || topResult.item.artistId)}`
+                                  );
+                                }}
+                                className="hover:text-[var(--text)] font-medium cursor-pointer"
+                              >
+                                {topResult.item.artistName}
+                              </button>
+                            )}
                             <span>·</span>
                             <button
                               type="button"
@@ -865,19 +871,25 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                                 {tItem.title}
                               </button>
                               <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const linked = artistLookup.get(tItem.artistId);
-                                    navigate(
-                                      `/artists/${encodeURIComponent(linked?.slug || tItem.artistId)}`
-                                    );
-                                  }}
-                                  className="hover:text-[var(--text)] cursor-pointer truncate max-w-[140px]"
-                                >
-                                  {tItem.artistName}
-                                </button>
+                                {isLocalOfflineTrack(tItem) ? (
+                                  <span className="truncate max-w-[140px]">
+                                    {tItem.artistName}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const linked = artistLookup.get(tItem.artistId);
+                                      navigate(
+                                        `/artists/${encodeURIComponent(linked?.slug || tItem.artistId)}`
+                                      );
+                                    }}
+                                    className="hover:text-[var(--text)] cursor-pointer truncate max-w-[140px]"
+                                  >
+                                    {tItem.artistName}
+                                  </button>
+                                )}
                                 <span>·</span>
                                 <button
                                   type="button"

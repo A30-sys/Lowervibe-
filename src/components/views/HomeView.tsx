@@ -9,13 +9,11 @@ import {
   Info,
   ListMusic,
   Loader2,
-  Moon,
   Music2,
   Pause,
   Play,
   RefreshCw,
   Shuffle,
-  Sun,
   Trophy,
   Upload,
   UserPlus,
@@ -35,13 +33,14 @@ import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatNumber, formatTime } from '../../utils/formatters';
+import { formatNumber, formatTime, isLocalOfflineTrack } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import {
   mixTracksForVisit,
   recordLeadTrackIds,
 } from '../../utils/mixEngine';
+import { AnimatedReminderIcon } from '../common/AnimatedReminderIcon';
 import {
   CollectionDetailModal,
   CollectionDetailTarget,
@@ -125,16 +124,20 @@ const ResumeSongCard: React.FC<{
             {track.title}
           </button>
           <p className="text-[11px] text-[var(--text-muted)] truncate">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectArtist(track.artistId);
-              }}
-              className="hover:text-[var(--text)] hover:underline cursor-pointer"
-            >
-              {track.artistName}
-            </button>
+            {isLocalOfflineTrack(track) ? (
+              <span>{track.artistName}</span>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectArtist(track.artistId);
+                }}
+                className="hover:text-[var(--text)] hover:underline cursor-pointer"
+              >
+                {track.artistName}
+              </button>
+            )}
             {' · '}
             <span className="font-mono tabular-nums">
               {t('time_left', '{time} left', { time: formatTime(remainingSec) })}
@@ -284,16 +287,22 @@ const HorizontalTrackShelf: React.FC<ShelfSectionProps> = React.memo(({
                     {track.title}
                   </h3>
                 )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectArtist(track.artistId);
-                  }}
-                  className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
-                >
-                  {track.artistName}
-                </button>
+                {isLocalOfflineTrack(track) ? (
+                  <span className="text-xs text-[var(--text-muted)] truncate block text-left max-w-full">
+                    {track.artistName}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectArtist(track.artistId);
+                    }}
+                    className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
+                  >
+                    {track.artistName}
+                  </button>
+                )}
               </div>
             </LongPressDiv>
           );
@@ -1336,12 +1345,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 />
 
                 <div className="min-w-0 space-y-1.5 flex-1">
-                  <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--accent-text)]">
-                    {flowMode === 'night' ? (
-                      <Moon className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <Sun className="w-3.5 h-3.5 shrink-0" />
-                    )}
+                  <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-text)]">
+                    <AnimatedReminderIcon
+                      variant="wave"
+                      active
+                      isPlaying={isSelectedTrackPlaying || isSessionPlaying}
+                      size="sm"
+                    />
                     <span className="truncate">{flowMeta.kicker}</span>
                     {sessionLen > 1 && (
                       <>
@@ -1565,16 +1575,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     >
                       {track.title}
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectArtist(track.artistId);
-                      }}
-                      className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
-                    >
-                      {track.artistName}
-                    </button>
+                    {isLocalOfflineTrack(track) ? (
+                      <span className="text-xs text-[var(--text-muted)] truncate block text-left max-w-full">
+                        {track.artistName}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectArtist(track.artistId);
+                        }}
+                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
+                      >
+                        {track.artistName}
+                      </button>
+                    )}
                   </div>
                 </div>
               );

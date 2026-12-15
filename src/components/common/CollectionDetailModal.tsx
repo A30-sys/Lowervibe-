@@ -25,7 +25,7 @@ import { useToast } from '../../context/ToastContext';
 import { Album, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatTime } from '../../utils/formatters';
+import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 import { SafeImage } from '../SafeImage';
 import { ContributingArtworkStrip, PlaylistArtworkCollage } from './PlaylistArtworkCollage';
@@ -522,17 +522,23 @@ export const CollectionDetailModal: React.FC<CollectionDetailModalProps> = ({
                       >
                         {tr.title}
                       </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          requestAnimatedClose();
-                          onSelectArtist(tr.artistId);
-                        }}
-                        className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
-                      >
-                        {tr.artistName}
-                      </button>
+                      {isLocalOfflineTrack(tr) ? (
+                        <span className="text-[11px] text-[var(--text-muted)] truncate block text-left max-w-full">
+                          {tr.artistName}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            requestAnimatedClose();
+                            onSelectArtist(tr.artistId);
+                          }}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
+                        >
+                          {tr.artistName}
+                        </button>
+                      )}
                     </div>
                   </div>
 

@@ -49,6 +49,9 @@ jobs:
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for tagged release builds to preserve Play Protect app identity."
+            exit 1
           else
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_FILE" \
@@ -84,6 +87,15 @@ jobs:
         run: |
           cd android
           gradle assembleRelease --no-daemon
+
+      - name: Verify Release APK Signature
+        run: |
+          APKSIGNER_BIN=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER_BIN" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          if "$APKSIGNER_BIN" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep -qi "Android Debug"; then
+            echo "::error::Refusing to publish debug-signed APK as release."
+            exit 1
+          fi
 
       - name: Publish Signed APK to Hosting Public Downloads
         run: |

@@ -25,7 +25,7 @@ import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { getTrackLikeCount, isTrackLikedByUser } from '../../utils/formatters';
+import { getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser } from '../../utils/formatters';
 import { groupTracksByCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { exportReleasePromoCard } from '../../utils/promoBannerExport';
 import { applyChartsSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
@@ -365,6 +365,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
   };
 
   const navigateArtist = (track: Track) => {
+    if (isLocalOfflineTrack(track)) return;
     const artist = artistLookup.get(track.artistId);
     navigate(`/artists/${encodeURIComponent(artist?.slug || track.artistId)}`);
   };
@@ -525,17 +526,23 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                   >
                     {spotlightTrack.title}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateArtist(spotlightTrack)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] truncate max-w-full cursor-pointer"
-                  >
-                    <span className="truncate">{spotlightTrack.artistName}</span>
-                    {(artistLookup.get(spotlightTrack.artistId)?.verified ||
-                      artistLookup.get(spotlightTrack.artistId)?.isVerified) && (
-                      <VerifiedArtistBadge variant="icon" size="xs" />
-                    )}
-                  </button>
+                  {isLocalOfflineTrack(spotlightTrack) ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-muted)] truncate max-w-full">
+                      <span className="truncate">{spotlightTrack.artistName}</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigateArtist(spotlightTrack)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] truncate max-w-full cursor-pointer"
+                    >
+                      <span className="truncate">{spotlightTrack.artistName}</span>
+                      {(artistLookup.get(spotlightTrack.artistId)?.verified ||
+                        artistLookup.get(spotlightTrack.artistId)?.isVerified) && (
+                        <VerifiedArtistBadge variant="icon" size="xs" />
+                      )}
+                    </button>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {spotlightTrack.genre && (
                       <button
@@ -931,16 +938,22 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => navigateArtist(track)}
-                          className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text)] font-medium truncate max-w-[180px] cursor-pointer"
-                        >
-                          <span className="truncate">{track.artistName}</span>
-                          {(artist?.verified || artist?.isVerified) && (
-                            <VerifiedArtistBadge variant="icon" size="xs" />
-                          )}
-                        </button>
+                        {isLocalOfflineTrack(track) ? (
+                          <span className="inline-flex items-center gap-1 text-[var(--text-muted)] font-medium truncate max-w-[180px]">
+                            <span className="truncate">{track.artistName}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => navigateArtist(track)}
+                            className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text)] font-medium truncate max-w-[180px] cursor-pointer"
+                          >
+                            <span className="truncate">{track.artistName}</span>
+                            {(artist?.verified || artist?.isVerified) && (
+                              <VerifiedArtistBadge variant="icon" size="xs" />
+                            )}
+                          </button>
+                        )}
 
                         {track.genre && (
                           <button

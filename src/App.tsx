@@ -726,10 +726,11 @@ function AppContent() {
 
   const handleSelectArtist = useCallback(
     (artistId: string) => {
+      if (!artistId || artistId === 'local-device-artist') return;
       const artist = artistsRef.current.find((a) => a.id === artistId);
       if (artist) {
         navigate(`/artists/${artist.slug || artist.id}`);
-      } else if (artistId) {
+      } else {
         navigate(`/artists/${artistId}`);
       }
     },
@@ -796,10 +797,9 @@ function AppContent() {
     return <AuthActionView />;
   }
 
-  // Public exploration & listening works immediately without forcing login;
-  // private account/library/creator pages & explicit auth routes render AuthPortalView when signed out.
+  // Public exploration, listening, and offline Library device playback work immediately without forcing login;
+  // private creator studio/account pages & explicit auth routes render AuthPortalView when signed out.
   const requiresSignedInView =
-    currentRoute.route === 'library' ||
     currentRoute.route === 'studio' ||
     currentRoute.route === 'account';
 

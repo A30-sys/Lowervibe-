@@ -48,7 +48,7 @@ import { useToast } from '../context/ToastContext';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { useBatterySaver } from '../utils/batterySaver';
 import { ExtractedPalette, extractDominantColor } from '../utils/colorExtract';
-import { formatTime, getTrackDurationSeconds, getTrackLikeCount, isTrackLikedByUser } from '../utils/formatters';
+import { formatTime, getTrackDurationSeconds, getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
 import { triggerHaptic } from '../utils/haptics';
 import { parseLrc } from '../utils/lrcParser';
@@ -579,6 +579,7 @@ export const FullscreenPlayerModal: React.FC = () => {
   };
 
   const handleOpenArtist = () => {
+    if (isLocalOfflineTrack(currentTrack)) return;
     const artist = artists.find((a) => a.id === currentTrack.artistId);
     setIsFullscreenPlayerOpen(false);
     navigate(`/artists/${artist?.slug || currentTrack.artistId}`);
@@ -1028,16 +1029,25 @@ export const FullscreenPlayerModal: React.FC = () => {
                 <h1 className="text-xl sm:text-2xl font-extrabold font-heading text-white leading-snug line-clamp-2">
                   {currentTrack.title}
                 </h1>
-                <button
-                  type="button"
-                  onClick={handleOpenArtist}
-                  className="text-sm font-medium text-white/75 hover:text-white mt-1 cursor-pointer text-left truncate max-w-full block"
-                >
-                  {currentTrack.artistName}
-                  {currentTrack.genre
-                    ? ` · ${translateGenreCategory(currentTrack.genre, language)}`
-                    : ''}
-                </button>
+                {isLocalOfflineTrack(currentTrack) ? (
+                  <p className="text-sm font-medium text-white/75 mt-1 text-left truncate max-w-full block">
+                    {currentTrack.artistName}
+                    {currentTrack.genre
+                      ? ` · ${translateGenreCategory(currentTrack.genre, language)}`
+                      : ''}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleOpenArtist}
+                    className="text-sm font-medium text-white/75 hover:text-white mt-1 cursor-pointer text-left truncate max-w-full block"
+                  >
+                    {currentTrack.artistName}
+                    {currentTrack.genre
+                      ? ` · ${translateGenreCategory(currentTrack.genre, language)}`
+                      : ''}
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-1 shrink-0">

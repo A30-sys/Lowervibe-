@@ -6,6 +6,7 @@ import { useRouter } from '../../context/RouterContext';
 import { matchesLocationFilter } from '../../data/regions';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
+import { isLocalOfflineTrack } from '../../utils/formatters';
 import { LazySlideImage } from '../common/LazySlideImage';
 import { LongPressDiv } from '../common/LongPressDiv';
 
@@ -201,16 +202,22 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
                 >
                   {track.title}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectArtist(track.artistId);
-                  }}
-                  className="text-xs text-[var(--lv-muted)] hover:text-[var(--lv-text)] truncate block mt-0.5 cursor-pointer text-left max-w-full"
-                >
-                  {track.artistName}
-                </button>
+                {isLocalOfflineTrack(track) ? (
+                  <span className="text-xs text-[var(--lv-muted)] truncate block mt-0.5 text-left max-w-full">
+                    {track.artistName}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectArtist(track.artistId);
+                    }}
+                    className="text-xs text-[var(--lv-muted)] hover:text-[var(--lv-text)] truncate block mt-0.5 cursor-pointer text-left max-w-full"
+                  >
+                    {track.artistName}
+                  </button>
+                )}
                 <span className="text-[11px] font-mono text-[var(--lv-muted)] mt-0.5 block">
                   {t('plays_count', '{count} plays', {
                     count: (track.plays || 0).toLocaleString(),

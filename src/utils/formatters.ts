@@ -100,3 +100,18 @@ export function isTrackLikedByUser(
   return Boolean(user.likedTrackIds?.includes(track.id));
 }
 
+/**
+ * Identifies songs imported or scanned from the listener's own device for offline playing.
+ * Offline device songs do not link to remote artist profiles.
+ */
+export function isLocalOfflineTrack(
+  track?: { id?: string; artistId?: string; isLocalDeviceTrack?: boolean } | null
+): boolean {
+  if (!track) return false;
+  return Boolean(
+    track.isLocalDeviceTrack ||
+      track.id?.startsWith('local-dev-') ||
+      track.artistId === 'local-device-artist'
+  );
+}
+

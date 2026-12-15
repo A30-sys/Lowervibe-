@@ -71,13 +71,26 @@ class LowervibeMediaService : Service() {
     private var currentPositionMs: Long = 0L
     private var currentDurationMs: Long = 0L
     private var isPlaying: Boolean = false
+    private data class NativeLyricLine(val timeMs: Long, val text: String)
+
     private var currentLockLyric: String = ""
+    private var lyricsTimeline: List<NativeLyricLine> = emptyList()
+    private var positionAnchorElapsedMs: Long = 0L
+    private var positionAnchorTrackMs: Long = 0L
     private var cachedArtworkUrl: String = ""
     private var cachedArtworkBitmap: Bitmap? = null
 
-    private val clearLyricsRunnable = Runnable {
-        currentLockLyric = ""
-        updateMediaSessionAndNotification()
+    private val lyricTickerRunnable = object : Runnable {
+        override fun run() {
+            if (!isPlaying || lyricsTimeline.isEmpty()) return
+            val elapsedPosMs = effectivePlaybackPositionMs()
+            val nextLine = resolveLyricAtMs(elapsedPosMs)
+            if (nextLine.isNotBlank() && nextLine != currentLockLyric) {
+                currentLockLyric = nextLine
+                updateMediaSessionAndNotification()
+            }
+            mainHandler.postDelayed(this, 750L)
+        }
     }
 
     override fun onCreate() {
@@ -149,10 +162,6 @@ class LowervibeMediaService : Service() {
                 if (title.isNotBlank()) currentTitle = title
                 if (artist.isNotBlank()) currentArtist = artist
                 currentLockLyric = line
-                mainHandler.removeCallbacks(clearLyricsRunnable)
-                if (line.isNotEmpty()) {
-                    mainHandler.postDelayed(clearLyricsRunnable, 15_000L)
-                }
                 updateMediaSessionAndNotification()
             }
             ACTION_CMD_PLAY -> handlePlayCommand()
@@ -179,12 +188,49 @@ class LowervibeMediaService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(clearLyricsRunnable)
+        mainHandler.removeCallbacks(lyricTickerRunnable)
         stopNativeAudio()
         mediaSession.isActive = false
         mediaSession.release()
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun effectivePlaybackPositionMs(): Long {
+        nativePlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) return mp.currentPosition.toLong().coerceAtLeast(0L)
+            }
+        }
+        if (!isPlaying || positionAnchorElapsedMs <= 0L) return currentPositionMs
+        val delta = (android.os.SystemClock.elapsedRealtime() - positionAnchorElapsedMs).coerceAtLeast(0L)
+        val estimated = positionAnchorTrackMs + delta
+        return if (currentDurationMs > 0L) estimated.coerceAtMost(currentDurationMs) else estimated
+    }
+
+    private fun resolveLyricAtMs(posMs: Long): String {
+        if (lyricsTimeline.isEmpty()) return ""
+        val target = posMs + 250L
+        var found = ""
+        for (item in lyricsTimeline) {
+            if (item.timeMs <= target) {
+                found = item.text
+            } else {
+                break
+            }
+        }
+        return if (found.isNotBlank()) found else lyricsTimeline.firstOrNull()?.text.orEmpty()
+    }
+
+    private fun restartLyricTicker() {
+        mainHandler.removeCallbacks(lyricTickerRunnable)
+        if (isPlaying && lyricsTimeline.isNotEmpty()) {
+            val active = resolveLyricAtMs(effectivePlaybackPositionMs())
+            if (active.isNotBlank()) {
+                currentLockLyric = active
+            }
+            mainHandler.postDelayed(lyricTickerRunnable, 750L)
+        }
     }
 
     private fun applyPayloadJson(raw: String, keepNativeAudioIfDetached: Boolean) {
@@ -200,6 +246,7 @@ class LowervibeMediaService : Service() {
             val durMs = json.optLong("durationMs", currentDurationMs)
             val playing = json.optBoolean("isPlaying", isPlaying)
             val lyric = json.optString("lyricLine", "")
+            val rawLyricsArr = json.optJSONArray("lyricsLines")
 
             val trackChanged = newTrackId.isNotBlank() && newTrackId != currentTrackId
             currentTrackId = newTrackId
@@ -208,28 +255,54 @@ class LowervibeMediaService : Service() {
             if (album.isNotBlank()) currentAlbum = album
             if (artwork.isNotBlank()) currentArtworkUrl = artwork
             if (audioUrl.isNotBlank()) currentAudioUrl = audioUrl
-            if (posMs >= 0L) currentPositionMs = posMs
+            if (posMs >= 0L) {
+                currentPositionMs = posMs
+                positionAnchorTrackMs = posMs
+                positionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
+            }
             if (durMs > 0L) currentDurationMs = durMs
             isPlaying = playing
+
+            if (rawLyricsArr != null) {
+                val parsedLines = ArrayList<NativeLyricLine>(rawLyricsArr.length())
+                for (i in 0 until rawLyricsArr.length()) {
+                    val obj = rawLyricsArr.optJSONObject(i) ?: continue
+                    val tMs = obj.optLong("t", -1L)
+                    val text = obj.optString("l", "").trim()
+                    if (tMs >= 0L && text.isNotEmpty()) {
+                        parsedLines.add(NativeLyricLine(tMs, text))
+                    }
+                }
+                lyricsTimeline = parsedLines.sortedBy { it.timeMs }
+            } else if (trackChanged) {
+                lyricsTimeline = emptyList()
+            }
+
             if (lyric.isNotBlank()) {
                 currentLockLyric = lyric
-                mainHandler.removeCallbacks(clearLyricsRunnable)
-                mainHandler.postDelayed(clearLyricsRunnable, 15_000L)
+            } else if (!isPlaying) {
+                currentLockLyric = ""
+            } else if (lyricsTimeline.isNotEmpty()) {
+                currentLockLyric = resolveLyricAtMs(currentPositionMs)
             } else if (trackChanged) {
                 currentLockLyric = ""
             }
+
             appTaskDetached = false
             if (!keepNativeAudioIfDetached || !isPlaying) {
                 stopNativeAudio()
             }
             savePrefs()
             fetchArtworkAsyncIfNeeded(currentArtworkUrl)
+            restartLyricTicker()
             updateMediaSessionAndNotification()
         }
     }
 
     private fun handlePlayCommand() {
         restoreRecentTrackFromPrefs()
+        positionAnchorTrackMs = currentPositionMs
+        positionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
         if (currentAudioUrl.startsWith("http") && (appTaskDetached || !MainActivity.isUiAlive)) {
             isPlaying = true
             startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
@@ -237,6 +310,7 @@ class LowervibeMediaService : Service() {
             isPlaying = true
             sendCommandToUi("play", (currentPositionMs).toString())
         }
+        restartLyricTicker()
         savePrefs()
         updateMediaSessionAndNotification()
     }
@@ -251,6 +325,8 @@ class LowervibeMediaService : Service() {
             }
         }
         isPlaying = false
+        currentLockLyric = ""
+        mainHandler.removeCallbacks(lyricTickerRunnable)
         sendCommandToUi("pause", currentPositionMs.toString())
         savePrefs()
         updateMediaSessionAndNotification()
@@ -424,7 +500,8 @@ class LowervibeMediaService : Service() {
             .setContentTitle(currentTitle)
             .setContentText(displayArtist)
             .setSubText(if (isPlaying) "Playing" else "Tap Play to resume")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_lowervibe)
+            .setColor(0xFFC6FF3D.toInt())
             .setLargeIcon(cachedArtworkBitmap ?: fallbackIcon)
             .setContentIntent(contentPendingIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

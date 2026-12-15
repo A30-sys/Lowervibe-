@@ -192,6 +192,7 @@ export const PwaInstallPrompt: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [
     isStandalone,
+    isNativeApk,
     isApprovedArtist,
     isMainInstalled,
     isCreatorInstalled,
@@ -644,7 +645,7 @@ export const PwaInstallPrompt: React.FC = () => {
                           {apkInfo.available
                             ? isNy
                               ? 'Tsitsani fayilo yeniyeni ya LOWERVIBE V.2 APK pa foni yanu ya Android kuti nyimbo zizigwira m’mbuyo ndi pa loko.'
-                              : 'Download the native LOWERVIBE V.2 Android APK directly to your phone for sticky notification resume, background playback after closing Recents, and 15s lock-screen lyrics.'
+                              : 'Download the native LOWERVIBE V.2 Android APK directly to your phone for sticky notification resume, background playback after closing Recents, and live lock-screen lyrics throughout every song.'
                             : isNy
                             ? 'Khodi ya Android APK (v2.0.0) yakonzedwa. Pangani .apk kudzera ku GitHub Actions (build-android-apk.yml) kapena Android Studio kuti mutsitse mwachindunji, kapena ikani tsopano ndi batani lapansi.'
                             : 'Native Android APK project (/android) is ready. Run the included GitHub Actions APK workflow or Android Studio to host LOWERVIBE-v2.apk here, or install the standalone app in 1 tap below.'}
@@ -719,7 +720,7 @@ export const PwaInstallPrompt: React.FC = () => {
                         <li>
                           {isNy
                             ? 'Lolani zidziwitso kuti muzilandira lock-screen lyrics ndi sticky player.'
-                            : 'Allow notifications for sticky resume controls & 15s lock-screen lyrics.'}
+                            : 'Allow notifications for sticky resume controls & full-song lock-screen lyrics.'}
                         </li>
                       </ol>
                     </div>

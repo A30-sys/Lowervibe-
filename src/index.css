@@ -1810,3 +1810,163 @@ html.reduced-motion .lv-logo-glitch-b {
   }
 }
 
+/* Reminder Player Animated Icon Keyframes */
+@keyframes lv-rem-halo-kf {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.72;
+  }
+  55% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+@keyframes lv-rem-bell-sway-kf {
+  0%, 62%, 100% {
+    transform: rotate(0deg);
+  }
+  68% {
+    transform: rotate(11deg);
+  }
+  74% {
+    transform: rotate(-10deg);
+  }
+  80% {
+    transform: rotate(7deg);
+  }
+  86% {
+    transform: rotate(-5deg);
+  }
+  92% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes lv-rem-orbit-kf {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lv-rem-bar-bounce-kf {
+  0%, 100% {
+    transform: scaleY(0.58);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scaleY(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes lv-rem-wave-arc-kf {
+  0%, 100% {
+    opacity: 0.28;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes lv-rem-play-pulse-kf {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes lv-rem-spark-kf {
+  0%, 100% {
+    transform: scale(0.88);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+}
+
+.lv-rem-halo {
+  animation: lv-rem-halo-kf 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.lv-rem-bell-sway {
+  animation: lv-rem-bell-sway-kf 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.lv-rem-orbit {
+  animation: lv-rem-orbit-kf 9s linear infinite;
+  will-change: transform;
+}
+
+.lv-rem-bar-1,
+.lv-rem-bar-2,
+.lv-rem-bar-3 {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+}
+
+.lv-rem-bar-1 {
+  animation: lv-rem-bar-bounce-kf 1.05s ease-in-out infinite;
+}
+
+.lv-rem-bar-2 {
+  animation: lv-rem-bar-bounce-kf 0.85s ease-in-out 0.18s infinite;
+}
+
+.lv-rem-bar-3 {
+  animation: lv-rem-bar-bounce-kf 0.95s ease-in-out 0.34s infinite;
+}
+
+.lv-rem-wave-arc {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lv-rem-wave-arc-kf 1.9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.lv-rem-play-pulse {
+  animation: lv-rem-play-pulse-kf 1.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.lv-rem-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lv-rem-spark-kf 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+html.reduced-motion .lv-rem-halo,
+html.reduced-motion .lv-rem-bell-sway,
+html.reduced-motion .lv-rem-orbit,
+html.reduced-motion .lv-rem-bar-1,
+html.reduced-motion .lv-rem-bar-2,
+html.reduced-motion .lv-rem-bar-3,
+html.reduced-motion .lv-rem-wave-arc,
+html.reduced-motion .lv-rem-play-pulse,
+html.reduced-motion .lv-rem-spark,
+html.battery-saver .lv-rem-halo,
+html.battery-saver .lv-rem-bell-sway,
+html.battery-saver .lv-rem-orbit,
+html.battery-saver .lv-rem-bar-1,
+html.battery-saver .lv-rem-bar-2,
+html.battery-saver .lv-rem-bar-3,
+html.battery-saver .lv-rem-wave-arc,
+html.battery-saver .lv-rem-play-pulse,
+html.battery-saver .lv-rem-spark {
+  animation: none !important;
+}
+
+

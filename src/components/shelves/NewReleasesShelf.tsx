@@ -5,7 +5,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { formatTime } from '../../utils/formatters';
+import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { LazySlideImage } from '../common/LazySlideImage';
 import { ShelfSkeleton } from '../common/LoadingSkeleton';
@@ -127,16 +127,22 @@ export const NewReleasesShelf: React.FC<NewReleasesShelfProps> = ({
                 >
                   {track.title}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectArtist(track.artistId);
-                  }}
-                  className="text-xs text-[var(--lv-muted)] hover:text-[var(--lv-text)] truncate block text-left max-w-full cursor-pointer"
-                >
-                  {track.artistName}
-                </button>
+                {isLocalOfflineTrack(track) ? (
+                  <span className="text-xs text-[var(--lv-muted)] truncate block text-left max-w-full">
+                    {track.artistName}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectArtist(track.artistId);
+                    }}
+                    className="text-xs text-[var(--lv-muted)] hover:text-[var(--lv-text)] truncate block text-left max-w-full cursor-pointer"
+                  >
+                    {track.artistName}
+                  </button>
+                )}
                 <div className="text-[11px] font-mono text-[var(--lv-muted)] flex items-center gap-1 truncate">
                   {track.genre && (
                     <>

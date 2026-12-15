@@ -51,6 +51,7 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { isRunningInsideNativeAndroidApk } from '../../services/nativeAndroidBridge';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
+import { AnimatedReminderIcon } from '../common/AnimatedReminderIcon';
 
 interface StickyHeaderProps {
   onOpenSearch?: () => void;
@@ -443,7 +444,12 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
               aria-expanded={isNotifOpen}
               aria-haspopup="dialog"
             >
-              <Bell className="w-4 h-4" />
+              <AnimatedReminderIcon
+                variant="bell"
+                active={totalBadgeCount > 0 || isPlaying}
+                isPlaying={isPlaying}
+                size="sm"
+              />
               {totalBadgeCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[10px] font-bold font-mono tabular-nums flex items-center justify-center shadow-xs">
                   {totalBadgeCount > 99 ? '99+' : totalBadgeCount}
@@ -471,16 +477,24 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
 
                   {/* Panel Header */}
                   <div className="px-4 py-3 sm:py-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
-                    <div className="min-w-0">
-                      <h3 className="text-[15px] font-extrabold text-[var(--text)] font-heading tracking-tight">
-                        {t('notifications', 'Notifications')}
-                      </h3>
-                      <p className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-0.5">
-                        {unreadCount > 0
-                          ? t('unread_count', '{count} unread', { count: unreadCount })
-                          : t('all_caught_up', 'All caught up')}{' '}
-                        · {t('total_count', '{count} total', { count: notifications.length })}
-                      </p>
+                    <div className="min-w-0 flex items-center gap-2.5">
+                      <AnimatedReminderIcon
+                        variant="player"
+                        active={unreadCount > 0 || isPlaying}
+                        isPlaying={isPlaying}
+                        size="md"
+                      />
+                      <div className="min-w-0">
+                        <h3 className="text-[15px] font-extrabold text-[var(--text)] font-heading tracking-tight">
+                          {t('notifications', 'Notifications')}
+                        </h3>
+                        <p className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-0.5">
+                          {unreadCount > 0
+                            ? t('unread_count', '{count} unread', { count: unreadCount })
+                            : t('all_caught_up', 'All caught up')}{' '}
+                          · {t('total_count', '{count} total', { count: notifications.length })}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">

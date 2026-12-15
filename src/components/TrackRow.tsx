@@ -19,6 +19,7 @@ import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import {
   formatTime,
   getTrackDurationSeconds,
+  isLocalOfflineTrack,
   isTrackLikedByUser,
 } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
@@ -60,6 +61,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
 
   const handleArtistClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isLocalOfflineTrack(track)) return;
     const artist = artists.find(
       (a) => a.id === track.artistId || a.name.toLowerCase() === track.artistName.toLowerCase()
     );
@@ -161,13 +163,19 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
           {track.title}
         </h4>
         <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] mt-0.5 truncate">
-          <button
-            type="button"
-            onClick={handleArtistClick}
-            className="hover:text-[var(--text)] transition font-medium hover:underline truncate cursor-pointer text-left"
-          >
-            {track.artistName}
-          </button>
+          {isLocalOfflineTrack(track) ? (
+            <span className="font-medium truncate text-left">
+              {track.artistName}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleArtistClick}
+              className="hover:text-[var(--text)] transition font-medium hover:underline truncate cursor-pointer text-left"
+            >
+              {track.artistName}
+            </button>
+          )}
           <span className="opacity-45 hidden sm:inline">·</span>
           <span className="text-[11px] hidden sm:inline truncate">
             {translateGenreCategory(track.genre, language)}

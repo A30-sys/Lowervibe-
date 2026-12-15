@@ -17,7 +17,7 @@ import { useToast } from '../../context/ToastContext';
 import { Album, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatNumber, formatTime } from '../../utils/formatters';
+import { formatNumber, formatTime, isLocalOfflineTrack } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import { SafeImage } from '../SafeImage';
@@ -680,16 +680,22 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                       >
                         {track.title}
                       </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectArtist(track.artistId);
-                        }}
-                        className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
-                      >
-                        {track.artistName}
-                      </button>
+                      {isLocalOfflineTrack(track) ? (
+                        <span className="text-[11px] text-[var(--text-muted)] truncate block text-left max-w-full">
+                          {track.artistName}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectArtist(track.artistId);
+                          }}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text)] truncate block text-left max-w-full cursor-pointer"
+                        >
+                          {track.artistName}
+                        </button>
+                      )}
                     </div>
                   </div>
 

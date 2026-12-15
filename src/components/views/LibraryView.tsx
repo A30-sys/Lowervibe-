@@ -56,7 +56,11 @@ import {
   ContributingArtworkStrip,
   PlaylistArtworkCollage,
 } from '../common/PlaylistArtworkCollage';
-import { isRunningInsideNativeAndroidApk } from '../../services/nativeAndroidBridge';
+import {
+  isRunningInsideNativeAndroidApk,
+  requestNativeAndroidAudioScan,
+  subscribeNativeAudioScan,
+} from '../../services/nativeAndroidBridge';
 import { isRunningStandalone } from '../../utils/pwaInstall';
 import { SafeImage } from '../SafeImage';
 
@@ -87,6 +91,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
     downloadPlaylistOffline,
     removeTracksOfflineBatch,
     importLocalOfflineTracks,
+    importNativeScannedTracks,
     clearHistory,
     updatePublicPlaylist,
     deletePublicPlaylist,
@@ -136,8 +141,15 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
   const [confirmDeletePlId, setConfirmDeletePlId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isImportingDeviceSongs, setIsImportingDeviceSongs] = useState(false);
+  const [showDevicePermissionModal, setShowDevicePermissionModal] = useState(false);
   const deviceAudioInputRef = React.useRef<HTMLInputElement | null>(null);
   const isApkOrInstalled = isRunningInsideNativeAndroidApk() || isRunningStandalone();
+
+  const loadOffline = useCallback(async () => {
+    const [stats, quota] = await Promise.all([getOfflineCacheStats(), getStorageQuotaEstimate()]);
+    setOfflineStats(stats);
+    setStorageQuota(quota);
+  }, []);
 
   const handleImportDeviceAudioFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -147,10 +159,12 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
       const { added, failed } = await importLocalOfflineTracks(files);
       await loadOffline();
       if (added.length > 0) {
+        setActiveTab('downloads');
+        setSelectedPlaylistId(null);
         showToast(
           isNy
-            ? `Nyimbo ${added.length} za pafoni zasungidwa kuti muzimvera popanda intaneti.`
-            : `Added ${added.length} song${added.length === 1 ? '' : 's'} from your device for offline playback.`,
+            ? `Nyimbo ${added.length} za pafoni zasungidwa mu Offline Playing.`
+            : `Scanned & added ${added.length} song${added.length === 1 ? '' : 's'} to Offline Playing.`,
           'success'
         );
       } else if (failed > 0) {
@@ -167,11 +181,140 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
     }
   };
 
-  const loadOffline = useCallback(async () => {
-    const [stats, quota] = await Promise.all([getOfflineCacheStats(), getStorageQuotaEstimate()]);
-    setOfflineStats(stats);
-    setStorageQuota(quota);
-  }, []);
+  const collectAudioFilesFromDirectory = async (
+    dirHandle: FileSystemDirectoryHandle,
+    collected: File[],
+    maxFiles = 250
+  ): Promise<void> => {
+    if (collected.length >= maxFiles) return;
+    const audioExt = /\.(mp3|m4a|wav|flac|aac|ogg|opus|webm)$/i;
+    const iterator = (
+      dirHandle as FileSystemDirectoryHandle & {
+        values: () => AsyncIterable<FileSystemHandle>;
+      }
+    ).values();
+    for await (const entry of iterator) {
+      if (collected.length >= maxFiles) break;
+      if (entry.kind === 'file') {
+        try {
+          const file = await (entry as FileSystemFileHandle).getFile();
+          if (file.type?.toLowerCase().startsWith('audio/') || audioExt.test(file.name)) {
+            collected.push(file);
+          }
+        } catch {}
+      } else if (entry.kind === 'directory') {
+        await collectAudioFilesFromDirectory(entry as FileSystemDirectoryHandle, collected, maxFiles);
+      }
+    }
+  };
+
+  const handleConfirmDeviceScanPermission = async () => {
+    setShowDevicePermissionModal(false);
+
+    if (isRunningInsideNativeAndroidApk()) {
+      setIsImportingDeviceSongs(true);
+      let settled = false;
+      let timeoutId: number | null = null;
+      const cleanup = subscribeNativeAudioScan({
+        onResult: async (items) => {
+          if (settled) return;
+          settled = true;
+          if (timeoutId !== null) window.clearTimeout(timeoutId);
+          cleanup();
+          try {
+            const { added } = await importNativeScannedTracks(items);
+            await loadOffline();
+            if (added.length > 0) {
+              setActiveTab('downloads');
+              setSelectedPlaylistId(null);
+              showToast(
+                isNy
+                  ? `Nyimbo ${added.length} za pafoni zapezeka mu Offline Playing.`
+                  : `Scanned ${added.length} device song${added.length === 1 ? '' : 's'} into Offline Playing.`,
+                'success'
+              );
+            } else {
+              showToast(
+                isNy ? 'Palibe nyimbo zatsopano zomwe zapezeka pafoni.' : 'No audio files found in device storage.',
+                'info'
+              );
+            }
+          } finally {
+            setIsImportingDeviceSongs(false);
+          }
+        },
+        onDenied: () => {
+          if (settled) return;
+          settled = true;
+          if (timeoutId !== null) window.clearTimeout(timeoutId);
+          cleanup();
+          setIsImportingDeviceSongs(false);
+          showToast(
+            isNy
+              ? 'Chonde lolani chilolezo cha nyimbo kuti LOWERVIBE ifufuze nyimbo za pafoni.'
+              : 'Audio permission denied. Allow audio permission to scan device songs.',
+            'error'
+          );
+        },
+      });
+      timeoutId = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          setIsImportingDeviceSongs(false);
+        }
+      }, 25000);
+      const started = requestNativeAndroidAudioScan();
+      if (!started) {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        cleanup();
+        setIsImportingDeviceSongs(false);
+        deviceAudioInputRef.current?.click();
+      }
+      return;
+    }
+
+    const pickerWindow = window as Window & {
+      showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+    };
+    if (typeof pickerWindow.showDirectoryPicker === 'function') {
+      setIsImportingDeviceSongs(true);
+      try {
+        const dirHandle = await pickerWindow.showDirectoryPicker({ mode: 'read' });
+        const scannedFiles: File[] = [];
+        await collectAudioFilesFromDirectory(dirHandle, scannedFiles, 250);
+        if (scannedFiles.length > 0) {
+          const { added } = await importLocalOfflineTracks(scannedFiles);
+          await loadOffline();
+          if (added.length > 0) {
+            setActiveTab('downloads');
+            setSelectedPlaylistId(null);
+            showToast(
+              isNy
+                ? `Nyimbo ${added.length} za pafoni zapezeka mu Offline Playing.`
+                : `Scanned & added ${added.length} song${added.length === 1 ? '' : 's'} to Offline Playing.`,
+              'success'
+            );
+          }
+        } else {
+          showToast(
+            isNy ? 'Palibe nyimbo zomwe zapezeka mufoda iyi.' : 'No audio files found in the selected folder.',
+            'info'
+          );
+        }
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') {
+          return;
+        }
+        // Fallback to native file input picker below
+      } finally {
+        setIsImportingDeviceSongs(false);
+      }
+    }
+
+    deviceAudioInputRef.current?.click();
+  };
 
   useEffect(() => {
     void loadOffline();
@@ -322,30 +465,59 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-4 pb-4 space-y-6 animate-fadeIn">
+      {/* Shared hidden file picker accessible from front Library & Offline Playing */}
+      <input
+        ref={deviceAudioInputRef}
+        type="file"
+        accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg,.opus"
+        multiple
+        onChange={handleImportDeviceAudioFiles}
+        className="sr-only"
+        aria-label={isNy ? 'Sankhani nyimbo za pafoni' : 'Add songs from device'}
+      />
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-[var(--text)]">{t('library')}</h1>
           <p className="text-xs text-[var(--text-muted)]">
             {isNy
-              ? 'Nyimbo zosungidwa, zokondedwa, mindandanda ndi zopanda intaneti'
-              : 'Your saved songs, likes, playlists, and offline downloads'}
+              ? 'Nyimbo zosungidwa, zokondedwa, mindandanda ndi zosewerera popanda intaneti'
+              : 'Your saved songs, likes, playlists, and offline playing library'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            disabled={isImportingDeviceSongs}
+            onClick={() => setShowDevicePermissionModal(true)}
+            className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:brightness-95 active:scale-95 transition min-h-[44px] disabled:opacity-60 shadow-sm"
+          >
+            {isImportingDeviceSongs ? (
+              <Loader2 className="w-4 h-4 animate-lv-spin" />
+            ) : (
+              <Smartphone className="w-4 h-4" />
+            )}
+            <span>
+              {isImportingDeviceSongs
+                ? isNy ? 'Ikufufuza nyimbo...' : 'Scanning...'
+                : isNy ? 'Onjezani nyimbo zapafoni' : 'Add device songs'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
               setActiveTab('downloads');
               setSelectedPlaylistId(null);
             }}
-            className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition border ${
+            className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition border min-h-[44px] ${
               activeTab === 'downloads'
                 ? 'bg-[var(--surface-2)] border-[var(--accent)] text-[var(--accent-text)]'
                 : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text)] hover:border-[var(--border-strong)]'
             }`}
           >
             <HardDrive className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-            <span>{isNy ? 'Zotsitsidwa' : 'Downloads'} · {formatStorageBytes(offlineStats.totalBytes)}</span>
+            <span>{isNy ? 'Zopanda Intaneti' : 'Offline Playing'} · {formatStorageBytes(offlineStats.totalBytes)}</span>
           </button>
 
           {currentUser && (
@@ -355,7 +527,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 setActiveTab('playlists');
                 setIsCreatingPl(true);
               }}
-              className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--text)] text-xs font-bold flex items-center gap-1.5 cursor-pointer min-h-[44px]"
             >
               <Plus className="w-4 h-4" />
               <span>{isNy ? 'Mndandanda watsopano' : 'New playlist'}</span>
@@ -370,7 +542,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           { id: 'saved' as const, label: `${t('saved')} (${savedTracks.length})` },
           { id: 'liked' as const, label: `${t('library_liked')} (${likedTracks.length})` },
           { id: 'playlists' as const, label: `${t('library_playlists')} (${myPlaylists.length})` },
-          { id: 'downloads' as const, label: `${isNy ? 'Zotsitsidwa' : 'Downloads'} (${downloadedTracks.length})` },
+          { id: 'downloads' as const, label: `${isNy ? 'Zopanda Intaneti' : 'Offline Playing'} (${downloadedTracks.length})` },
           { id: 'following' as const, label: `${isNy ? 'Oimba Omwe Ndimatsatira' : 'Artists I Follow'} (${followingArtists.length})` },
           { id: 'history' as const, label: `${t('library_history')} (${playHistory.length})` },
         ].map((tab) => (
@@ -1107,7 +1279,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 target={collectionModal?.target || null}
                 startEditing={Boolean(collectionModal?.startEditing)}
                 onClose={() => setCollectionModal(null)}
-                onSelectArtist={(artistId) => navigate(`/artists/${artistId}`)}
+                onSelectArtist={(artistId) => {
+                  if (!artistId || artistId === 'local-device-artist') return;
+                  navigate(`/artists/${artistId}`);
+                }}
                 onOpenTrackDetails={(tr) => {
                   setActiveDetailTrack(tr);
                   onOpenTrackDetails(tr);
@@ -1118,9 +1293,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
         </div>
       )}
 
-      {/* DOWNLOADS: Dedicated Offline Manager & Device Storage Usage */}
+      {/* OFFLINE PLAYING: Dedicated Offline Manager, Device Scanner & Storage Usage */}
       {activeTab === 'downloads' && (
-        <section className="space-y-4" aria-label={isNy ? 'Zotsitsidwa ndi malo osungira' : 'Offline downloads and storage usage'}>
+        <section className="space-y-4" aria-label={isNy ? 'Zosewerera popanda intaneti ndi malo osungira' : 'Offline playing and storage usage'}>
           {/* Storage Usage Overview Card */}
           <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1131,7 +1306,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-base font-extrabold text-[var(--text)]">
-                      {isNy ? 'Nyimbo Zopanda Intaneti' : 'Offline Downloads'}
+                      {isNy ? 'Zosewerera Popanda Intaneti' : 'Offline Playing'}
                     </h2>
                     {userSettings.dataSaver.downloadWifiOnly && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[10px] font-semibold text-[var(--text-muted)]">
@@ -1143,30 +1318,21 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                   <p className="text-xs text-[var(--text-muted)]">
                     {offlineStats.count === 0
                       ? isNy
-                        ? 'Palibe nyimbo zosungidwa pa foni — tsitsani nyimbo kuti mumvere nthawi iliyonse popanda deta.'
-                        : 'No tracks stored locally yet — download songs to play anytime without data.'
+                        ? 'Palibe nyimbo zosungidwa pa foni — onjezani nyimbo za pafoni kapena tsitsani nyimbo kuti mumvere popanda intaneti.'
+                        : 'No offline songs yet — scan your device songs or download tracks to listen anytime without data.'
                       : isNy
-                        ? `Nyimbo ${offlineStats.count} zasungidwa pafoni · ${formatStorageBytes(offlineStats.totalBytes)} zagwiritsidwa ntchito`
-                        : `${offlineStats.count} track${offlineStats.count === 1 ? '' : 's'} saved for offline playback · ${formatStorageBytes(offlineStats.totalBytes)} used`}
+                        ? `Nyimbo ${offlineStats.count} za pafoni & zosungidwa · ${formatStorageBytes(offlineStats.totalBytes)}`
+                        : `${offlineStats.count} track${offlineStats.count === 1 ? '' : 's'} ready for offline playing · ${formatStorageBytes(offlineStats.totalBytes)}`}
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <input
-                  ref={deviceAudioInputRef}
-                  type="file"
-                  accept="audio/*,.mp3,.m4a,.wav,.flac,.aac,.ogg,.opus"
-                  multiple
-                  onChange={handleImportDeviceAudioFiles}
-                  className="sr-only"
-                  aria-label={isNy ? 'Sankhani nyimbo za pafoni' : 'Add songs from device'}
-                />
                 <button
                   type="button"
                   disabled={isImportingDeviceSongs}
-                  onClick={() => deviceAudioInputRef.current?.click()}
-                  className="px-4 py-2 rounded-full bg-[var(--surface-2)] hover:border-[var(--accent)] border border-[var(--border)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer transition min-h-[40px] disabled:opacity-60"
+                  onClick={() => setShowDevicePermissionModal(true)}
+                  className="px-4 py-2 rounded-full bg-[var(--surface-2)] hover:border-[var(--accent)] border border-[var(--border)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer transition min-h-[44px] disabled:opacity-60"
                 >
                   {isImportingDeviceSongs ? (
                     <Loader2 className="w-3.5 h-3.5 animate-lv-spin text-[var(--accent-text)]" />
@@ -1175,7 +1341,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                   )}
                   <span>
                     {isImportingDeviceSongs
-                      ? isNy ? 'Ikuwonjezera...' : 'Importing...'
+                      ? isNy ? 'Ikufufuza...' : 'Scanning...'
                       : isNy ? 'Onjezani nyimbo zapafoni' : 'Add device songs'}
                   </span>
                 </button>
@@ -1606,6 +1772,69 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             ) : (
               playHistory.map((item) => renderTrackRow(item.track))
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Device Song Scan Permission Prompt Modal */}
+      {showDevicePermissionModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowDevicePermissionModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lv-device-perm-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-[var(--surface)] border border-[var(--border-strong)] p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[var(--accent)]/15 border border-[var(--accent)]/30 text-[var(--accent-text)] flex items-center justify-center shrink-0">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 id="lv-device-perm-title" className="text-base font-extrabold text-[var(--text)] font-heading">
+                    {isNy ? 'Chilolezo Chofufuza Nyimbo Zapafoni' : 'Allow Device Audio Access'}
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {isNy ? 'Kuwonjezera ku Offline Playing' : 'Scan songs into Offline Playing'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDevicePermissionModal(false)}
+                className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] cursor-pointer"
+                aria-label={t('cancel')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs sm:text-[13px] text-[var(--text-dim)] leading-relaxed">
+              {isNy
+                ? 'LOWERVIBE ikufuna chilolezo chanu choti iwerenge nyimbo za audio (MP3, M4A, WAV, FLAC) pa foni yanu ndikuzisonkhanitsa mu Offline Playing. Palibe deta yomwe imatumizidwa pa intaneti.'
+                : 'LOWERVIBE needs your permission to scan audio files stored on this device and organize them in Offline Playing. Nothing is uploaded — songs stay private on your phone.'}
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDevicePermissionModal(false)}
+                className="px-4 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer min-h-[44px]"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeviceScanPermission()}
+                className="px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer hover:brightness-95 active:scale-95 transition min-h-[44px]"
+              >
+                {isNy ? 'Lolani & Fufuzani Nyimbo' : 'Allow & Scan Device Songs'}
+              </button>
+            </div>
           </div>
         </div>
       )}

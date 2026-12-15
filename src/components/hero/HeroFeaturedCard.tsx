@@ -6,7 +6,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { formatTime, getTrackLikeCount, isTrackLikedByUser } from '../../utils/formatters';
+import { formatTime, getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { pickFeaturedTrackForVisit, recordFeaturedTrackId } from '../../utils/mixEngine';
 import { getTrackSubTags } from '../../utils/tags';
@@ -142,13 +142,19 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
               </button>
             </h1>
             <p className="text-sm sm:text-base text-[var(--lv-muted)] truncate">
-              <button
-                type="button"
-                onClick={() => onOpenArtist(featuredTrack.artistId)}
-                className="font-semibold text-[var(--lv-text)] hover:underline cursor-pointer"
-              >
-                {featuredTrack.artistName}
-              </button>
+              {isLocalOfflineTrack(featuredTrack) ? (
+                <span className="font-semibold text-[var(--lv-text)]">
+                  {featuredTrack.artistName}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenArtist(featuredTrack.artistId)}
+                  className="font-semibold text-[var(--lv-text)] hover:underline cursor-pointer"
+                >
+                  {featuredTrack.artistName}
+                </button>
+              )}
               {featuredTrack.genre && (
                 <>
                   <span> · </span>

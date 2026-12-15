@@ -420,7 +420,7 @@ export async function showDeviceNotification(options: DeviceNotificationOptions)
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
 
   const icon = '/icons/pwa-192x192.png';
-  const badge = '/icons/pwa-192x192.png';
+  const badge = '/icons/badge-monochrome.png';
 
   try {
     const reg = await resolveServiceWorkerReg();
@@ -553,7 +553,7 @@ export async function syncLockscreenCadenceSchedule(params: {
           await reg.showNotification(slot.title, {
             body: slot.message,
             icon: '/icons/pwa-192x192.png',
-            badge: '/icons/pwa-192x192.png',
+            badge: '/icons/badge-monochrome.png',
             ...(safeImage ? { image: safeImage } : {}),
             tag: `lv-cadence-${slot.id}`,
             renotify: true,

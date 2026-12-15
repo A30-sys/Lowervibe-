@@ -42,6 +42,7 @@ import {
   formatTime,
   getTrackDurationSeconds,
   getTrackLikeCount,
+  isLocalOfflineTrack,
   isTrackLikedByUser,
   parseDurationInput,
 } from '../utils/formatters';
@@ -414,18 +415,24 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                   {track.title}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (artist) {
-                    navigate(`/artists/${artist.slug || artist.id}`);
-                    onClose();
-                  }
-                }}
-                className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition truncate mt-0.5 text-left block cursor-pointer"
-              >
-                {track.artistName}
-              </button>
+              {isLocalOfflineTrack(track) ? (
+                <span className="text-xs text-[var(--text-muted)] truncate mt-0.5 text-left block">
+                  {track.artistName}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (artist) {
+                      navigate(`/artists/${artist.slug || artist.id}`);
+                      onClose();
+                    }
+                  }}
+                  className="text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition truncate mt-0.5 text-left block cursor-pointer"
+                >
+                  {track.artistName}
+                </button>
+              )}
 
               <div className="flex items-center gap-3 mt-2 flex-wrap">
                 <button
@@ -944,7 +951,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                         {artistTracks.length}
                       </span>
                     </div>
-                    {artist && (
+                    {artist && !isLocalOfflineTrack(track) && (
                       <button
                         type="button"
                         onClick={() => {

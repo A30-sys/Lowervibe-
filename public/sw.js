@@ -4,7 +4,7 @@
  * lock-screen push/periodic cadence notifications, instant updates, and click navigation.
  */
 
-const CACHE_NAME = 'lowervibe-cache-v19';
+const CACHE_NAME = 'lowervibe-cache-v20';
 const CADENCE_STATE_CACHE_KEY = '/_lv_cadence_state.json';
 const PRECACHE_ASSETS = [
   '/',
@@ -14,6 +14,7 @@ const PRECACHE_ASSETS = [
   '/apple-touch-icon.png',
   '/favicon.ico',
   '/icons/icon-192.svg',
+  '/icons/badge-monochrome.png',
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
   '/icons/pwa-maskable-512x512.png',
@@ -161,7 +162,7 @@ async function deliverScheduledCadenceNotification() {
     await self.registration.showNotification(title, {
       body,
       icon: '/icons/pwa-192x192.png',
-      badge: '/icons/pwa-192x192.png',
+      badge: '/icons/badge-monochrome.png',
       ...(image ? { image } : {}),
       tag: `lv-cadence-${slotId}`,
       renotify: true,
@@ -236,7 +237,7 @@ self.addEventListener('message', (event) => {
       self.registration.showNotification(title, {
         body,
         icon: p.artworkUrl || '/icons/pwa-192x192.png',
-        badge: '/icons/pwa-192x192.png',
+        badge: '/icons/badge-monochrome.png',
         tag: 'lv-sticky-player',
         renotify: false,
         silent: true,
@@ -270,7 +271,7 @@ self.addEventListener('message', (event) => {
       self.registration.showNotification(n.title || 'LOWERVIBE', {
         body: n.body || 'New sounds waiting on LOWERVIBE',
         icon: '/icons/pwa-192x192.png',
-        badge: '/icons/pwa-192x192.png',
+        badge: '/icons/badge-monochrome.png',
         ...(n.image ? { image: n.image } : {}),
         tag: n.tag || `lv-${Date.now()}`,
         renotify: true,
@@ -330,7 +331,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body,
     icon,
-    badge: '/icons/pwa-192x192.png',
+    badge: '/icons/badge-monochrome.png',
     ...(image ? { image } : {}),
     tag,
     renotify: true,
@@ -431,6 +432,7 @@ self.addEventListener('fetch', (event) => {
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/downloads/') ||
+    url.pathname.startsWith('/__lv_device_audio/') ||
     url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||

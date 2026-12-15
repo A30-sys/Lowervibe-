@@ -10,6 +10,7 @@ import {
   formatNumber,
   formatTime,
   getTrackLikeCount,
+  isLocalOfflineTrack,
   isTrackLikedByUser,
 } from '../utils/formatters';
 
@@ -53,6 +54,7 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
 
   const handleArtistClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isLocalOfflineTrack(track)) return;
     if (onSelectArtist) {
       onSelectArtist(track.artistId);
       return;
@@ -119,13 +121,19 @@ export const TrackCard: React.FC<TrackCardProps> = React.memo(({ track, onSelect
           {track.title}
         </h4>
 
-        <button
-          type="button"
-          onClick={handleArtistClick}
-          className="text-xs text-[var(--lv-muted)] hover:text-[var(--lv-text)] truncate transition font-medium text-left block max-w-full cursor-pointer"
-        >
-          {track.artistName}
-        </button>
+        {isLocalOfflineTrack(track) ? (
+          <span className="text-xs text-[var(--lv-muted)] truncate font-medium text-left block max-w-full">
+            {track.artistName}
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={handleArtistClick}
+            className="text-xs text-[var(--lv-muted)] hover:text-[var(--lv-text)] truncate transition font-medium text-left block max-w-full cursor-pointer"
+          >
+            {track.artistName}
+          </button>
+        )}
 
         <div className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--lv-muted)]">
           <span>{formatNumber(track.plays)} plays</span>

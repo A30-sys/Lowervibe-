@@ -22,11 +22,18 @@ android {
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+                ?: project.findProperty("LOWERVIBE_KEYSTORE_FILE")?.toString()
             if (!keystorePath.isNullOrBlank() && File(keystorePath).exists()) {
                 storeFile = File(keystorePath)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "lowervibe"
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "lowervibe"
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "lowervibe"
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    ?: project.findProperty("LOWERVIBE_KEYSTORE_PASSWORD")?.toString()
+                    ?: ""
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    ?: project.findProperty("LOWERVIBE_KEY_ALIAS")?.toString()
+                    ?: "lowervibe"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    ?: project.findProperty("LOWERVIBE_KEY_PASSWORD")?.toString()
+                    ?: ""
             }
         }
     }
@@ -39,16 +46,32 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val hasReleaseKeystore = !System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            val releaseConfig = signingConfigs.getByName("release")
+            val wantsReleaseTask = gradle.startParameter.taskNames.any {
+                it.contains("release", ignoreCase = true)
+            }
+            if (wantsReleaseTask && releaseConfig.storeFile == null) {
+                throw GradleException(
+                    "Release APK requires a valid signing keystore (ANDROID_KEYSTORE_PATH or LOWERVIBE_KEYSTORE_FILE) so Play Protect recognizes the publisher signature."
+                )
+            }
+            if (releaseConfig.storeFile != null) {
+                signingConfig = releaseConfig
             }
         }
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/*.kotlin_module",
+                "META-INF/LICENSE*"
+            )
         }
     }
 

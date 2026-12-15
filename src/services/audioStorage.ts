@@ -8,6 +8,7 @@
 import { Track } from '../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { stampLowervibeCoverWatermark } from '../utils/artworkWatermark';
+import type { NativeScannedAudioItem } from './nativeAndroidBridge';
 
 const DB_NAME = 'lowervibe_offline_cache';
 const DB_VERSION = 2;
@@ -1083,11 +1084,14 @@ export async function isTrackCachedOffline(trackId: string): Promise<boolean> {
   try {
     const db = await openDb();
     return new Promise((resolve) => {
-      const tx = db.transaction(AUDIO_STORE, 'readonly');
-      const store = tx.objectStore(AUDIO_STORE);
-      const req = store.getKey(trackId);
-      req.onsuccess = () => resolve(req.result !== undefined);
-      req.onerror = () => resolve(false);
+      const tx = db.transaction([AUDIO_STORE, RECENT_STORE], 'readonly');
+      const audioReq = tx.objectStore(AUDIO_STORE).getKey(trackId);
+      const recentReq = trackId.startsWith('local-dev-android-')
+        ? tx.objectStore(RECENT_STORE).getKey(trackId)
+        : null;
+      tx.oncomplete = () =>
+        resolve(audioReq.result !== undefined || recentReq?.result !== undefined);
+      tx.onerror = () => resolve(false);
     });
   } catch {
     return false;
@@ -1140,10 +1144,23 @@ export async function getCachedAudioTrackIds(): Promise<string[]> {
   try {
     const db = await openDb();
     return await new Promise<string[]>((resolve) => {
-      const tx = db.transaction(AUDIO_STORE, 'readonly');
-      const req = tx.objectStore(AUDIO_STORE).getAllKeys();
-      req.onsuccess = () => resolve((req.result || []).map((k) => String(k)));
-      req.onerror = () => resolve([]);
+      const tx = db.transaction([AUDIO_STORE, RECENT_STORE], 'readonly');
+      const audioKeysReq = tx.objectStore(AUDIO_STORE).getAllKeys();
+      const recentKeysReq = tx.objectStore(RECENT_STORE).getAllKeys();
+      tx.oncomplete = () => {
+        const set = new Set<string>();
+        for (const k of audioKeysReq.result || []) {
+          set.add(String(k));
+        }
+        for (const k of recentKeysReq.result || []) {
+          const id = String(k);
+          if (id.startsWith('local-dev-android-')) {
+            set.add(id);
+          }
+        }
+        resolve(Array.from(set));
+      };
+      tx.onerror = () => resolve([]);
     });
   } catch {
     return [];
@@ -1213,9 +1230,11 @@ export async function getOfflineCacheStats(): Promise<OfflineCacheStats> {
 
     // Backfill exact Blob byte size for any entry missing sizeBytes in RECENT_STORE
     const entries: OfflineCacheEntry[] = [];
+    const seenIds = new Set<string>();
     let totalBytes = 0;
 
     for (const k of keys) {
+      seenIds.add(k);
       const recent = recentMap.get(k);
       let bytes = recent?.sizeBytes || 0;
       if (bytes <= 0) {
@@ -1236,6 +1255,18 @@ export async function getOfflineCacheStats(): Promise<OfflineCacheStats> {
         sizeBytes: bytes,
         timestamp: recent?.timestamp || Date.now(),
       });
+    }
+
+    for (const [recentId, entry] of recentMap.entries()) {
+      if (recentId.startsWith('local-dev-android-') && !seenIds.has(recentId)) {
+        seenIds.add(recentId);
+        totalBytes += entry.sizeBytes || 0;
+        entries.push({
+          trackId: recentId,
+          sizeBytes: entry.sizeBytes || 0,
+          timestamp: entry.timestamp || Date.now(),
+        });
+      }
     }
 
     return {
@@ -1380,4 +1411,103 @@ export async function importLocalAudioFilesToOffline(
 
   return { added, failed };
 }
+
+/**
+ * Registers device audio tracks discovered by the native Android MediaStore scanner
+ * into Offline Playing without copying large files into IndexedDB.
+ */
+export async function importNativeDeviceTracksToOffline(
+  items: NativeScannedAudioItem[]
+): Promise<{ added: Track[]; total: number }> {
+  const validItems = (items || []).filter((item) => item && item.id && item.playbackUrl);
+  if (validItems.length === 0) return { added: [], total: 0 };
+
+  const nowIso = new Date().toISOString();
+  const baseTs = Date.now();
+  const tracks: Track[] = validItems.map((item) => {
+    const trackId = `local-dev-android-${String(item.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const duration = Math.max(1, Math.round(item.durationSeconds || 1));
+    const sizeBytes = Math.max(0, Number(item.sizeBytes || 0));
+    const fileSizeLabel = formatStorageBytes(sizeBytes);
+    const mime = String(item.mimeType || 'audio/mpeg').toLowerCase();
+    const audioFormat = mime.includes('flac')
+      ? 'FLAC'
+      : mime.includes('wav')
+      ? 'WAV'
+      : mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac')
+      ? 'M4A'
+      : mime.includes('ogg') || mime.includes('opus')
+      ? 'OGG'
+      : 'MP3';
+
+    return {
+      id: trackId,
+      title: (item.title || 'Device Song').trim().slice(0, 120),
+      artistId: 'local-device-artist',
+      artistName: (item.artistName || 'Device Library').trim().slice(0, 80),
+      artistAvatar: DEFAULT_AVATAR_SVG,
+      coverArt: DEFAULT_ARTWORK_SVG,
+      audioUrl: item.playbackUrl,
+      verifiedMetadata: true,
+      synthPreset: 'midnight_drift',
+      durationSeconds: duration,
+      metadata: {
+        Duration: duration,
+        duration,
+        durationFormatted: `${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}`,
+        fileSize: fileSizeLabel,
+        audioFormat,
+        verifiedSource: 'https_stream',
+      },
+      genre: 'Local Audio',
+      vibeTags: ['Offline', 'Device'],
+      bpm: 0,
+      plays: 0,
+      likes: 0,
+      reposts: 0,
+      releaseDate: nowIso,
+      downloadable: false,
+      isOffline: true,
+      isLocalDeviceTrack: true,
+      localFileName: item.fileName || `${item.title}.mp3`,
+      audioFormat,
+      fileSize: fileSizeLabel,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      comments: [],
+    };
+  });
+
+  try {
+    const existingLocal = readLocalOfflineSnapshotsSync().filter(
+      (t) => t?.id && !tracks.some((incoming) => incoming.id === t.id)
+    );
+    writeLocalOfflineSnapshots([...tracks.slice(0, 80), ...existingLocal]);
+  } catch {}
+
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([RECENT_STORE, SNAPSHOT_STORE], 'readwrite');
+      const recentStore = tx.objectStore(RECENT_STORE);
+      const snapshotStore = tx.objectStore(SNAPSHOT_STORE);
+      tracks.forEach((tr, idx) => {
+        const sizeBytes = Math.max(0, Number(validItems[idx]?.sizeBytes || 0));
+        recentStore.put({
+          trackId: tr.id,
+          sizeBytes,
+          timestamp: baseTs - idx,
+          isNativeMediaStore: true,
+        });
+        snapshotStore.put(sanitizeTrackForOfflineSnapshot(tr));
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    notifyOfflineCacheChanged();
+  } catch {}
+
+  return { added: tracks, total: tracks.length };
+}
+
 

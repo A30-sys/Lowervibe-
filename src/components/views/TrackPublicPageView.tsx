@@ -31,6 +31,7 @@ import {
   formatTime,
   getTrackDurationSeconds,
   getTrackLikeCount,
+  isLocalOfflineTrack,
   isTrackLikedByUser,
 } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
@@ -461,16 +462,22 @@ export const TrackPublicPageView: React.FC = () => {
               {track.title}
             </h1>
 
-            <button
-              type="button"
-              onClick={() => navigate(`/artists/${artistForTrack?.slug || track.artistId}`)}
-              className="inline-flex items-center justify-center md:justify-start gap-1.5 text-sm sm:text-base font-bold text-[var(--text-muted)] hover:text-[var(--text)] hover:underline transition cursor-pointer"
-            >
-              <span>{track.artistName}</span>
-              {(artistForTrack?.verified || artistForTrack?.isVerified) && (
-                <VerifiedArtistBadge variant="icon" size="sm" animated />
-              )}
-            </button>
+            {isLocalOfflineTrack(track) ? (
+              <span className="inline-flex items-center justify-center md:justify-start gap-1.5 text-sm sm:text-base font-bold text-[var(--text-muted)]">
+                <span>{track.artistName}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate(`/artists/${artistForTrack?.slug || track.artistId}`)}
+                className="inline-flex items-center justify-center md:justify-start gap-1.5 text-sm sm:text-base font-bold text-[var(--text-muted)] hover:text-[var(--text)] hover:underline transition cursor-pointer"
+              >
+                <span>{track.artistName}</span>
+                {(artistForTrack?.verified || artistForTrack?.isVerified) && (
+                  <VerifiedArtistBadge variant="icon" size="sm" animated />
+                )}
+              </button>
+            )}
 
             {getTrackSubTags(track).length > 0 && (
               <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 pt-1.5">

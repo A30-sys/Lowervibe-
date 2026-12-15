@@ -38,4 +38,9 @@ class LowervibeJsBridge(private val context: Context) {
         }
         ContextCompat.startForegroundService(context, intent)
     }
+
+    @JavascriptInterface
+    fun requestAndScanDeviceAudio() {
+        (context as? MainActivity)?.requestAndScanDeviceAudio()
+    }
 }

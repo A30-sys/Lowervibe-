@@ -26,7 +26,7 @@ import { useToast } from '../../context/ToastContext';
 import { audioEngine } from '../../services/audioEngine';
 import { LOWERVIBE_ICON_ARTWORK } from '../../utils/artworkFallback';
 import { useBatterySaver } from '../../utils/batterySaver';
-import { formatTime, isTrackLikedByUser } from '../../utils/formatters';
+import { formatTime, isLocalOfflineTrack, isTrackLikedByUser } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 import { getActiveLrcIndex, parseLrc } from '../../utils/lrcParser';
 import { usePinnedPlayerSession } from '../../utils/playerSessionStore';
@@ -1092,16 +1092,22 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                       miniLyricsPhase === 'details_after' ? 'lv-lyrics-swipe-back' : 'lv-lyrics-rise-in'
                     } flex items-center gap-1.5 text-[11px] text-[var(--lv-muted)] mt-0.5`}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenArtist(displayTrack.artistId);
-                      }}
-                      className="hover:text-[var(--lv-text)] truncate font-medium cursor-pointer text-left"
-                    >
-                      {displayTrack.artistName}
-                    </button>
+                    {isLocalOfflineTrack(displayTrack) ? (
+                      <span className="truncate font-medium text-left">
+                        {displayTrack.artistName}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenArtist(displayTrack.artistId);
+                        }}
+                        className="hover:text-[var(--lv-text)] truncate font-medium cursor-pointer text-left"
+                      >
+                        {displayTrack.artistName}
+                      </button>
+                    )}
                     <span className="font-mono text-[10px] tabular-nums shrink-0 opacity-85">
                       · {formatTime(activeTime)} / {formatTime(effectiveDuration)}
                     </span>

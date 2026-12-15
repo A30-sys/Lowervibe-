@@ -60,6 +60,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { useRouter } from '../../context/RouterContext';
 import { useTheme } from '../../context/ThemeContext';
 import { AudioQualityPreference } from '../../context/AudioContext';
+import { AnimatedReminderIcon } from '../common/AnimatedReminderIcon';
 import { COUNTRIES_LIST } from '../../data/regions';
 import { setBatterySaverMode, useBatterySaver } from '../../utils/batterySaver';
 import {
@@ -1926,37 +1927,46 @@ export const AccountView: React.FC = () => {
 
             {typeof Notification !== 'undefined' && (
               <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[var(--text)]">
-                    {t('fcm_push_title', 'Background & Lock-Screen Reminders')}{' '}
-                    <span
-                      className={
-                        fcmStatus === 'registered'
-                          ? 'text-[var(--accent-text)] font-bold'
-                          : fcmStatus === 'denied' || fcmStatus === 'error'
-                          ? 'text-[var(--danger)] font-bold'
-                          : 'text-[var(--text-muted)] font-bold'
-                      }
-                    >
-                      ·{' '}
-                      {fcmStatus === 'registered'
-                        ? t('fcm_push_active', 'Active')
-                        : fcmStatus === 'registering'
-                        ? t('fcm_push_syncing', 'Connecting...')
-                        : fcmStatus === 'denied'
-                        ? t('fcm_push_blocked', 'Blocked in browser')
-                        : fcmStatus === 'unsupported'
-                        ? isNy ? 'Sichigwira pa browser iyi' : 'Not supported'
-                        : isNy ? 'Sizinayatsidwe' : 'Not enabled'}
-                    </span>
+                <div className="flex items-start gap-3">
+                  <AnimatedReminderIcon
+                    variant="player"
+                    active
+                    isPlaying={fcmStatus === 'registered'}
+                    size="md"
+                    className="mt-0.5"
+                  />
+                  <div className="space-y-1">
+                    <div className="text-xs font-semibold text-[var(--text)]">
+                      {t('fcm_push_title', 'Background & Lock-Screen Reminders')}{' '}
+                      <span
+                        className={
+                          fcmStatus === 'registered'
+                            ? 'text-[var(--accent-text)] font-bold'
+                            : fcmStatus === 'denied' || fcmStatus === 'error'
+                            ? 'text-[var(--danger)] font-bold'
+                            : 'text-[var(--text-muted)] font-bold'
+                        }
+                      >
+                        ·{' '}
+                        {fcmStatus === 'registered'
+                          ? t('fcm_push_active', 'Active')
+                          : fcmStatus === 'registering'
+                          ? t('fcm_push_syncing', 'Connecting...')
+                          : fcmStatus === 'denied'
+                          ? t('fcm_push_blocked', 'Blocked in browser')
+                          : fcmStatus === 'unsupported'
+                          ? isNy ? 'Sichigwira pa browser iyi' : 'Not supported'
+                          : isNy ? 'Sizinayatsidwe' : 'Not enabled'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      {fcmError
+                        ? fcmError
+                        : isNy
+                        ? 'Landirani zikumbutso za m’mawa mpaka usiku ndi nyimbo zatsopano pa lock screen yanu nthawi zonse pamene muli ndi intaneti — ngakhale pulogalamu ndi Chrome zitatsekedwa.'
+                        : 'Receive morning-to-night music reminders and new release alerts anytime you have internet — even when LOWERVIBE and Chrome are completely closed.'}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    {fcmError
-                      ? fcmError
-                      : isNy
-                      ? 'Landirani zikumbutso za m’mawa mpaka usiku ndi nyimbo zatsopano pa lock screen yanu nthawi zonse pamene muli ndi intaneti — ngakhale pulogalamu ndi Chrome zitatsekedwa.'
-                      : 'Receive morning-to-night music reminders and new release alerts anytime you have internet — even when LOWERVIBE and Chrome are completely closed.'}
-                  </p>
                 </div>
 
                 {hasVapidKey && fcmStatus !== 'unsupported' && (
