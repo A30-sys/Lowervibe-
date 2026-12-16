@@ -2,13 +2,21 @@ package app.web.lowervibemusic.app
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.webkit.JavascriptInterface
-import androidx.core.content.ContextCompat
 
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
     fun getAppVersion(): String = "2.0.0"
+
+    private fun dispatchServiceIntent(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    }
 
     @JavascriptInterface
     fun syncTrackState(payloadJson: String) {
@@ -16,7 +24,7 @@ class LowervibeJsBridge(private val context: Context) {
             action = LowervibeMediaService.ACTION_SYNC_STATE
             putExtra(LowervibeMediaService.EXTRA_PAYLOAD_JSON, payloadJson)
         }
-        ContextCompat.startForegroundService(context, intent)
+        dispatchServiceIntent(intent)
     }
 
     @JavascriptInterface
@@ -25,7 +33,7 @@ class LowervibeJsBridge(private val context: Context) {
             action = LowervibeMediaService.ACTION_KEEP_STICKY
             putExtra(LowervibeMediaService.EXTRA_PAYLOAD_JSON, payloadJson)
         }
-        ContextCompat.startForegroundService(context, intent)
+        dispatchServiceIntent(intent)
     }
 
     @JavascriptInterface
@@ -36,7 +44,7 @@ class LowervibeJsBridge(private val context: Context) {
             putExtra(LowervibeMediaService.EXTRA_ARTIST, artist)
             putExtra(LowervibeMediaService.EXTRA_LYRIC_LINE, lyricLine)
         }
-        ContextCompat.startForegroundService(context, intent)
+        dispatchServiceIntent(intent)
     }
 
     @JavascriptInterface

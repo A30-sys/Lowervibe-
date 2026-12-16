@@ -15,8 +15,6 @@ android {
         targetSdk = 34
         versionCode = 2
         versionName = "2.0.0"
-
-        resValue("string", "lowervibe_start_url", "https://lowervibemusic.web.app/?pwa=main")
     }
 
     signingConfigs {
@@ -83,12 +81,4 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-}
-
-dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.activity:activity-ktx:1.9.2")
-    implementation("androidx.webkit:webkit:1.11.0")
-    implementation("androidx.media:media:1.7.0")
 }

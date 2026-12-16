@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LOWERVIBE</string>
+    <string name="lowervibe_start_url">https://lowervibemusic.web.app/?pwa=main</string>
     <string name="notification_channel_name">LOWERVIBE Music Player</string>
     <string name="notification_channel_desc">Background playback, sticky resume notification, and lock-screen lyrics</string>
 </resources>

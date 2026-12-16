@@ -2,6 +2,7 @@ package app.web.lowervibemusic.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
@@ -12,74 +13,47 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.KeyEvent
+import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.concurrent.Executors
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     companion object {
         @Volatile
         var isUiAlive: Boolean = false
         private const val DEVICE_AUDIO_PATH_PREFIX = "/__lv_device_audio/"
+        private const val REQ_NOTIF_PERM = 101
+        private const val REQ_PICK_AUDIO_PERM = 102
+        private const val REQ_SCAN_AUDIO_PERM = 103
+        private const val REQ_FILE_CHOOSER = 104
     }
 
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var activeOrigin: String = "https://lowervibemusic.web.app"
+    private var retriedOfflineCache: Boolean = false
 
-    private val requestNotifPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
-    private val requestAudioPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        launchAudioFilePicker()
-    }
-
-    private val requestScanAudioPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            scanDeviceMediaStoreAudio()
-        } else {
-            val js = "window.__lvOnNativeAudioScanDenied && window.__lvOnNativeAudioScanDenied('permission_denied');"
-            webView.post { webView.evaluateJavascript(js, null) }
-        }
-    }
-
-    private val pickAudioFilesLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val callback = filePathCallback
-        filePathCallback = null
-        if (callback == null) return@registerForActivityResult
-
-        var uris: Array<Uri>? = null
-        if (result.resultCode == RESULT_OK) {
-            val data = result.data
-            val clipData = data?.clipData
-            if (clipData != null && clipData.itemCount > 0) {
-                uris = Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
-            } else if (data?.data != null) {
-                uris = arrayOf(data.data!!)
-            }
-        }
-        callback.onReceiveValue(uris)
+    private fun isAllowedLowervibeHost(host: String): Boolean {
+        return host == "lowervibemusic.web.app" ||
+            host == "lowervibemusic.firebaseapp.com" ||
+            host.endsWith(".web.app") ||
+            host.endsWith(".firebaseapp.com") ||
+            host.endsWith(".run.app")
     }
 
     fun requestAndScanDeviceAudio() {
@@ -89,12 +63,52 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Manifest.permission.READ_EXTERNAL_STORAGE
             }
-            if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+            if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
                 scanDeviceMediaStoreAudio()
             } else {
-                requestScanAudioPermission.launch(perm)
+                requestPermissions(arrayOf(perm), REQ_SCAN_AUDIO_PERM)
             }
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            REQ_PICK_AUDIO_PERM -> launchAudioFilePicker()
+            REQ_SCAN_AUDIO_PERM -> {
+                if (granted) {
+                    scanDeviceMediaStoreAudio()
+                } else {
+                    val js = "window.__lvOnNativeAudioScanDenied && window.__lvOnNativeAudioScanDenied('permission_denied');"
+                    webView.post { webView.evaluateJavascript(js, null) }
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_FILE_CHOOSER) return
+        val callback = filePathCallback
+        filePathCallback = null
+        if (callback == null) return
+
+        var uris: Array<Uri>? = null
+        if (resultCode == RESULT_OK && data != null) {
+            val clipData = data.clipData
+            if (clipData != null && clipData.itemCount > 0) {
+                uris = Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
+            } else if (data.data != null) {
+                uris = arrayOf(data.data!!)
+            }
+        }
+        callback.onReceiveValue(uris)
     }
 
     private fun scanDeviceMediaStoreAudio() {
@@ -162,7 +176,7 @@ class MainActivity : AppCompatActivity() {
                             put("mimeType", mimeType)
                             put("sizeBytes", sizeBytes)
                             put("fileName", fileName)
-                            put("playbackUrl", "https://lowervibemusic.web.app$DEVICE_AUDIO_PATH_PREFIX$id")
+                            put("playbackUrl", "${activeOrigin.trimEnd('/')}$DEVICE_AUDIO_PATH_PREFIX$id")
                         }
                         results.put(obj)
                     }
@@ -176,7 +190,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun interceptDeviceAudioRequest(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url ?: return null
-        if (url.host != "lowervibemusic.web.app") return null
+        val host = url.host.orEmpty()
+        if (!isAllowedLowervibeHost(host)) return null
         val path = url.path ?: return null
         if (!path.startsWith(DEVICE_AUDIO_PATH_PREFIX)) return null
 
@@ -198,7 +213,7 @@ class MainActivity : AppCompatActivity() {
             var reasonPhrase = "OK"
             val headers = HashMap<String, String>()
             headers["Accept-Ranges"] = "bytes"
-            headers["Access-Control-Allow-Origin"] = "https://lowervibemusic.web.app"
+            headers["Access-Control-Allow-Origin"] = "https://${url.host}"
 
             var startOffset = 0L
             var contentLength = totalLength
@@ -261,6 +276,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun launchAudioFilePicker() {
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -272,7 +288,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         try {
-            pickAudioFilesLauncher.launch(Intent.createChooser(intent, "Choose Songs"))
+            startActivityForResult(Intent.createChooser(intent, "Choose Songs"), REQ_FILE_CHOOSER)
         } catch (_: Exception) {
             filePathCallback?.onReceiveValue(null)
             filePathCallback = null
@@ -292,16 +308,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "UnspecifiedRegisterReceiverFlag")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isUiAlive = true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
             ) {
-                requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
             }
         }
 
@@ -317,6 +333,19 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = "$userAgentString LowervibeAndroidAPK/2.0"
+        }
+
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
+        }
+
+        webView.setDownloadListener { url, _, _, _, _ ->
+            runCatching {
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            }
         }
 
         webView.addJavascriptInterface(LowervibeJsBridge(this), "LowervibeAndroid")
@@ -335,12 +364,10 @@ class MainActivity : AppCompatActivity() {
                     Manifest.permission.READ_EXTERNAL_STORAGE
                 }
 
-                if (ContextCompat.checkSelfPermission(this@MainActivity, perm)
-                    == PackageManager.PERMISSION_GRANTED
-                ) {
+                if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
                     launchAudioFilePicker()
                 } else {
-                    requestAudioPermission.launch(perm)
+                    requestPermissions(arrayOf(perm), REQ_PICK_AUDIO_PERM)
                 }
                 return true
             }
@@ -363,7 +390,8 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val url = request?.url ?: return false
                 val host = url.host.orEmpty()
-                if (host == "lowervibemusic.web.app" || host.endsWith(".web.app")) {
+                if (isAllowedLowervibeHost(host)) {
+                    activeOrigin = "${url.scheme ?: "https"}://$host"
                     return false
                 }
                 if (url.scheme == "http" || url.scheme == "https") {
@@ -372,30 +400,70 @@ class MainActivity : AppCompatActivity() {
                 }
                 return false
             }
-        }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    moveTaskToBack(true)
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                val parsed = runCatching { Uri.parse(url.orEmpty()) }.getOrNull()
+                val host = parsed?.host.orEmpty()
+                if (parsed?.scheme == "https" && isAllowedLowervibeHost(host)) {
+                    activeOrigin = "https://$host"
+                    retriedOfflineCache = false
+                    view?.settings?.cacheMode = WebSettings.LOAD_DEFAULT
                 }
             }
-        })
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true && view != null) {
+                    if (!retriedOfflineCache) {
+                        retriedOfflineCache = true
+                        view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                        view.reload()
+                    } else {
+                        val fallbackUrl = getString(R.string.lowervibe_start_url)
+                        val offlineHtml = """
+                            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                            <style>body{margin:0;background:#0a0b0a;color:#f4f7f2;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
+                            .card{max-width:360px;background:#141714;border:1px solid #262b26;border-radius:24px;padding:28px}
+                            h2{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#9ea89e;font-size:14px;line-height:1.5}
+                            a{display:inline-block;background:#c6ff3d;color:#0a0b0a;font-weight:800;text-decoration:none;padding:13px 22px;border-radius:14px;font-size:14px}</style></head>
+                            <body><div class="card"><h2>You're Offline</h2>
+                            <p>Connect to mobile data or Wi-Fi once to sync LOWERVIBE, then your saved &amp; device songs stay ready offline.</p>
+                            <a href="$fallbackUrl">Retry Connection</a></div></body></html>
+                        """.trimIndent()
+                        view.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null)
+                    }
+                }
+            }
+        }
 
         val filter = IntentFilter(LowervibeMediaService.ACTION_NATIVE_COMMAND_BROADCAST)
-        ContextCompat.registerReceiver(
-            this,
-            mediaCommandReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(mediaCommandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(mediaCommandReceiver, filter)
+        }
 
         val initialUrl = intent?.data?.toString()
             ?: intent?.getStringExtra("resumeUrl")
             ?: getString(R.string.lowervibe_start_url)
         webView.loadUrl(initialUrl)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (::webView.isInitialized && webView.canGoBack()) {
+                webView.goBack()
+            } else {
+                moveTaskToBack(true)
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -414,4 +482,3 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
-

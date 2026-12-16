@@ -97,6 +97,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
     isStandalone: isPwaStandalone,
     isCreatorInstalled: isCreatorPwaInstalled,
     isCreatorStandalone,
+    isAndroid,
     install: triggerDirectInstall,
   } = usePWAInstall();
   const [notifPermission, setNotifPermission] = useState<string>(() =>
@@ -116,6 +117,10 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
 
   const handleHeaderInstallTap = async (target: 'main' | 'creator') => {
     triggerHaptic('tap');
+    if (isAndroid && target === 'main') {
+      openPwaInstallPrompt(target);
+      return;
+    }
     if (hasNativeInstallPrompt) {
       const outcome = await triggerDirectInstall(target);
       if (outcome === 'accepted') {

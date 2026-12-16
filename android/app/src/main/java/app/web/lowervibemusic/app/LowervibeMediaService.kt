@@ -8,25 +8,26 @@ import android.app.Service
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaMetadata
 import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.MediaStore
-import android.support.v4.media.MediaMetadataCompat
-import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
-import androidx.core.app.NotificationCompat
-import androidx.media.app.NotificationCompat.MediaStyle
-import androidx.media.session.MediaButtonReceiver
+import android.view.KeyEvent
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -57,7 +58,7 @@ class LowervibeMediaService : Service() {
         private const val DEVICE_AUDIO_PATH_PREFIX = "/__lv_device_audio/"
     }
 
-    private lateinit var mediaSession: MediaSessionCompat
+    private lateinit var mediaSession: MediaSession
     private lateinit var audioManager: AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -103,12 +104,13 @@ class LowervibeMediaService : Service() {
         ensureNotificationChannel()
         restoreRecentTrackFromPrefs()
 
-        mediaSession = MediaSessionCompat(this, "LowervibeMediaSession").apply {
+        mediaSession = MediaSession(this, "LowervibeMediaSession").apply {
+            @Suppress("DEPRECATION")
             setFlags(
-                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
-                    MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
             )
-            setCallback(object : MediaSessionCompat.Callback() {
+            setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
                     handlePlayCommand()
                 }
@@ -140,7 +142,20 @@ class LowervibeMediaService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        MediaButtonReceiver.handleIntent(mediaSession, intent)
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            @Suppress("DEPRECATION")
+            val keyEvent: KeyEvent? = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+            if (keyEvent?.action == KeyEvent.ACTION_DOWN) {
+                when (keyEvent.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> handlePlayCommand()
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> handlePauseCommand()
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (isPlaying) handlePauseCommand() else handlePlayCommand()
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> handleNextCommand()
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> handlePrevCommand()
+                }
+            }
+            return START_STICKY
+        }
 
         when (intent?.action) {
             ACTION_SYNC_STATE -> {
@@ -180,6 +195,7 @@ class LowervibeMediaService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         appTaskDetached = true
+        MainActivity.isUiAlive = false
         savePrefs()
         if (isPlaying && isPlayableAudioSource(currentAudioUrl)) {
             startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
@@ -207,7 +223,7 @@ class LowervibeMediaService : Service() {
             }
         }
         if (!isPlaying || positionAnchorElapsedMs <= 0L) return currentPositionMs
-        val delta = (android.os.SystemClock.elapsedRealtime() - positionAnchorElapsedMs).coerceAtLeast(0L)
+        val delta = (SystemClock.elapsedRealtime() - positionAnchorElapsedMs).coerceAtLeast(0L)
         val estimated = positionAnchorTrackMs + delta
         return if (currentDurationMs > 0L) estimated.coerceAtMost(currentDurationMs) else estimated
     }
@@ -262,7 +278,7 @@ class LowervibeMediaService : Service() {
             if (posMs >= 0L) {
                 currentPositionMs = posMs
                 positionAnchorTrackMs = posMs
-                positionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
+                positionAnchorElapsedMs = SystemClock.elapsedRealtime()
             }
             if (durMs > 0L) currentDurationMs = durMs
             isPlaying = playing
@@ -317,13 +333,13 @@ class LowervibeMediaService : Service() {
     private fun handlePlayCommand() {
         restoreRecentTrackFromPrefs()
         positionAnchorTrackMs = currentPositionMs
-        positionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
+        positionAnchorElapsedMs = SystemClock.elapsedRealtime()
         if (isPlayableAudioSource(currentAudioUrl) && (appTaskDetached || !MainActivity.isUiAlive)) {
             isPlaying = true
             startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
         } else {
             isPlaying = true
-            sendCommandToUi("play", (currentPositionMs).toString())
+            sendCommandToUi("play", currentPositionMs.toString())
         }
         restartLyricTicker()
         savePrefs()
@@ -470,34 +486,38 @@ class LowervibeMediaService : Service() {
             currentArtist
         }
 
-        val state = if (isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
-        val actions = PlaybackStateCompat.ACTION_PLAY or
-            PlaybackStateCompat.ACTION_PAUSE or
-            PlaybackStateCompat.ACTION_PLAY_PAUSE or
-            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-            PlaybackStateCompat.ACTION_SEEK_TO
+        val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SEEK_TO
 
         mediaSession.setPlaybackState(
-            PlaybackStateCompat.Builder()
+            PlaybackState.Builder()
                 .setActions(actions)
                 .setState(state, currentPositionMs, 1.0f)
                 .build()
         )
 
-        val metaBuilder = MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, displayArtist)
-            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, currentAlbum)
-            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs.coerceAtLeast(0L))
+        val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, displayArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs.coerceAtLeast(0L))
 
         cachedArtworkBitmap?.let { bmp ->
-            metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
         }
         mediaSession.setMetadata(metaBuilder.build())
 
         val notification = buildStickyNotification(displayArtist)
-        startForeground(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     private fun buildStickyNotification(displayArtist: String): Notification {
@@ -522,23 +542,41 @@ class LowervibeMediaService : Service() {
 
         val prevPending = serviceActionPendingIntent(ACTION_CMD_PREV, 11)
         val playPauseAction = if (isPlaying) {
-            NotificationCompat.Action(
-                android.R.drawable.ic_media_pause,
+            Notification.Action.Builder(
+                Icon.createWithResource(this, android.R.drawable.ic_media_pause),
                 "Pause",
                 serviceActionPendingIntent(ACTION_CMD_PAUSE, 12)
-            )
+            ).build()
         } else {
-            NotificationCompat.Action(
-                android.R.drawable.ic_media_play,
+            Notification.Action.Builder(
+                Icon.createWithResource(this, android.R.drawable.ic_media_play),
                 "Play",
                 serviceActionPendingIntent(ACTION_CMD_PLAY, 13)
-            )
+            ).build()
         }
         val nextPending = serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
 
+        val prevAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            "Previous",
+            prevPending
+        ).build()
+        val nextAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            "Next",
+            nextPending
+        ).build()
+
         val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        return builder
             .setContentTitle(currentTitle)
             .setContentText(displayArtist)
             .setSubText(if (isPlaying) "Playing" else "Tap Play to resume")
@@ -546,15 +584,14 @@ class LowervibeMediaService : Service() {
             .setColor(0xFFC6FF3D.toInt())
             .setLargeIcon(cachedArtworkBitmap ?: fallbackIcon)
             .setContentIntent(contentPendingIntent)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_media_previous, "Previous", prevPending)
+            .addAction(prevAction)
             .addAction(playPauseAction)
-            .addAction(android.R.drawable.ic_media_next, "Next", nextPending)
+            .addAction(nextAction)
             .setStyle(
-                MediaStyle()
+                Notification.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
