@@ -20,6 +20,7 @@ import { InitialLoader, LowerVibeWaveLoader } from './components/InitialLoader';
 import { LegalModals } from './components/LegalModals';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OnboardingModal } from './components/OnboardingModal';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { PromoSharePayload, ShareModal } from './components/ShareModal';
 import { TrackDetailDrawer } from './components/TrackDetailDrawer';
@@ -1406,6 +1407,7 @@ export default function App() {
                       <CrashRecoveryHandler />
                       <TapFeedbackLayer />
                       <InitialLoader />
+                      <AppUpdateModal />
                       <PwaInstallPrompt />
                       <LogoutConfirmModal />
                       <AppContent />

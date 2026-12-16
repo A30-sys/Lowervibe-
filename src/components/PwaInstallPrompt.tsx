@@ -61,7 +61,7 @@ export const PwaInstallPrompt: React.FC = () => {
     downloadUrl: null,
     mode: 'none',
     sizeBytes: null,
-    versionLabel: 'v2.0.0',
+    versionLabel: 'v2.1.0',
   });
   const [apkBlobUrl, setApkBlobUrl] = useState<string | null>(null);
   const [apkPreparing, setApkPreparing] = useState(false);
@@ -88,7 +88,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: data.downloadUrl,
             mode: 'direct',
             sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
-            versionLabel: 'v2.0.0',
+            versionLabel: 'v2.1.0',
           });
           return;
         }
@@ -108,7 +108,7 @@ export const PwaInstallPrompt: React.FC = () => {
           downloadUrl: '/downloads/lowervibe-v2.apk',
           mode: 'direct',
           sizeBytes: Number(head.headers.get('content-length') || 0) || null,
-          versionLabel: 'v2.0.0',
+          versionLabel: 'v2.1.0',
         });
         return;
       }
@@ -127,7 +127,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: '/downloads/lowervibe-v2.manifest.json',
             mode: 'chunked-manifest',
             sizeBytes: typeof manifest.sizeBytes === 'number' ? manifest.sizeBytes : null,
-            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.0.0',
+            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.1.0',
             manifest,
           });
           return;
@@ -148,7 +148,7 @@ export const PwaInstallPrompt: React.FC = () => {
           sizeBytes: Number(jsonHead.headers.get('content-length') || 0)
             ? Math.round(Number(jsonHead.headers.get('content-length') || 0) * 0.74)
             : null,
-          versionLabel: 'v2.0.0',
+          versionLabel: 'v2.1.0',
         });
         return;
       }
@@ -161,7 +161,7 @@ export const PwaInstallPrompt: React.FC = () => {
       downloadUrl: null,
       mode: 'none',
       sizeBytes: null,
-      versionLabel: 'v2.0.0',
+      versionLabel: 'v2.1.0',
     });
   }, []);
 

@@ -1130,16 +1130,20 @@ export const FullscreenPlayerModal: React.FC = () => {
                   }}
                   onPointerUp={(e) => {
                     e.stopPropagation();
-                    if (scrubPercent !== null && effectiveDuration > 0) {
-                      seekTo((scrubPercent / 100) * effectiveDuration);
+                    const pct = parseFloat(e.currentTarget.value);
+                    const finalPct = Number.isFinite(pct) ? pct : scrubPercent;
+                    if (finalPct !== null && effectiveDuration > 0) {
+                      seekTo((finalPct / 100) * effectiveDuration);
                     }
                     setScrubPercent(null);
                   }}
                   onPointerCancel={() => setScrubPercent(null)}
                   onTouchStart={(e) => e.stopPropagation()}
-                  onTouchEnd={() => {
-                    if (scrubPercent !== null && effectiveDuration > 0) {
-                      seekTo((scrubPercent / 100) * effectiveDuration);
+                  onTouchEnd={(e) => {
+                    const pct = parseFloat(e.currentTarget.value);
+                    const finalPct = Number.isFinite(pct) ? pct : scrubPercent;
+                    if (finalPct !== null && effectiveDuration > 0) {
+                      seekTo((finalPct / 100) * effectiveDuration);
                     }
                     setScrubPercent(null);
                   }}
@@ -1887,16 +1891,20 @@ export const FullscreenPlayerModal: React.FC = () => {
                     }}
                     onPointerUp={(e) => {
                       e.stopPropagation();
-                      if (scrubPercent !== null && effectiveDuration > 0) {
-                        seekTo((scrubPercent / 100) * effectiveDuration);
+                      const pct = parseFloat(e.currentTarget.value);
+                      const finalPct = Number.isFinite(pct) ? pct : scrubPercent;
+                      if (finalPct !== null && effectiveDuration > 0) {
+                        seekTo((finalPct / 100) * effectiveDuration);
                       }
                       setScrubPercent(null);
                     }}
                     onPointerCancel={() => setScrubPercent(null)}
                     onTouchStart={(e) => e.stopPropagation()}
-                    onTouchEnd={() => {
-                      if (scrubPercent !== null && effectiveDuration > 0) {
-                        seekTo((scrubPercent / 100) * effectiveDuration);
+                    onTouchEnd={(e) => {
+                      const pct = parseFloat(e.currentTarget.value);
+                      const finalPct = Number.isFinite(pct) ? pct : scrubPercent;
+                      if (finalPct !== null && effectiveDuration > 0) {
+                        seekTo((finalPct / 100) * effectiveDuration);
                       }
                       setScrubPercent(null);
                     }}

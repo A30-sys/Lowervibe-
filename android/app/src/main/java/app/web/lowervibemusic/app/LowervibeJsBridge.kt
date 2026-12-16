@@ -8,7 +8,10 @@ import android.webkit.JavascriptInterface
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
-    fun getAppVersion(): String = "2.0.0"
+    fun getAppVersion(): String = "2.1.0"
+
+    @JavascriptInterface
+    fun getVersionCode(): Int = 3
 
     private fun dispatchServiceIntent(intent: Intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -55,5 +58,20 @@ class LowervibeJsBridge(private val context: Context) {
     @JavascriptInterface
     fun requestNotificationPermission() {
         (context as? MainActivity)?.requestNotificationPermissionIfNeeded()
+    }
+
+    @JavascriptInterface
+    fun startInAppApkUpdate(manifestUrl: String, directApkUrl: String) {
+        LowervibeUpdateManager.startInAppUpdate(context, manifestUrl, directApkUrl)
+    }
+
+    @JavascriptInterface
+    fun cancelInAppApkUpdate() {
+        LowervibeUpdateManager.cancelUpdate(context)
+    }
+
+    @JavascriptInterface
+    fun getInAppUpdateState(): String {
+        return LowervibeUpdateManager.getStateJson()
     }
 }

@@ -96,7 +96,7 @@ class MainActivity : Activity() {
             host.endsWith(".googleapis.com")
     }
 
-    private fun buildCleanMobileChromeUserAgent(rawUa: String): String {
+    private fun buildCleanMobileChromeUserAgent(rawUa: String, includeAppSuffix: Boolean = true): String {
         val stripped = rawUa
             .replace("; wv)", ")")
             .replace("; wv;", ";")
@@ -104,7 +104,7 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return "$stripped LowervibeAndroidAPK/2.0"
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.1" else stripped
     }
 
     fun requestNotificationPermissionIfNeeded() {
@@ -528,7 +528,7 @@ class MainActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = true
                 setSupportMultipleWindows(true)
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                userAgentString = buildCleanMobileChromeUserAgent(userAgentString)
+                userAgentString = buildCleanMobileChromeUserAgent(userAgentString, includeAppSuffix = false)
             }
         }
 
@@ -662,10 +662,25 @@ class MainActivity : Activity() {
         }
     }
 
+    fun emitUpdateProgressToJs(payloadJson: String) {
+        if (!::webView.isInitialized) return
+        val js = "window.__lvOnNativeUpdateState && window.__lvOnNativeUpdateState(${JSONObject.quote(payloadJson)});"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        LowervibeUpdateManager.attachActivity(this)
+        LowervibeUpdateManager.resumePendingInstallIfReady(this)
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "UnspecifiedRegisterReceiverFlag")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isUiAlive = true
+        LowervibeUpdateManager.attachActivity(this)
 
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0A0B0A"))

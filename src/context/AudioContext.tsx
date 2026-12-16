@@ -2174,7 +2174,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
       const nowMs = Date.now();
       const batterySaverOn = getIsBatterySaverActive();
-      const effectiveDur = dur > 0 ? Math.round(dur) : durationRef.current;
+      const effectiveDur = dur > 0 ? dur : durationRef.current;
 
       // In Battery Saver mode, throttle external store UI updates to ~1Hz while keeping play counting accurate
       if (
@@ -2924,6 +2924,32 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audioEngine.seek(clamped);
     updatePinnedPlayerPosition(clamped, activeDur, true);
     syncMediaSessionPositionState(clamped, activeDur, playbackRate);
+    if (currentTrack) {
+      const safeArtwork =
+        currentTrack.coverArt && !currentTrack.coverArt.startsWith('data:')
+          ? currentTrack.coverArt
+          : '/icons/pwa-192x192.png';
+      const baseLabel = currentTrack.recordLabel?.trim() || currentTrack.genre?.trim();
+      const albumLabel = baseLabel
+        ? baseLabel.toLowerCase().includes('lowervibe')
+          ? baseLabel
+          : `${baseLabel} · LOWERVIBE`
+        : 'LOWERVIBE Music';
+      syncNativeAndroidTrackState({
+        trackId: currentTrack.id,
+        title: currentTrack.title || 'Untitled Track',
+        artist: currentTrack.artistName || 'LOWERVIBE Artist',
+        album: albumLabel,
+        artworkUrl: safeArtwork,
+        audioUrl: currentTrack.audioUrl,
+        isPlaying,
+        isClosed: false,
+        positionMs: Math.round(clamped * 1000),
+        durationMs: Math.round(activeDur * 1000),
+        isLiked: isTrackLikedByUser(currentTrack, currentUser),
+        repeatMode: repeatModeRef.current,
+      });
+    }
   };
 
   const setVolume = (val: number) => {
@@ -3124,9 +3150,27 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const toggleActiveTrackLike = () => {
-    if (currentTrack?.id) {
-      toggleLikeTrack(currentTrack.id);
+    if (!currentTrack?.id) return;
+    if (!currentUser) {
+      syncNativeAndroidTrackState({
+        trackId: currentTrack.id,
+        title: currentTrack.title || 'Untitled Track',
+        artist: currentTrack.artistName || 'LOWERVIBE Artist',
+        album: currentTrack.recordLabel?.trim() || currentTrack.genre?.trim() || 'LOWERVIBE Music',
+        artworkUrl:
+          currentTrack.coverArt && !currentTrack.coverArt.startsWith('data:')
+            ? currentTrack.coverArt
+            : '/icons/pwa-192x192.png',
+        audioUrl: currentTrack.audioUrl,
+        isPlaying,
+        isClosed: false,
+        positionMs: Math.round(currentTimeRef.current * 1000),
+        durationMs: Math.round((durationRef.current || currentTrack.durationSeconds || 0) * 1000),
+        isLiked: false,
+        repeatMode: repeatModeRef.current,
+      });
     }
+    toggleLikeTrack(currentTrack.id);
   };
 
   const mediaControlRef = useRef({
@@ -3346,7 +3390,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       : lastRecent?.duration || effectiveTrack.durationSeconds || 0;
 
     const nativeLyricsLines = (() => {
-      const src = effectiveTrack.lyrics ? parseLrc(effectiveTrack.lyrics) : null;
+      const src =
+        activeTrackLyrics?.parsed?.isSynced
+          ? activeTrackLyrics.parsed
+          : effectiveTrack.lyrics
+          ? parseLrc(effectiveTrack.lyrics)
+          : null;
       if (!src?.isSynced || src.lines.length === 0) return undefined;
       return src.lines
         .filter((line) => line.text?.trim() && !isInstrumentalLyricText(line.text))

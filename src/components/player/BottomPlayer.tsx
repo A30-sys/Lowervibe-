@@ -638,6 +638,18 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     finishScrub(null, e.pointerId, false);
   };
 
+  useEffect(() => {
+    const clearStuckScrub = () => {
+      if (activePointerIdRef.current !== null) {
+        activePointerIdRef.current = null;
+        setIsScrubbing(false);
+        setScrubTime(null);
+      }
+    };
+    window.addEventListener('blur', clearStuckScrub);
+    return () => window.removeEventListener('blur', clearStuckScrub);
+  }, []);
+
   const handleScrubKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (effectiveDuration <= 0) return;
     const step = 5;

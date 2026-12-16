@@ -20,6 +20,12 @@ export interface NativeScannedAudioItem {
   playbackUrl: string;
 }
 
+export interface NativeUpdateProgress {
+  stage: 'idle' | 'downloading' | 'verifying' | 'permission_needed' | 'installing' | 'error';
+  percent: number;
+  message: string;
+}
+
 export interface LowervibeAndroidNativeInterface {
   syncTrackState?: (payloadJson: string) => void;
   updateLockScreenLyrics?: (title: string, artist: string, lyricLine: string) => void;
@@ -32,6 +38,10 @@ export interface LowervibeAndroidNativeInterface {
   requestAndScanDeviceAudio?: () => void;
   requestNotificationPermission?: () => void;
   getAppVersion?: () => string;
+  getVersionCode?: () => number;
+  startInAppApkUpdate?: (manifestUrl: string, directApkUrl: string) => void;
+  cancelInAppApkUpdate?: () => void;
+  getInAppUpdateState?: () => string;
 }
 
 declare global {
@@ -40,12 +50,100 @@ declare global {
     __lvOnNativeMediaCommand?: (command: string, extra?: string) => void;
     __lvOnNativeAudioScanResult?: (itemsJson: string) => void;
     __lvOnNativeAudioScanDenied?: (reason?: string) => void;
+    __lvOnNativeUpdateState?: (payloadJson: string) => void;
   }
 }
 
 export function isRunningInsideNativeAndroidApk(): boolean {
   if (typeof window === 'undefined') return false;
   return Boolean(window.LowervibeAndroid);
+}
+
+export function getInstalledNativeAppVersionName(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const v = window.LowervibeAndroid?.getAppVersion?.();
+    return typeof v === 'string' && v.trim() ? v.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getInstalledNativeAppVersionCode(): number | null {
+  if (typeof window === 'undefined' || !window.LowervibeAndroid) return null;
+  try {
+    const code = window.LowervibeAndroid.getVersionCode?.();
+    if (typeof code === 'number' && Number.isFinite(code) && code > 0) {
+      return code;
+    }
+    // Earlier v2.0.0 APK builds exposed getAppVersion() without getVersionCode()
+    const versionStr = window.LowervibeAndroid.getAppVersion?.();
+    if (versionStr && versionStr.startsWith('2.0')) return 2;
+    return 1;
+  } catch {
+    return 2;
+  }
+}
+
+export function hasNativeInAppApkUpdater(): boolean {
+  if (typeof window === 'undefined') return false;
+  return typeof window.LowervibeAndroid?.startInAppApkUpdate === 'function';
+}
+
+export function startNativeInAppApkUpdate(manifestUrl: string, directApkUrl: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.startInAppApkUpdate;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid, manifestUrl, directApkUrl);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function cancelNativeInAppApkUpdate(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.LowervibeAndroid?.cancelInAppApkUpdate?.();
+  } catch {}
+}
+
+export function readNativeInAppUpdateState(): NativeUpdateProgress | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.LowervibeAndroid?.getInAppUpdateState?.();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<NativeUpdateProgress>;
+    return {
+      stage: parsed.stage || 'idle',
+      percent: Number.isFinite(parsed.percent) ? Number(parsed.percent) : 0,
+      message: String(parsed.message || ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeNativeUpdateState(
+  handler: (state: NativeUpdateProgress) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prev = window.__lvOnNativeUpdateState;
+  window.__lvOnNativeUpdateState = (payloadJson: string) => {
+    try {
+      const parsed = JSON.parse(payloadJson) as Partial<NativeUpdateProgress>;
+      handler({
+        stage: parsed.stage || 'idle',
+        percent: Number.isFinite(parsed.percent) ? Number(parsed.percent) : 0,
+        message: String(parsed.message || ''),
+      });
+    } catch {}
+    prev?.(payloadJson);
+  };
+  return () => {
+    window.__lvOnNativeUpdateState = prev;
+  };
 }
 
 export function requestNativeAndroidNotificationPermission(): void {

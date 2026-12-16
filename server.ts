@@ -7229,10 +7229,18 @@ async function startServer() {
       ok: true,
       available: Boolean(builtApk || hasExternal),
       downloadUrl: builtApk ? '/downloads/lowervibe-v2.apk' : hasExternal ? externalUrl : null,
+      manifestUrl: '/downloads/lowervibe-v2.manifest.json',
       filename: 'LOWERVIBE-v2.apk',
-      version: '2.0.0',
+      version: '2.1.0',
+      versionCode: 3,
       packageName: 'app.web.lowervibemusic.app',
       sizeBytes: builtApk ? builtApk.sizeBytes : null,
+      releaseNotes: [
+        'Smooth player duration bar & touch scrubbing without freezes.',
+        'Like & Repeat buttons directly on the device notification popup.',
+        'One-tap background APK updater with automatic install & app relaunch.',
+        'Seamless trusted Google Sign-In flow inside the app.',
+      ],
       source: builtApk ? 'local' : hasExternal ? 'external' : 'unbuilt',
       buildWorkflowPath: '.github/workflows/build-android-apk.yml',
       reason:
@@ -7290,6 +7298,33 @@ async function startServer() {
       sizeBytes: apkBytes.length,
       base64: apkBytes.toString('base64'),
     });
+  });
+
+  app.get('/downloads/lowervibe-v2.manifest.json', (_req, res) => {
+    const manifestPath = path.resolve(__dirname, 'dist', 'downloads', 'lowervibe-v2.manifest.json');
+    if (fs.existsSync(manifestPath)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(manifestPath);
+      return;
+    }
+    res.status(404).json({ ok: false, available: false });
+  });
+
+  app.get('/downloads/chunks/:part', (req, res) => {
+    const safePart = path.basename(String(req.params.part || ''));
+    if (!/^part-\d+\.json$/.test(safePart)) {
+      res.status(400).json({ ok: false, error: 'Invalid chunk name' });
+      return;
+    }
+    const chunkPath = path.resolve(__dirname, 'dist', 'downloads', 'chunks', safePart);
+    if (fs.existsSync(chunkPath)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.sendFile(chunkPath);
+      return;
+    }
+    res.status(404).json({ ok: false, available: false });
   });
 
   // 5. Dynamic SEO / OpenGraph SSR pre-injection for Track, Artist, Charts, Short & Legacy Query Pages + Vite / Production serving
