@@ -7266,6 +7266,32 @@ async function startServer() {
     });
   });
 
+  app.get('/downloads/lowervibe-v2.json', (_req, res) => {
+    const distJson = path.resolve(__dirname, 'dist', 'downloads', 'lowervibe-v2.json');
+    if (fs.existsSync(distJson)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.sendFile(distJson);
+      return;
+    }
+    const builtApk = resolveBuiltAndroidApk();
+    if (!builtApk) {
+      res.status(404).json({ ok: false, available: false });
+      return;
+    }
+    const apkBytes = fs.readFileSync(builtApk.filePath);
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).json({
+      filename: 'LOWERVIBE-v2.apk',
+      version: '2.0.0',
+      packageName: 'app.web.lowervibemusic.app',
+      mimeType: 'application/vnd.android.package-archive',
+      sizeBytes: apkBytes.length,
+      base64: apkBytes.toString('base64'),
+    });
+  });
+
   // 5. Dynamic SEO / OpenGraph SSR pre-injection for Track, Artist, Charts, Short & Legacy Query Pages + Vite / Production serving
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

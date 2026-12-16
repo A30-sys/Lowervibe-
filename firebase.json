@@ -8,7 +8,9 @@
       "**/.*",
       "**/node_modules/**",
       "assets/aistudio/Screenshot_*",
-      "**/Screenshot_*"
+      "**/Screenshot_*",
+      "**/*.apk",
+      "downloads/*.apk"
     ],
     "rewrites": [
       {
@@ -89,6 +91,19 @@
           {
             "key": "Cache-Control",
             "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/downloads/*.json",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300"
           }
         ]
       },

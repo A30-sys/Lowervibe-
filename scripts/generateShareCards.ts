@@ -962,6 +962,32 @@ async function main() {
     .join('\n')}\n</urlset>\n`;
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 
+  // 6. Generate Spark-safe downloadable APK package JSON alongside public/downloads/lowervibe-v2.apk
+  const apkSourcePath = path.join(ROOT_DIR, 'public', 'downloads', 'lowervibe-v2.apk');
+  if (fs.existsSync(apkSourcePath)) {
+    const apkBytes = fs.readFileSync(apkSourcePath);
+    if (apkBytes.length > 1024) {
+      const distDownloadsDir = path.join(DIST_DIR, 'downloads');
+      fs.mkdirSync(distDownloadsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(distDownloadsDir, 'lowervibe-v2.json'),
+        JSON.stringify({
+          filename: 'LOWERVIBE-v2.apk',
+          version: '2.0.0',
+          packageName: 'app.web.lowervibemusic.app',
+          mimeType: 'application/vnd.android.package-archive',
+          sizeBytes: apkBytes.length,
+          base64: apkBytes.toString('base64'),
+        }),
+        'utf8'
+      );
+      const copiedDistApk = path.join(distDownloadsDir, 'lowervibe-v2.apk');
+      if (fs.existsSync(copiedDistApk)) {
+        fs.unlinkSync(copiedDistApk);
+      }
+    }
+  }
+
   console.log(
     `[generateShareCards] Generated ${trackCardsGenerated} track cards, ${artistCardsGenerated} artist cards, ${albumCardsGenerated} album cards, /charts, /about, and /brownjnr in dist/.`
   );

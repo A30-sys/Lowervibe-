@@ -59,9 +59,19 @@ export const PwaInstallPrompt: React.FC = () => {
     checked: boolean;
     available: boolean;
     downloadUrl: string | null;
+    mode: 'direct' | 'json-blob' | 'none';
     sizeBytes: number | null;
     reason?: string | null;
-  }>({ checked: false, available: false, downloadUrl: null, sizeBytes: null, reason: null });
+  }>({
+    checked: false,
+    available: false,
+    downloadUrl: null,
+    mode: 'none',
+    sizeBytes: null,
+    reason: null,
+  });
+  const [apkBlobUrl, setApkBlobUrl] = useState<string | null>(null);
+  const [apkPreparing, setApkPreparing] = useState(false);
   const isNativeApk = isRunningInsideNativeAndroidApk();
 
   const isApprovedArtist = Boolean(
@@ -89,14 +99,17 @@ export const PwaInstallPrompt: React.FC = () => {
             reason?: string | null;
           };
           if (!active) return;
-          setApkInfo({
-            checked: true,
-            available: Boolean(data.available && data.downloadUrl),
-            downloadUrl: data.downloadUrl || null,
-            sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
-            reason: data.reason || null,
-          });
-          return;
+          if (data.available && data.downloadUrl) {
+            setApkInfo({
+              checked: true,
+              available: true,
+              downloadUrl: data.downloadUrl,
+              mode: 'direct',
+              sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
+              reason: data.reason || null,
+            });
+            return;
+          }
         }
       } catch {}
 
@@ -105,32 +118,97 @@ export const PwaInstallPrompt: React.FC = () => {
         const ct = (head.headers.get('content-type') || '').toLowerCase();
         const isBinaryApk =
           head.ok && !ct.includes('text/html') && !ct.includes('application/json');
-        if (!active) return;
-        setApkInfo({
-          checked: true,
-          available: isBinaryApk,
-          downloadUrl: isBinaryApk ? '/downloads/lowervibe-v2.apk' : null,
-          sizeBytes: Number(head.headers.get('content-length') || 0) || null,
-          reason: isBinaryApk
-            ? null
-            : 'Compile the Android APK using the GitHub Actions workflow (.github/workflows/build-android-apk.yml) to enable direct .apk downloads.',
-        });
-      } catch {
-        if (!active) return;
-        setApkInfo({
-          checked: true,
-          available: false,
-          downloadUrl: null,
-          sizeBytes: null,
-          reason: null,
-        });
-      }
+        if (isBinaryApk) {
+          if (!active) return;
+          setApkInfo({
+            checked: true,
+            available: true,
+            downloadUrl: '/downloads/lowervibe-v2.apk',
+            mode: 'direct',
+            sizeBytes: Number(head.headers.get('content-length') || 0) || null,
+            reason: null,
+          });
+          return;
+        }
+      } catch {}
+
+      try {
+        const jsonHead = await fetch('/downloads/lowervibe-v2.json', { method: 'HEAD' });
+        const jct = (jsonHead.headers.get('content-type') || '').toLowerCase();
+        if (jsonHead.ok && jct.includes('application/json')) {
+          if (!active) return;
+          setApkInfo({
+            checked: true,
+            available: true,
+            downloadUrl: '/downloads/lowervibe-v2.json',
+            mode: 'json-blob',
+            sizeBytes: Number(jsonHead.headers.get('content-length') || 0)
+              ? Math.round(Number(jsonHead.headers.get('content-length') || 0) * 0.74)
+              : null,
+            reason: null,
+          });
+          return;
+        }
+      } catch {}
+
+      if (!active) return;
+      setApkInfo({
+        checked: true,
+        available: false,
+        downloadUrl: null,
+        mode: 'none',
+        sizeBytes: null,
+        reason: null,
+      });
     };
     void probeApk();
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!showGuideSheet || apkInfo.mode !== 'json-blob' || !apkInfo.downloadUrl || apkBlobUrl) {
+      return;
+    }
+    let cancelled = false;
+    setApkPreparing(true);
+    fetch(apkInfo.downloadUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { base64?: string; sizeBytes?: number } | null) => {
+        if (cancelled || !payload?.base64) return;
+        const binStr = atob(payload.base64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i += 1) {
+          bytes[i] = binStr.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: 'application/vnd.android.package-archive' });
+        const objectUrl = URL.createObjectURL(blob);
+        setApkBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return objectUrl;
+        });
+        if (typeof payload.sizeBytes === 'number') {
+          setApkInfo((prev) => ({ ...prev, sizeBytes: payload.sizeBytes || prev.sizeBytes }));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setApkPreparing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showGuideSheet, apkInfo.mode, apkInfo.downloadUrl, apkBlobUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (apkBlobUrl) {
+        URL.revokeObjectURL(apkBlobUrl);
+      }
+    };
+  }, [apkBlobUrl]);
 
   useEffect(() => {
     const handleOpenInstallModal = (e: Event) => {
@@ -666,28 +744,51 @@ export const PwaInstallPrompt: React.FC = () => {
                         </p>
                         {apkInfo.available && apkInfo.downloadUrl && (
                           <>
-                            <a
-                              href={apkInfo.downloadUrl}
-                              download="LOWERVIBE-v2.apk"
-                              onClick={() => {
-                                triggerHaptic('confirm');
-                                void requestDeviceAlertsIfSupported();
-                                showToast(
-                                  isNy
-                                    ? 'LOWERVIBE-v2.apk ikutsitsidwa — tsegulani kuti muike!'
-                                    : 'Downloading LOWERVIBE-v2.apk — open it when finished to install!',
-                                  'success'
-                                );
-                              }}
-                              className="w-full min-h-[46px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center justify-center gap-2 hover:brightness-95 transition shadow-sm"
-                            >
-                              <Download className="w-4 h-4 shrink-0" />
-                              <span>
-                                {isNy
-                                  ? 'Tsitsani LOWERVIBE-v2.apk (Yaulere)'
-                                  : 'Download LOWERVIBE-v2.apk (Free)'}
-                              </span>
-                            </a>
+                            {apkInfo.mode === 'json-blob' && !apkBlobUrl ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="w-full min-h-[46px] px-4 rounded-xl bg-[var(--accent)]/80 text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center justify-center gap-2 opacity-80"
+                              >
+                                <Download className="w-4 h-4 shrink-0 animate-pulse" />
+                                <span>
+                                  {apkPreparing
+                                    ? isNy
+                                      ? 'Ikukonzekera APK...'
+                                      : 'Preparing LOWERVIBE-v2.apk...'
+                                    : isNy
+                                    ? 'Tsitsani LOWERVIBE-v2.apk (Yaulere)'
+                                    : 'Download LOWERVIBE-v2.apk (Free)'}
+                                </span>
+                              </button>
+                            ) : (
+                              <a
+                                href={
+                                  apkInfo.mode === 'json-blob' && apkBlobUrl
+                                    ? apkBlobUrl
+                                    : apkInfo.downloadUrl
+                                }
+                                download="LOWERVIBE-v2.apk"
+                                onClick={() => {
+                                  triggerHaptic('confirm');
+                                  void requestDeviceAlertsIfSupported();
+                                  showToast(
+                                    isNy
+                                      ? 'LOWERVIBE-v2.apk ikutsitsidwa — tsegulani kuti muike!'
+                                      : 'Downloading LOWERVIBE-v2.apk — open it when finished to install!',
+                                    'success'
+                                  );
+                                }}
+                                className="w-full min-h-[46px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center justify-center gap-2 hover:brightness-95 transition shadow-sm"
+                              >
+                                <Download className="w-4 h-4 shrink-0" />
+                                <span>
+                                  {isNy
+                                    ? 'Tsitsani LOWERVIBE-v2.apk (Yaulere)'
+                                    : 'Download LOWERVIBE-v2.apk (Free)'}
+                                </span>
+                              </a>
+                            )}
                             <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px] pt-0.5">
                               <li>
                                 {isNy
@@ -813,18 +914,33 @@ export const PwaInstallPrompt: React.FC = () => {
 
                   {platformTab === 'android' ? (
                     targetApp === 'main' && apkInfo.available && apkInfo.downloadUrl ? (
-                      <a
-                        href={apkInfo.downloadUrl}
-                        download="LOWERVIBE-v2.apk"
-                        onClick={() => {
-                          triggerHaptic('confirm');
-                          void requestDeviceAlertsIfSupported();
-                        }}
-                        className="flex-1 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>{isNy ? 'Tsitsani APK' : 'Download APK'}</span>
-                      </a>
+                      apkInfo.mode === 'json-blob' && !apkBlobUrl ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="flex-1 py-3 rounded-xl bg-[var(--accent)]/80 text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 min-h-[44px]"
+                        >
+                          <Download className="w-4 h-4 animate-pulse" />
+                          <span>{isNy ? 'Ikukonzekera...' : 'Preparing...'}</span>
+                        </button>
+                      ) : (
+                        <a
+                          href={
+                            apkInfo.mode === 'json-blob' && apkBlobUrl
+                              ? apkBlobUrl
+                              : apkInfo.downloadUrl
+                          }
+                          download="LOWERVIBE-v2.apk"
+                          onClick={() => {
+                            triggerHaptic('confirm');
+                            void requestDeviceAlertsIfSupported();
+                          }}
+                          className="flex-1 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>{isNy ? 'Tsitsani APK' : 'Download APK'}</span>
+                        </a>
+                      )
                     ) : (
                       <button
                         type="button"

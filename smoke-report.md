@@ -1,8 +1,8 @@
 # LOWERVIBE End-to-End Smoke Test Report
 
-**Execution Date**: 2026-12-16T21:10:06.705Z  
+**Execution Date**: 2026-12-16T21:39:44.846Z  
 **Target Environment**: http://localhost:3000  
-**Total Run Duration**: 54018ms  
+**Total Run Duration**: 52603ms  
 **Overall Status**: 🟢 100% PASSED
 
 ---
@@ -11,14 +11,14 @@
 
 | Test Step | Expected Specification | Actual Observation | Latency | Status |
 | :--- | :--- | :--- | :---: | :---: |
-| **Initial Load & Brand Identity** | Title includes LOWERVIBE and logo is visible | Title: "LOWERVIBE — Stream Independent African Music", Wordmark visible: true | 4406ms | **PASS ✅** |
-| **Audio Playback & Bottom Player** | Track play action succeeds and persistent player renders | Play clicked: true, Bottom player active: true | 24188ms | **PASS ✅** |
-| **Search & Typo-Tolerant Frequency Filter** | Search page renders with query "ambient" and relevant tracks/artists | Search input and query rendered: true | 3528ms | **PASS ✅** |
-| **Artist Public Profile Deep Link (/artists/crispy-malawi)** | Artist route renders cleanly (profile or graceful recovery state) | Route content rendered: true (1224 chars) | 2998ms | **PASS ✅** |
-| **Track Public Page Deep Link (/tracks/track-matawale)** | Track route renders cleanly (factsheet or graceful recovery state) | Track view rendered: true (690 chars) | 2043ms | **PASS ✅** |
-| **Instant Theme Switching (Dark / Light Mode)** | document.documentElement toggles classes with zero reload or FOUC | Theme toggling verified: true | 10731ms | **PASS ✅** |
-| **Real Auth Gate & Session Boundary** | Gated interactions prompt instant Auth Modal with context reason | Auth gate rendered: true | 3217ms | **PASS ✅** |
-| **Full-Stack Server Endpoints (/health, /api/status)** | Health and api/status endpoints return 200 OK with service metadata | Health: 200, Status: 200 (LOWERVIBE Audio Engine) | 139ms | **PASS ✅** |
+| **Initial Load & Brand Identity** | Title includes LOWERVIBE and logo is visible | Title: "LOWERVIBE — Stream Independent African Music", Wordmark visible: true | 3106ms | **PASS ✅** |
+| **Audio Playback & Bottom Player** | Track play action succeeds and persistent player renders | Play clicked: true, Bottom player active: true | 25151ms | **PASS ✅** |
+| **Search & Typo-Tolerant Frequency Filter** | Search page renders with query "ambient" and relevant tracks/artists | Search input and query rendered: true | 4181ms | **PASS ✅** |
+| **Artist Public Profile Deep Link (/artists/crispy-malawi)** | Artist route renders cleanly (profile or graceful recovery state) | Route content rendered: true (1222 chars) | 3390ms | **PASS ✅** |
+| **Track Public Page Deep Link (/tracks/track-matawale)** | Track route renders cleanly (factsheet or graceful recovery state) | Track view rendered: true (688 chars) | 2472ms | **PASS ✅** |
+| **Instant Theme Switching (Dark / Light Mode)** | document.documentElement toggles classes with zero reload or FOUC | Theme toggling verified: true | 11130ms | **PASS ✅** |
+| **Real Auth Gate & Session Boundary** | Gated interactions prompt instant Auth Modal with context reason | Auth gate rendered: true | 2571ms | **PASS ✅** |
+| **Full-Stack Server Endpoints (/health, /api/status)** | Health and api/status endpoints return 200 OK with service metadata | Health: 200, Status: 200 (LOWERVIBE Audio Engine) | 114ms | **PASS ✅** |
 | **Console Purity & Zero Runtime Errors** | 0 unhandled browser console errors | 0 console errors logged | 10ms | **PASS ✅** |
 
 ---
