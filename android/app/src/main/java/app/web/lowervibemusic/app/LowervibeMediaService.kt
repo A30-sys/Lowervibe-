@@ -21,6 +21,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -47,6 +48,10 @@ class LowervibeMediaService : Service() {
         const val ACTION_CMD_PAUSE = "app.web.lowervibemusic.action.PAUSE"
         const val ACTION_CMD_NEXT = "app.web.lowervibemusic.action.NEXT"
         const val ACTION_CMD_PREV = "app.web.lowervibemusic.action.PREV"
+        const val ACTION_CMD_LIKE = "app.web.lowervibemusic.action.LIKE"
+        const val ACTION_CMD_REPEAT = "app.web.lowervibemusic.action.REPEAT"
+        const val CUSTOM_ACTION_LIKE = "app.web.lowervibemusic.custom.LIKE"
+        const val CUSTOM_ACTION_REPEAT = "app.web.lowervibemusic.custom.REPEAT"
         const val ACTION_NATIVE_COMMAND_BROADCAST = "app.web.lowervibemusic.NATIVE_MEDIA_CMD"
 
         const val EXTRA_PAYLOAD_JSON = "payload_json"
@@ -76,6 +81,8 @@ class LowervibeMediaService : Service() {
     private var currentPositionMs: Long = 0L
     private var currentDurationMs: Long = 0L
     private var isPlaying: Boolean = false
+    private var isLiked: Boolean = false
+    private var repeatMode: String = "off"
     private data class NativeLyricLine(val timeMs: Long, val text: String)
 
     private var currentLockLyric: String = ""
@@ -125,6 +132,13 @@ class LowervibeMediaService : Service() {
 
                 override fun onSkipToPrevious() {
                     handlePrevCommand()
+                }
+
+                override fun onCustomAction(action: String, extras: Bundle?) {
+                    when (action) {
+                        CUSTOM_ACTION_LIKE -> handleLikeCommand()
+                        CUSTOM_ACTION_REPEAT -> handleRepeatCommand()
+                    }
                 }
 
                 override fun onSeekTo(pos: Long) {
@@ -187,6 +201,8 @@ class LowervibeMediaService : Service() {
             ACTION_CMD_PAUSE -> handlePauseCommand()
             ACTION_CMD_NEXT -> handleNextCommand()
             ACTION_CMD_PREV -> handlePrevCommand()
+            ACTION_CMD_LIKE -> handleLikeCommand()
+            ACTION_CMD_REPEAT -> handleRepeatCommand()
             else -> updateMediaSessionAndNotification()
         }
 
@@ -267,6 +283,16 @@ class LowervibeMediaService : Service() {
             val playing = json.optBoolean("isPlaying", isPlaying)
             val lyric = json.optString("lyricLine", "")
             val rawLyricsArr = json.optJSONArray("lyricsLines")
+
+            if (json.has("isLiked")) {
+                isLiked = json.optBoolean("isLiked", isLiked)
+            }
+            if (json.has("repeatMode")) {
+                val nextRepeat = json.optString("repeatMode", repeatMode)
+                if (nextRepeat == "off" || nextRepeat == "all" || nextRepeat == "one") {
+                    repeatMode = nextRepeat
+                }
+            }
 
             val trackChanged = newTrackId.isNotBlank() && newTrackId != currentTrackId
             currentTrackId = newTrackId
@@ -373,6 +399,24 @@ class LowervibeMediaService : Service() {
         updateMediaSessionAndNotification()
     }
 
+    private fun handleLikeCommand() {
+        isLiked = !isLiked
+        savePrefs()
+        sendCommandToUi("like", if (isLiked) "1" else "0")
+        updateMediaSessionAndNotification()
+    }
+
+    private fun handleRepeatCommand() {
+        repeatMode = when (repeatMode) {
+            "off" -> "all"
+            "all" -> "one"
+            else -> "off"
+        }
+        savePrefs()
+        sendCommandToUi("repeat", repeatMode)
+        updateMediaSessionAndNotification()
+    }
+
     private fun startOrResumeNativePlayer(url: String, seekPosMs: Long) {
         requestAudioFocus()
         runCatching {
@@ -414,6 +458,19 @@ class LowervibeMediaService : Service() {
                 updateMediaSessionAndNotification()
             }
             mp.setOnCompletionListener {
+                if (repeatMode == "one") {
+                    currentPositionMs = 0L
+                    positionAnchorTrackMs = 0L
+                    positionAnchorElapsedMs = SystemClock.elapsedRealtime()
+                    runCatching {
+                        mp.seekTo(0)
+                        mp.start()
+                    }
+                    restartLyricTicker()
+                    savePrefs()
+                    updateMediaSessionAndNotification()
+                    return@setOnCompletionListener
+                }
                 isPlaying = false
                 currentPositionMs = 0L
                 mainHandler.removeCallbacks(lyricTickerRunnable)
@@ -479,6 +536,22 @@ class LowervibeMediaService : Service() {
         sendBroadcast(intent)
     }
 
+    private fun repeatDrawableRes(): Int {
+        return when (repeatMode) {
+            "one" -> R.drawable.ic_media_repeat_one
+            "all" -> R.drawable.ic_media_repeat_all
+            else -> R.drawable.ic_media_repeat_off
+        }
+    }
+
+    private fun repeatLabel(): String {
+        return when (repeatMode) {
+            "one" -> "Repeat One"
+            "all" -> "Repeat All"
+            else -> "Repeat"
+        }
+    }
+
     private fun updateMediaSessionAndNotification() {
         val displayArtist = if (isPlaying && currentLockLyric.isNotBlank()) {
             "♪ $currentLockLyric"
@@ -494,12 +567,16 @@ class LowervibeMediaService : Service() {
             PlaybackState.ACTION_SKIP_TO_PREVIOUS or
             PlaybackState.ACTION_SEEK_TO
 
-        mediaSession.setPlaybackState(
-            PlaybackState.Builder()
-                .setActions(actions)
-                .setState(state, currentPositionMs, 1.0f)
-                .build()
-        )
+        val likeIconRes = if (isLiked) R.drawable.ic_media_heart_filled else R.drawable.ic_media_heart_outline
+        val likeLabel = if (isLiked) "Liked" else "Like"
+
+        val playbackStateBuilder = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, currentPositionMs, 1.0f)
+            .addCustomAction(CUSTOM_ACTION_LIKE, likeLabel, likeIconRes)
+            .addCustomAction(CUSTOM_ACTION_REPEAT, repeatLabel(), repeatDrawableRes())
+
+        mediaSession.setPlaybackState(playbackStateBuilder.build())
 
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
@@ -512,7 +589,7 @@ class LowervibeMediaService : Service() {
         }
         mediaSession.setMetadata(metaBuilder.build())
 
-        val notification = buildStickyNotification(displayArtist)
+        val notification = buildStickyNotification(displayArtist, likeIconRes, likeLabel)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -520,7 +597,11 @@ class LowervibeMediaService : Service() {
         }
     }
 
-    private fun buildStickyNotification(displayArtist: String): Notification {
+    private fun buildStickyNotification(
+        displayArtist: String,
+        likeIconRes: Int,
+        likeLabel: String
+    ): Notification {
         val resumeUriBuilder = Uri.parse("https://lowervibemusic.web.app/?pwa=main").buildUpon()
         if (!isPlaying && currentTrackId.isNotBlank()) {
             resumeUriBuilder
@@ -540,31 +621,42 @@ class LowervibeMediaService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val prevPending = serviceActionPendingIntent(ACTION_CMD_PREV, 11)
+        val likeAction = Notification.Action.Builder(
+            Icon.createWithResource(this, likeIconRes),
+            likeLabel,
+            serviceActionPendingIntent(ACTION_CMD_LIKE, 15)
+        ).build()
+
+        val prevAction = Notification.Action.Builder(
+            Icon.createWithResource(this, R.drawable.ic_media_prev),
+            "Previous",
+            serviceActionPendingIntent(ACTION_CMD_PREV, 11)
+        ).build()
+
         val playPauseAction = if (isPlaying) {
             Notification.Action.Builder(
-                Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                Icon.createWithResource(this, R.drawable.ic_media_pause),
                 "Pause",
                 serviceActionPendingIntent(ACTION_CMD_PAUSE, 12)
             ).build()
         } else {
             Notification.Action.Builder(
-                Icon.createWithResource(this, android.R.drawable.ic_media_play),
+                Icon.createWithResource(this, R.drawable.ic_media_play),
                 "Play",
                 serviceActionPendingIntent(ACTION_CMD_PLAY, 13)
             ).build()
         }
-        val nextPending = serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
 
-        val prevAction = Notification.Action.Builder(
-            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
-            "Previous",
-            prevPending
-        ).build()
         val nextAction = Notification.Action.Builder(
-            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            Icon.createWithResource(this, R.drawable.ic_media_next),
             "Next",
-            nextPending
+            serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
+        ).build()
+
+        val repeatAction = Notification.Action.Builder(
+            Icon.createWithResource(this, repeatDrawableRes()),
+            repeatLabel(),
+            serviceActionPendingIntent(ACTION_CMD_REPEAT, 16)
         ).build()
 
         val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
@@ -587,13 +679,15 @@ class LowervibeMediaService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .addAction(likeAction)
             .addAction(prevAction)
             .addAction(playPauseAction)
             .addAction(nextAction)
+            .addAction(repeatAction)
             .setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
+                    .setShowActionsInCompactView(1, 2, 3)
             )
             .build()
     }
@@ -658,6 +752,8 @@ class LowervibeMediaService : Service() {
             .putString("audioUrl", currentAudioUrl)
             .putLong("positionMs", currentPositionMs)
             .putLong("durationMs", currentDurationMs)
+            .putBoolean("isLiked", isLiked)
+            .putString("repeatMode", repeatMode)
             .apply()
     }
 
@@ -672,6 +768,8 @@ class LowervibeMediaService : Service() {
             currentAudioUrl = prefs.getString("audioUrl", "").orEmpty()
             currentPositionMs = prefs.getLong("positionMs", 0L)
             currentDurationMs = prefs.getLong("durationMs", 0L)
+            isLiked = prefs.getBoolean("isLiked", false)
+            repeatMode = prefs.getString("repeatMode", "off").orEmpty().ifBlank { "off" }
         }
     }
 }

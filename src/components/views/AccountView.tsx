@@ -87,6 +87,7 @@ import { getShortArtistShareUrl, getTrustedShareOrigin } from '../../utils/share
 import { EqPreset } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
 import { playNotificationSound } from '../../utils/notificationSound';
+import { isRunningInsideNativeAndroidApk } from '../../services/nativeAndroidBridge';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 import { SafeImage } from '../SafeImage';
@@ -2582,33 +2583,21 @@ export const AccountView: React.FC = () => {
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => openPwaInstallPrompt('main')}
-              className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between sm:col-span-2"
-            >
-              <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
-                {isNy
-                  ? 'Ikani LOWERVIBE Main App (Android, iPhone & Kompyuta)'
-                  : 'Install LOWERVIBE Main App (Android, iPhone & Desktop)'}
-              </span>
-              <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openPwaInstallPrompt('creator')}
-              className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between sm:col-span-2"
-            >
-              <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
-                <Music className="w-4 h-4 text-[var(--violet)]" />
-                {isArtist || isAdmin
-                  ? isNy ? 'Ikani LOWERVIBE Creator App (Situdiyo Yokha)' : 'Install LOWERVIBE Creator App (Standalone Studio)'
-                  : isNy ? 'LOWERVIBE Creator App (Imatseguka Mukavomerezedwa)' : 'LOWERVIBE Creator App (Unlocks After Artist Approval)'}
-              </span>
-              <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
-            </button>
+            {!isRunningInsideNativeAndroidApk() && (
+              <button
+                type="button"
+                onClick={() => openPwaInstallPrompt('main')}
+                className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between sm:col-span-2"
+              >
+                <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
+                  {isNy
+                    ? 'Tsitsani LOWERVIBE V.2 Android APK (Fayilo Yeniyeni)'
+                    : 'Download LOWERVIBE V.2 Android APK'}
+                </span>
+                <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+              </button>
+            )}
           </div>
 
           <div className="pt-2 text-center text-xs text-[var(--text-muted)]">

@@ -1,7 +1,8 @@
 export function formatTime(seconds: number): string {
-  if (isNaN(seconds) || seconds < 0) return '0:00';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const totalSec = Math.floor(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
@@ -35,7 +36,7 @@ export function formatRelativeTime(isoString: string): string {
  * Parse a duration input string ("3:45" or "225") or number into integer seconds.
  */
 export function parseDurationInput(input: string | number | undefined | null): number {
-  if (typeof input === 'number' && !Number.isNaN(input)) {
+  if (typeof input === 'number' && Number.isFinite(input)) {
     return Math.max(0, Math.round(input));
   }
   const raw = String(input || '').trim();
@@ -50,7 +51,7 @@ export function parseDurationInput(input: string | number | undefined | null): n
     }
   }
   const numeric = parseFloat(raw);
-  return Number.isNaN(numeric) ? 0 : Math.max(0, Math.round(numeric));
+  return !Number.isFinite(numeric) ? 0 : Math.max(0, Math.round(numeric));
 }
 
 /**
@@ -65,8 +66,11 @@ export function getTrackDurationSeconds(
 ): number {
   if (!track) return 0;
   const metaDur = track.metadata?.Duration ?? track.metadata?.duration;
-  if (typeof metaDur === 'number' && metaDur > 0) return Math.round(metaDur);
-  return Math.max(0, Math.round(track.durationSeconds || 0));
+  if (typeof metaDur === 'number' && Number.isFinite(metaDur) && metaDur > 0) {
+    return Math.round(metaDur);
+  }
+  const trackDur = Number(track.durationSeconds || 0);
+  return Number.isFinite(trackDur) && trackDur > 0 ? Math.round(trackDur) : 0;
 }
 
 /**

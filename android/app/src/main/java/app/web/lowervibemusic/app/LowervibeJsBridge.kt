@@ -51,4 +51,9 @@ class LowervibeJsBridge(private val context: Context) {
     fun requestAndScanDeviceAudio() {
         (context as? MainActivity)?.requestAndScanDeviceAudio()
     }
+
+    @JavascriptInterface
+    fun requestNotificationPermission() {
+        (context as? MainActivity)?.requestNotificationPermissionIfNeeded()
+    }
 }

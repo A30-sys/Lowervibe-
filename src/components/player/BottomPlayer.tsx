@@ -100,6 +100,22 @@ const DynamicVolumeCanvas: React.FC<DynamicVolumeCanvasProps> = memo(({
       const barWidth = (cssWidth - gap * (barCount - 1)) / barCount;
       const maxBarHeight = cssHeight - 4;
 
+      const drawRoundedBar = (rx: number, ry: number, rw: number, rh: number, r: number) => {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(rx, ry, rw, rh, r);
+        } else {
+          const rad = Math.min(r, rw / 2, rh / 2);
+          ctx.moveTo(rx + rad, ry);
+          ctx.arcTo(rx + rw, ry, rx + rw, ry + rh, rad);
+          ctx.arcTo(rx + rw, ry + rh, rx, ry + rh, rad);
+          ctx.arcTo(rx, ry + rh, rx, ry, rad);
+          ctx.arcTo(rx, ry, rx + rw, ry, rad);
+          ctx.closePath();
+        }
+        ctx.fill();
+      };
+
       for (let i = 0; i < barCount; i++) {
         const threshold = (i + 0.5) / barCount;
         const barInVolume = effectiveVol >= threshold - 0.06;
@@ -134,9 +150,7 @@ const DynamicVolumeCanvas: React.FC<DynamicVolumeCanvasProps> = memo(({
 
         // Background meter slot
         ctx.fillStyle = trackBg;
-        ctx.beginPath();
-        ctx.roundRect(x, 2, barWidth, maxBarHeight, radius);
-        ctx.fill();
+        drawRoundedBar(x, 2, barWidth, maxBarHeight, radius);
 
         // Active dynamic bar
         if (isMuted || effectiveVol <= 0.005) {
@@ -150,9 +164,7 @@ const DynamicVolumeCanvas: React.FC<DynamicVolumeCanvasProps> = memo(({
           ctx.globalAlpha = 0.35;
         }
 
-        ctx.beginPath();
-        ctx.roundRect(x, y, barWidth, barH, radius);
-        ctx.fill();
+        drawRoundedBar(x, y, barWidth, barH, radius);
         ctx.globalAlpha = 1;
       }
 
@@ -330,11 +342,13 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
     (isExiting ? fallbackTrack : null) ||
     (pinnedSession.pinned ? pinnedSession.track : null);
 
-  const effectiveTime = currentTrack ? currentTime : pinnedSession.currentTime;
-  const effectiveDuration =
-    duration > 0
+  const rawTime = currentTrack ? currentTime : pinnedSession.currentTime;
+  const effectiveTime = Number.isFinite(rawTime) && rawTime >= 0 ? rawTime : 0;
+  const rawDur =
+    Number.isFinite(duration) && duration > 0
       ? duration
-      : pinnedSession.duration || displayTrack?.durationSeconds || 0;
+      : Number(pinnedSession.duration || displayTrack?.durationSeconds || 0);
+  const effectiveDuration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
   const effectiveVolume = currentTrack ? volume : pinnedSession.volume;
   const effectiveMuted = currentTrack ? isMuted : pinnedSession.isMuted;
   const effectiveRepeatMode = currentTrack ? repeatMode : pinnedSession.repeatMode;
@@ -498,9 +512,10 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   if (!isPlayerActive || !displayTrack) return null;
 
   const isLiked = isTrackLikedByUser(displayTrack, currentUser);
-  const activeTime = isScrubbing && scrubTime !== null ? scrubTime : effectiveTime;
+  const rawActiveTime = isScrubbing && scrubTime !== null ? scrubTime : effectiveTime;
+  const activeTime = Number.isFinite(rawActiveTime) ? Math.max(0, rawActiveTime) : 0;
   const progressPercent =
-    effectiveDuration > 0
+    effectiveDuration > 0 && Number.isFinite(effectiveDuration)
       ? Math.min(100, Math.max(0, (activeTime / effectiveDuration) * 100))
       : 0;
 
@@ -940,16 +955,16 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
             onTouchStart={(e) => e.stopPropagation()}
             onTouchMove={(e) => e.stopPropagation()}
             onTouchEnd={(e) => e.stopPropagation()}
-            className="relative w-full pt-0 pb-2.5 -mb-2 touch-none select-none cursor-pointer group focus:outline-none"
+            className="relative w-full pt-1.5 pb-3 -mb-2.5 touch-none select-none cursor-pointer group focus:outline-none"
           >
             <div
               className={`relative w-full rounded-t-2xl bg-[var(--lv-elevated)] transition-[height] duration-150 ${
-                isScrubbing ? 'h-1.5' : 'h-[3px] group-hover:h-1.5'
+                isScrubbing ? 'h-2' : 'h-[4px] group-hover:h-1.5'
               }`}
             >
               <div className="w-full h-full rounded-t-2xl overflow-hidden">
                 <div
-                  className={`h-full bg-[var(--lv-accent)] ${
+                  className={`h-full bg-gradient-to-r from-[var(--lv-accent)] via-[#d9ff70] to-[var(--lv-accent)] ${
                     isScrubbing ? 'transition-none' : 'transition-[width] duration-150 ease-linear'
                   }`}
                   style={{ width: `${progressPercent}%` }}
@@ -957,10 +972,10 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
               </div>
               {effectiveDuration > 0 && (
                 <div
-                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[var(--lv-accent)] shadow-md ring-2 ring-[var(--lv-surface)] transition-all duration-150 pointer-events-none ${
+                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[var(--lv-accent)] shadow-[0_0_10px_rgba(198,255,61,0.65)] ring-2 ring-[var(--lv-surface)] transition-all duration-150 pointer-events-none ${
                     isScrubbing
                       ? 'w-3.5 h-3.5 opacity-100 scale-100'
-                      : 'w-2.5 h-2.5 opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100'
+                      : 'w-2.5 h-2.5 opacity-75 group-hover:opacity-100 group-hover:scale-110'
                   }`}
                   style={{ left: `${progressPercent}%` }}
                 />
@@ -1035,15 +1050,27 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
               }}
               aria-label={`Open full player for ${displayTrack.title}`}
             >
-              <SafeImage
-                src={displayTrack.coverArt || LOWERVIBE_ICON_ARTWORK}
-                alt={displayTrack.title}
-                fallbackSrc={LOWERVIBE_ICON_ARTWORK}
-                loading="eager"
-                referrerPolicy="no-referrer"
-                containerClassName="w-11 h-11 sm:w-12 sm:h-12 rounded-xl shrink-0 border border-[var(--lv-border)] shadow-sm"
-                className="w-full h-full object-cover"
-              />
+              <div className="relative shrink-0">
+                <SafeImage
+                  src={displayTrack.coverArt || LOWERVIBE_ICON_ARTWORK}
+                  alt={displayTrack.title}
+                  fallbackSrc={LOWERVIBE_ICON_ARTWORK}
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                  containerClassName="w-11 h-11 sm:w-12 sm:h-12 rounded-xl border border-[var(--lv-border)] shadow-sm"
+                  className="w-full h-full object-cover"
+                />
+                {isPlaying && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-1 -right-1 flex items-end gap-[2px] px-1 py-0.5 rounded-md bg-[#0A0B0A]/90 border border-[#C6FF3D]/60 shadow-sm"
+                  >
+                    <span className="w-[2px] h-2 bg-[#C6FF3D] rounded-full animate-pulse" />
+                    <span className="w-[2px] h-3 bg-[#C6FF3D] rounded-full animate-pulse" style={{ animationDelay: '140ms' }} />
+                    <span className="w-[2px] h-1.5 bg-[#C6FF3D] rounded-full animate-pulse" style={{ animationDelay: '280ms' }} />
+                  </span>
+                )}
+              </div>
 
               <div className="min-w-0 flex-1">
                 <p className="text-xs sm:text-sm font-bold text-[var(--lv-text)] line-clamp-1">
@@ -1125,9 +1152,9 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   toggleShuffle();
                 }}
                 aria-pressed={effectiveShuffling}
-                className={`hidden sm:flex items-center justify-center rounded-xl border min-h-[42px] min-w-[40px] transition duration-150 active:scale-95 cursor-pointer ${
+                className={`relative hidden sm:flex items-center justify-center rounded-xl border min-h-[42px] min-w-[40px] transition duration-150 active:scale-90 cursor-pointer ${
                   effectiveShuffling
-                    ? 'text-[var(--lv-accent-text)] bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/45'
+                    ? 'text-[var(--lv-accent-text)] bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/45 shadow-[0_0_12px_rgba(198,255,61,0.18)]'
                     : 'border-transparent text-[var(--lv-muted)] hover:text-[var(--lv-text)] hover:bg-[var(--lv-elevated)]/65'
                 }`}
                 title={
@@ -1141,15 +1168,18 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 }
                 aria-label={t('shuffle')}
               >
-                <Shuffle className="w-4 h-4" />
+                <Shuffle className="w-4 h-4 transition-transform duration-200" />
+                {effectiveShuffling && (
+                  <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[var(--lv-accent)]" />
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={handleLike}
-                className={`flex items-center justify-center rounded-xl border transition active:scale-90 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] cursor-pointer ${
+                className={`flex items-center justify-center rounded-xl border transition-all duration-200 active:scale-90 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] cursor-pointer ${
                   isLiked
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-500'
+                    ? 'bg-rose-500/18 border-rose-500/45 text-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.2)]'
                     : 'bg-[var(--lv-elevated)]/65 border-[var(--lv-border)] text-[var(--lv-muted)] hover:text-rose-400'
                 }`}
                 title={isLiked ? t('unlike') : t('like')}
@@ -1157,7 +1187,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 aria-pressed={isLiked}
               >
                 <Heart
-                  className={`w-4 h-4 sm:w-[18px] sm:h-[18px] ${isLiked ? 'fill-rose-500' : ''} ${
+                  className={`w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform duration-200 ${isLiked ? 'fill-rose-500 scale-105' : ''} ${
                     likePopping ? 'animate-heart-pop' : ''
                   }`}
                 />
@@ -1169,7 +1199,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('tap');
                   playPrevTrack();
                 }}
-                className="hidden sm:flex items-center justify-center rounded-xl text-[var(--lv-muted)] hover:text-[var(--lv-text)] transition active:scale-95 min-h-[42px] min-w-[40px] cursor-pointer"
+                className="hidden sm:flex items-center justify-center rounded-xl text-[var(--lv-muted)] hover:text-[var(--lv-text)] hover:bg-[var(--lv-elevated)]/65 transition active:scale-90 min-h-[42px] min-w-[40px] cursor-pointer"
                 title={t('previous')}
                 aria-label={t('previous')}
               >
@@ -1182,8 +1212,12 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('confirm');
                   togglePlayPause();
                 }}
-                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer shadow-md shrink-0 ${
-                  isBuffering ? 'ring-2 ring-[var(--accent)]/40' : ''
+                className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center hover:brightness-105 active:scale-90 transition-all duration-200 cursor-pointer shrink-0 ${
+                  isBuffering
+                    ? 'ring-2 ring-[var(--accent)]/45 shadow-lg'
+                    : isPlaying
+                    ? 'ring-2 ring-[var(--accent)]/35 shadow-[0_0_20px_rgba(198,255,61,0.35)]'
+                    : 'shadow-md'
                 }`}
                 title={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
                 aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
@@ -1209,7 +1243,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('tap');
                   playNextTrack();
                 }}
-                className="flex items-center justify-center rounded-xl text-[var(--lv-muted)] hover:text-[var(--lv-text)] transition active:scale-95 min-h-[38px] min-w-[34px] sm:min-h-[42px] sm:min-w-[40px] cursor-pointer"
+                className="flex items-center justify-center rounded-xl text-[var(--lv-muted)] hover:text-[var(--lv-text)] hover:bg-[var(--lv-elevated)]/65 transition active:scale-90 min-h-[38px] min-w-[34px] sm:min-h-[42px] sm:min-w-[40px] cursor-pointer"
                 title={t('next_track')}
                 aria-label={t('next_track')}
               >
@@ -1222,9 +1256,9 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   triggerHaptic('tap');
                   cycleRepeatMode();
                 }}
-                className={`relative flex items-center justify-center rounded-xl border transition duration-150 active:scale-95 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] cursor-pointer ${
+                className={`relative flex items-center justify-center rounded-xl border transition-all duration-200 active:scale-90 min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] cursor-pointer ${
                   effectiveRepeatMode !== 'off'
-                    ? 'bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/45 text-[var(--lv-accent-text)]'
+                    ? 'bg-[var(--lv-accent)]/15 border-[var(--lv-accent)]/45 text-[var(--lv-accent-text)] shadow-[0_0_12px_rgba(198,255,61,0.18)]'
                     : 'bg-[var(--lv-elevated)]/65 border-[var(--lv-border)] text-[var(--lv-muted)] hover:text-[var(--lv-text)]'
                 }`}
                 title={`${t('repeat')}: ${effectiveRepeatMode}`}
@@ -1235,6 +1269,9 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   <Repeat1 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 ) : (
                   <Repeat className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                )}
+                {effectiveRepeatMode !== 'off' && (
+                  <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[var(--lv-accent)]" />
                 )}
               </button>
 

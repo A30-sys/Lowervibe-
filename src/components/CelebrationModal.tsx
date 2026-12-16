@@ -3,6 +3,7 @@ import React from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
+import { isRunningInsideNativeAndroidApk } from '../services/nativeAndroidBridge';
 import { openPwaInstallPrompt } from '../utils/pwaManifest';
 import { LowerVibeLogo } from './brand/LowerVibeLogo';
 
@@ -52,23 +53,25 @@ export const CelebrationModal: React.FC<CelebrationModalProps> = ({ onGoToStudio
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed max-w-sm mx-auto">
             {isNy
-              ? 'Akaunti yanu ya woimba yavomerezedwa! Tsopano mutha kuyika pulogalamu ya LOWERVIBE Creator, kutsegula tsamba lanu la woimba, kutumiza nyimbo, ndi kuwona malipiro.'
-              : 'Your artist account is approved! You now have exclusive access to install the real standalone LOWERVIBE Creator App and open your dedicated Artist Page, uploads, and Withdrawals dashboard.'}
+              ? 'Akaunti yanu ya woimba yavomerezedwa! Tsopano mutha kutsegula tsamba lanu la woimba, kutumiza nyimbo, ndi kuwona malipiro.'
+              : 'Your artist account is approved! Open your dedicated Artist Page, uploads, and Withdrawals dashboard right away.'}
           </p>
         </div>
 
         <div className="space-y-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              dismissCelebrationModal();
-              openPwaInstallPrompt('creator');
-            }}
-            className="w-full py-3.5 rounded-2xl font-bold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] hover:brightness-95 transition flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>{isNy ? 'Ikani Pulogalamu ya LOWERVIBE Creator' : 'Install LOWERVIBE Creator App'}</span>
-          </button>
+          {!isRunningInsideNativeAndroidApk() && (
+            <button
+              type="button"
+              onClick={() => {
+                dismissCelebrationModal();
+                openPwaInstallPrompt('main');
+              }}
+              className="w-full py-3.5 rounded-2xl font-bold text-sm text-[var(--accent-contrast)] bg-[var(--accent)] hover:brightness-95 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isNy ? 'Tsitsani LOWERVIBE Android APK' : 'Download LOWERVIBE Android APK'}</span>
+            </button>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <button

@@ -243,19 +243,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </button>
 
-          {/* PWA Install Button (Approved Artists Only) */}
-          {(currentUser?.role === 'artist' ||
-            currentUser?.applicationStatus === 'approved' ||
-            currentUser?.role === 'admin') && (
-            <button
-              onClick={handleInstallClick}
-              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 transition text-xs font-medium"
-              title="Install LOWERVIBE Artist WebApp"
-            >
-              <Download className="w-3.5 h-3.5 text-amber-400" />
-              <span>{t('install_app', 'Install App')}</span>
-            </button>
-          )}
+          {/* Android APK Download Button */}
+          <button
+            onClick={handleInstallClick}
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 transition text-xs font-medium"
+            title="Download LOWERVIBE Android APK"
+          >
+            <Download className="w-3.5 h-3.5 text-amber-400" />
+            <span>{language === 'ny' ? 'Tsitsani APK' : 'Download APK'}</span>
+          </button>
 
           {/* Artist Submission Trigger with Permission Gate */}
           <button

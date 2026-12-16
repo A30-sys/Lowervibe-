@@ -4,24 +4,36 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Subtle outer ambient glow ring -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,24A30,30 0,1 1,53.99 24Z"
-        android:strokeWidth="4.2"
-        android:strokeColor="#C6FF3D" />
+        android:pathData="M54,20A34,34 0,1 1,53.99 20Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#44C6FF3D" />
+    <!-- Primary luminous LOWERVIBE ring -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M36,46h4.8v16H36z" />
+        android:fillColor="#00000000"
+        android:pathData="M54,24.5A29.5,29.5 0,1 1,53.99 24.5Z"
+        android:strokeWidth="3.8"
+        android:strokeColor="#FFC6FF3D" />
+    <!-- Inner studio disc fill -->
     <path
-        android:fillColor="#C6FF3D"
-        android:pathData="M43.8,39h4.8v30h-4.8z" />
+        android:fillColor="#FF0D100D"
+        android:pathData="M54,27A27,27 0,1 1,53.99 27Z" />
+    <!-- 5 precision rounded equalizer frequency bars -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M51.6,34h4.8v40h-4.8z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M35.5,47.5A2.4,2.4 0,0 1,40.3 47.5V60.5A2.4,2.4 0,0 1,35.5 60.5Z" />
     <path
-        android:fillColor="#C6FF3D"
-        android:pathData="M59.4,40h4.8v28h-4.8z" />
+        android:fillColor="#FFC6FF3D"
+        android:pathData="M43.4,40.5A2.4,2.4 0,0 1,48.2 40.5V67.5A2.4,2.4 0,0 1,43.4 67.5Z" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M67.2,47h4.8v14h-4.8z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M51.6,34.5A2.4,2.4 0,0 1,56.4 34.5V73.5A2.4,2.4 0,0 1,51.6 73.5Z" />
+    <path
+        android:fillColor="#FFC6FF3D"
+        android:pathData="M59.8,41.5A2.4,2.4 0,0 1,64.6 41.5V66.5A2.4,2.4 0,0 1,59.8 66.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M67.7,48.5A2.4,2.4 0,0 1,72.5 48.5V59.5A2.4,2.4 0,0 1,67.7 59.5Z" />
 </vector>

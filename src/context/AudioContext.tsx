@@ -74,7 +74,7 @@ import {
   Track,
   TrackComment,
 } from '../types';
-import { formatTime } from '../utils/formatters';
+import { formatTime, isTrackLikedByUser } from '../utils/formatters';
 import { resolveMediaAudioFallbackUrl } from '../utils/mediaRecovery';
 import {
   DEFAULT_ARTWORK_SVG,
@@ -96,6 +96,7 @@ import { getActiveLrcIndex, isInstrumentalLyricText, parseLrc } from '../utils/l
 import {
   keepNativeAndroidStickyNotification,
   NativeScannedAudioItem,
+  requestNativeAndroidNotificationPermission,
   sendNativeAndroidLockScreenLyrics,
   subscribeNativeAndroidCommands,
   syncNativeAndroidTrackState,
@@ -742,7 +743,7 @@ export function isTrackLosslessSource(track?: Track | null): boolean {
 }
 
 export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, authReady, emailVerified, requireAuth, userSettings, updateUserSettings, updateCurrentUser } = useAuth();
+  const { currentUser, authReady, emailVerified, requireAuth, userSettings, updateUserSettings, updateCurrentUser, toggleLikeTrack } = useAuth();
   const { navigate } = useRouter();
   const { showToast } = useToast();
 
@@ -944,15 +945,24 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const durationRef = useRef<number>(
     initialPinned.pinned ? initialPinned.duration || initialPinned.track?.durationSeconds || 0 : 0
   );
-  const syncPlaybackClock = (nextTime: number, nextDuration?: number) => {
+  const syncPlaybackClock = (
+    nextTime: number,
+    nextDuration?: number,
+    options?: { forceResetDuration?: boolean }
+  ) => {
     const safeTime = Number.isFinite(nextTime) ? Math.max(0, nextTime) : currentTimeRef.current;
-    const safeDur =
-      typeof nextDuration === 'number' && Number.isFinite(nextDuration)
-        ? Math.max(0, nextDuration)
-        : durationRef.current;
+    const validNextDur =
+      typeof nextDuration === 'number' && Number.isFinite(nextDuration) && nextDuration > 0
+        ? nextDuration
+        : null;
+    const safeDur = options?.forceResetDuration
+      ? validNextDur ?? 0
+      : validNextDur !== null
+      ? validNextDur
+      : durationRef.current;
     currentTimeRef.current = safeTime;
-    durationRef.current = safeDur;
-    setPlaybackTimeSnapshot(safeTime, safeDur);
+    durationRef.current = Number.isFinite(safeDur) ? Math.max(0, safeDur) : 0;
+    setPlaybackTimeSnapshot(safeTime, durationRef.current);
   };
   const [volume, setVolumeState] = useState<number>(() => initialPinned.volume);
   const [isMuted, setIsMuted] = useState<boolean>(() => initialPinned.isMuted);
@@ -2159,7 +2169,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [currentTrack?.id]);
 
   useEffect(() => {
-    audioEngine.onTimeUpdate = (curr, dur) => {
+    audioEngine.onTimeUpdate = (rawCurr, rawDur) => {
+      const curr = Number.isFinite(rawCurr) ? Math.max(0, rawCurr) : currentTimeRef.current;
+      const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
       const nowMs = Date.now();
       const batterySaverOn = getIsBatterySaverActive();
       const effectiveDur = dur > 0 ? Math.round(dur) : durationRef.current;
@@ -2543,8 +2555,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    // Initialize / unlock audio context synchronously inside the user gesture before any await
+    // Initialize / unlock audio context & request Android notification permission inside user play gesture
     audioEngine.init();
+    requestNativeAndroidNotificationPermission();
 
     const mySessionId = ++playSessionIdRef.current;
     autoCrossfadedSessionRef.current = null;
@@ -2561,14 +2574,18 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    const startPos = options?.startAtSeconds ?? 0;
-    const resolvedDuration = track.metadata?.Duration ?? track.metadata?.duration ?? track.durationSeconds;
+    const rawStart = Number(options?.startAtSeconds ?? 0);
+    const startPos = Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0;
+    const rawDuration = Number(
+      track.metadata?.Duration ?? track.metadata?.duration ?? track.durationSeconds ?? 0
+    );
+    const resolvedDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
 
     // Show target track & loading spinner while song audio + synced lyrics load together
     activeTrackIdRef.current = track.id;
     setPlaybackError(null);
     setCurrentTrack(track);
-    syncPlaybackClock(startPos, resolvedDuration);
+    syncPlaybackClock(startPos, resolvedDuration, { forceResetDuration: true });
     setPendingResumeSeekSeconds(0);
     setHasPlayedInSession(true);
     setIsPlaying(false);
@@ -2744,7 +2761,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentTrack(null);
     setHasPlayedInSession(false);
     setResumedFromStorage(false);
-    syncPlaybackClock(0, 0);
+    syncPlaybackClock(0, 0, { forceResetDuration: true });
     setPlaybackError(null);
     setIsFullscreenPlayerOpen(false);
     clearPinnedPlayerSession({ preserveRecentForNotification: true });
@@ -2771,6 +2788,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         positionMs: Math.round(closingPos * 1000),
         durationMs: Math.round(closingDur * 1000),
         isPlaying: false,
+        isLiked: isTrackLikedByUser(closingTrack, currentUser),
+        repeatMode: repeatModeRef.current,
       });
     } else {
       clearMediaSessionMetadata();
@@ -2809,6 +2828,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isPlaying: false,
       });
     } else {
+      requestNativeAndroidNotificationPermission();
       setHasPlayedInSession(true);
       if (!audioEngine.getIsActive()) {
         const mySessionId = playSessionIdRef.current;
@@ -2887,7 +2907,14 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const clearPlaybackError = () => setPlaybackError(null);
 
   const seekTo = (timeInSeconds: number) => {
-    const activeDur = durationRef.current || currentTrack?.durationSeconds || 0;
+    if (!Number.isFinite(timeInSeconds)) return;
+    const engineDur = audioEngine.getDuration();
+    const rawDur = Math.max(
+      Number.isFinite(durationRef.current) ? durationRef.current : 0,
+      Number.isFinite(engineDur) ? engineDur : 0,
+      Number.isFinite(currentTrack?.durationSeconds) ? Number(currentTrack?.durationSeconds) : 0
+    );
+    const activeDur = rawDur > 0 ? rawDur : Math.max(0, timeInSeconds);
     const clamped = Math.max(0, Math.min(activeDur, timeInSeconds));
     if (clamped < Math.max(0, activeDur - Math.max(2, crossfadeSecondsRef.current) - 1)) {
       autoCrossfadedSessionRef.current = null;
@@ -3096,6 +3123,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
+  const toggleActiveTrackLike = () => {
+    if (currentTrack?.id) {
+      toggleLikeTrack(currentTrack.id);
+    }
+  };
+
   const mediaControlRef = useRef({
     currentTime: 0,
     duration: 0,
@@ -3107,6 +3140,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     seekTo: (_pos: number) => {},
     clearActiveTrack: () => {},
     resumeRecentTrack: (_pos?: number) => {},
+    toggleActiveTrackLike: () => {},
+    cycleRepeatMode: () => {},
   });
 
   mediaControlRef.current = {
@@ -3120,6 +3155,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     seekTo,
     clearActiveTrack,
     resumeRecentTrack,
+    toggleActiveTrackLike,
+    cycleRepeatMode,
   };
 
   // Listen to Service Worker sticky-notification & native Android APK notification commands
@@ -3138,6 +3175,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         mediaControlRef.current.playNextTrack();
       } else if (command === 'prev') {
         mediaControlRef.current.playPrevTrack();
+      } else if (command === 'like') {
+        mediaControlRef.current.toggleActiveTrackLike();
+      } else if (command === 'repeat') {
+        mediaControlRef.current.cycleRepeatMode();
       } else if (command === 'seek' && typeof opts?.positionSeconds === 'number') {
         mediaControlRef.current.seekTo(opts.positionSeconds);
       }
@@ -3328,6 +3369,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       positionMs: Math.round(posSec * 1000),
       durationMs: Math.round(durSec * 1000),
       lyricsLines: nativeLyricsLines,
+      isLiked: isTrackLikedByUser(effectiveTrack, currentUser),
+      repeatMode,
     });
 
     if (currentTrack) {
@@ -3352,6 +3395,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentTrack?.recordLabel,
     currentTrack?.genre,
     currentTrack?.durationSeconds,
+    currentTrack?.likedByUserIds?.length,
+    currentUser?.id,
+    currentUser?.likedTrackIds?.length,
+    repeatMode,
     isPlaying,
   ]);
 
@@ -3403,6 +3450,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         positionMs: Math.round(currentTimeRef.current * 1000),
         durationMs: Math.round((durationRef.current || currentTrack.durationSeconds || 0) * 1000),
         lyricsLines: compactNativeLines,
+        isLiked: isTrackLikedByUser(currentTrack, currentUser),
+        repeatMode,
       });
     }
 

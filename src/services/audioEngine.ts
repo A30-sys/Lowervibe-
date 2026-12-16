@@ -52,6 +52,7 @@ class AudioEngine {
   private stallRecoveryAttempts: number = 0;
   private bufferingActive: boolean = false;
   private lastActivePosition: number = 0;
+  private progressTickTimer: number | null = null;
 
   public onTimeUpdate: ((currentTime: number, duration: number) => void) | null = null;
   public onEnded: (() => void) | null = null;
@@ -433,6 +434,8 @@ class AudioEngine {
     this.activeUrl = null;
 
     outgoingEl.ontimeupdate = null;
+    outgoingEl.onloadedmetadata = null;
+    outgoingEl.ondurationchange = null;
     outgoingEl.onloadstart = null;
     outgoingEl.onwaiting = null;
     outgoingEl.onstalled = null;
@@ -701,17 +704,12 @@ class AudioEngine {
       }
     }
 
-    el.onloadstart = () => {
-      if (this.activeElement !== el || !this.isPlaying || el.ended) return;
-      if (el.readyState < 3 && !this.bufferingActive) {
-        this.bufferingActive = true;
-        this.onBufferingChange?.(true);
-      }
-    };
-
-    el.ontimeupdate = () => {
+    const emitProgress = () => {
       if (this.activeElement !== el) return;
-      const curr = el.currentTime || 0;
+      const rawCurr = el.currentTime;
+      const curr = Number.isFinite(rawCurr) && rawCurr >= 0 ? rawCurr : 0;
+      const rawDur = el.duration;
+      const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
       if (curr > this.lastActivePosition + 0.2) {
         this.stallRecoveryAttempts = 0;
       }
@@ -720,10 +718,30 @@ class AudioEngine {
         this.clearStallWatchdog();
       }
       this.incomingFadeStepFn?.();
-      if (this.onTimeUpdate) {
-        this.onTimeUpdate(curr, Number.isFinite(el.duration) ? el.duration : 0);
+      this.onTimeUpdate?.(curr, dur);
+    };
+
+    el.onloadedmetadata = emitProgress;
+    el.ondurationchange = emitProgress;
+
+    el.onloadstart = () => {
+      if (this.activeElement !== el || !this.isPlaying || el.ended) return;
+      if (el.readyState < 3 && !this.bufferingActive) {
+        this.bufferingActive = true;
+        this.onBufferingChange?.(true);
       }
     };
+
+    el.ontimeupdate = emitProgress;
+
+    if (this.progressTickTimer !== null) {
+      window.clearInterval(this.progressTickTimer);
+      this.progressTickTimer = null;
+    }
+    this.progressTickTimer = window.setInterval(() => {
+      if (this.activeElement !== el || !this.isPlaying || el.paused || el.ended) return;
+      emitProgress();
+    }, 200);
 
     el.onwaiting = () => {
       if (this.activeElement !== el || !this.isPlaying || el.ended) return;
@@ -824,7 +842,18 @@ class AudioEngine {
 
   public getCurrentTime(): number {
     if (this.activeElement && Number.isFinite(this.activeElement.currentTime)) {
-      return this.activeElement.currentTime;
+      return Math.max(0, this.activeElement.currentTime);
+    }
+    return 0;
+  }
+
+  public getDuration(): number {
+    if (
+      this.activeElement &&
+      Number.isFinite(this.activeElement.duration) &&
+      this.activeElement.duration > 0
+    ) {
+      return this.activeElement.duration;
     }
     return 0;
   }
@@ -834,9 +863,17 @@ class AudioEngine {
   }
 
   public seek(seconds: number) {
+    if (!Number.isFinite(seconds)) return;
     if (this.activeElement) {
       try {
-        this.activeElement.currentTime = Math.max(0, seconds);
+        const dur =
+          Number.isFinite(this.activeElement.duration) && this.activeElement.duration > 0
+            ? this.activeElement.duration
+            : seconds + 1;
+        const clamped = Math.max(0, Math.min(seconds, Math.max(0, dur - 0.05)));
+        this.activeElement.currentTime = clamped;
+        this.lastActivePosition = clamped;
+        this.onTimeUpdate?.(clamped, Number.isFinite(this.activeElement.duration) ? this.activeElement.duration : 0);
       } catch {}
     }
   }
@@ -935,8 +972,14 @@ class AudioEngine {
 
   public stop() {
     this.pause();
+    if (this.progressTickTimer !== null) {
+      window.clearInterval(this.progressTickTimer);
+      this.progressTickTimer = null;
+    }
     if (this.activeElement) {
       this.activeElement.ontimeupdate = null;
+      this.activeElement.onloadedmetadata = null;
+      this.activeElement.ondurationchange = null;
       this.activeElement.onloadstart = null;
       this.activeElement.onwaiting = null;
       this.activeElement.onstalled = null;

@@ -91,15 +91,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   const [soundProfile, setSoundProfile] = useState<NotificationSoundProfileId>(() =>
     getSavedNotificationSoundProfile()
   );
-  const {
-    isInstallable: hasNativeInstallPrompt,
-    isMainInstalled,
-    isStandalone: isPwaStandalone,
-    isCreatorInstalled: isCreatorPwaInstalled,
-    isCreatorStandalone,
-    isAndroid,
-    install: triggerDirectInstall,
-  } = usePWAInstall();
+  const { isAndroid } = usePWAInstall();
   const [notifPermission, setNotifPermission] = useState<string>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
@@ -107,34 +99,9 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
 
   const isNativeApk = isRunningInsideNativeAndroidApk();
 
-  const canInstallArtistApp = Boolean(
-    currentUser &&
-      (isArtist ||
-        isAdmin ||
-        currentUser.role === 'artist' ||
-        currentUser.applicationStatus === 'approved')
-  );
-
-  const handleHeaderInstallTap = async (target: 'main' | 'creator') => {
+  const handleHeaderInstallTap = () => {
     triggerHaptic('tap');
-    if (isAndroid && target === 'main') {
-      openPwaInstallPrompt(target);
-      return;
-    }
-    if (hasNativeInstallPrompt) {
-      const outcome = await triggerDirectInstall(target);
-      if (outcome === 'accepted') {
-        triggerHaptic('confirm');
-        showToast(
-          language === 'ny'
-            ? 'Pulogalamu ya LOWERVIBE ikuikidwa!'
-            : `Installing ${target === 'creator' ? 'LOWERVIBE Creator' : 'LOWERVIBE'}...`,
-          'success'
-        );
-        return;
-      }
-    }
-    openPwaInstallPrompt(target);
+    openPwaInstallPrompt('main');
   };
 
   useEffect(() => {
@@ -397,41 +364,22 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
           ))}
         </nav>
 
-        {/* Right: Install App / Creator App + Notification Bell + Avatar */}
+        {/* Right: Download Android APK + Notification Bell + Avatar */}
         <div className="flex items-center gap-2">
-          {canInstallArtistApp &&
-          !isPwaStandalone &&
-          !isNativeApk &&
-          !isCreatorStandalone &&
-          !isCreatorPwaInstalled &&
-          (!isMainInstalled || currentRoute.route === 'studio') ? (
+          {!isNativeApk && (
             <button
               type="button"
-              onClick={() => void handleHeaderInstallTap('creator')}
+              onClick={handleHeaderInstallTap}
               className="flex items-center gap-1.5 px-2.5 sm:px-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] hover:brightness-95 transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-extrabold whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-              title={t('creator_app', 'Creator App')}
-              aria-label={t('creator_app', 'Creator App')}
+              title={language === 'ny' ? 'Tsitsani LOWERVIBE APK' : 'Download Android APK'}
+              aria-label={language === 'ny' ? 'Tsitsani LOWERVIBE APK' : 'Download Android APK'}
             >
               <Download className="w-4 h-4 shrink-0" />
-              <span className="sm:hidden">{language === 'ny' ? 'App' : 'App'}</span>
-              <span className="hidden sm:inline">{t('creator_app', 'Creator App')}</span>
+              <span className="sm:hidden">{language === 'ny' ? 'APK' : 'APK'}</span>
+              <span className="hidden sm:inline">
+                {language === 'ny' ? 'Tsitsani APK' : 'Download APK'}
+              </span>
             </button>
-          ) : (
-            !isPwaStandalone &&
-            !isNativeApk &&
-            !isMainInstalled && (
-              <button
-                type="button"
-                onClick={() => void handleHeaderInstallTap('main')}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] hover:brightness-95 transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-extrabold whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                title={t('install_app', 'Install App')}
-                aria-label={t('install_app', 'Install App')}
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span className="sm:hidden">{language === 'ny' ? 'Ikani' : 'Get App'}</span>
-                <span className="hidden sm:inline">{t('install_app', 'Install App')}</span>
-              </button>
-            )
           )}
 
           {/* Notifications Bell + Adaptive Responsive Notification Drawer */}

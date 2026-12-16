@@ -1,19 +1,35 @@
 package app.web.lowervibemusic.app
 
 import android.Manifest
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import android.provider.MediaStore
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -23,6 +39,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FilterInputStream
@@ -41,9 +60,17 @@ class MainActivity : Activity() {
         private const val REQ_FILE_CHOOSER = 104
     }
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
+    private var splashOverlay: FrameLayout? = null
+    private var splashAnimSet: AnimatorSet? = null
+    private var splashDismissed = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var authPopupDialog: Dialog? = null
+    private var authPopupWebView: WebView? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val scanExecutor = Executors.newSingleThreadExecutor()
+
     @Volatile
     private var activeOrigin: String = "https://lowervibemusic.web.app"
     private var retriedOfflineCache: Boolean = false
@@ -54,6 +81,42 @@ class MainActivity : Activity() {
             host.endsWith(".web.app") ||
             host.endsWith(".firebaseapp.com") ||
             host.endsWith(".run.app")
+    }
+
+    private fun isTrustedGoogleAuthHost(host: String): Boolean {
+        return isAllowedLowervibeHost(host) ||
+            host == "accounts.google.com" ||
+            host == "accounts.youtube.com" ||
+            host == "oauthaccountmanager.googleapis.com" ||
+            host == "apis.google.com" ||
+            host == "myaccount.google.com" ||
+            host.endsWith(".google.com") ||
+            host.endsWith(".gstatic.com") ||
+            host.endsWith(".googleusercontent.com") ||
+            host.endsWith(".googleapis.com")
+    }
+
+    private fun buildCleanMobileChromeUserAgent(rawUa: String): String {
+        val stripped = rawUa
+            .replace("; wv)", ")")
+            .replace("; wv;", ";")
+            .replace("; wv", "")
+            .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        return "$stripped LowervibeAndroidAPK/2.0"
+    }
+
+    fun requestNotificationPermissionIfNeeded() {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
+                }
+            }
+        }
     }
 
     fun requestAndScanDeviceAudio() {
@@ -295,6 +358,297 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+
+    private fun buildAnimatedLaunchOverlay(): FrameLayout {
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#080A08"))
+            isClickable = true
+            isFocusable = true
+        }
+
+        val centerStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+
+        val emblemBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
+                bottomMargin = dp(20)
+            }
+        }
+
+        val outerHalo = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(3), Color.parseColor("#FFC6FF3D"))
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER)
+        }
+
+        val innerDisc = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#111611"))
+                setStroke(dp(1), Color.parseColor("#33C6FF3D"))
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER)
+        }
+
+        val barsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+
+        val barHeights = listOf(22, 36, 46, 34, 20)
+        val barColors = listOf("#FFFFFFFF", "#FFC6FF3D", "#FFFFFFFF", "#FFC6FF3D", "#FFFFFFFF")
+        val barAnimators = ArrayList<ObjectAnimator>()
+
+        barHeights.forEachIndexed { index, hDp ->
+            val bar = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(4).toFloat()
+                    setColor(Color.parseColor(barColors[index]))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(6), dp(hDp)).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                }
+            }
+            barsRow.addView(bar)
+            val anim = ObjectAnimator.ofFloat(bar, View.SCALE_Y, 0.55f, 1.18f).apply {
+                duration = 520L + (index * 85L)
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                startDelay = index * 90L
+            }
+            barAnimators.add(anim)
+        }
+
+        innerDisc.addView(barsRow)
+        emblemBox.addView(outerHalo)
+        emblemBox.addView(innerDisc)
+
+        val pulseX = ObjectAnimator.ofFloat(outerHalo, View.SCALE_X, 0.94f, 1.07f).apply {
+            duration = 900L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val pulseY = ObjectAnimator.ofFloat(outerHalo, View.SCALE_Y, 0.94f, 1.07f).apply {
+            duration = 900L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+
+        val allSplashAnims = ArrayList<android.animation.Animator>().apply {
+            add(pulseX)
+            add(pulseY)
+            addAll(barAnimators)
+        }
+        splashAnimSet = AnimatorSet().apply {
+            playTogether(allSplashAnims)
+            start()
+        }
+
+        val brandLabel = TextView(this).apply {
+            text = "LOWERVIBE"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.14f
+            gravity = Gravity.CENTER
+        }
+
+        val subLabel = TextView(this).apply {
+            text = "INDEPENDENT AFRICAN MUSIC"
+            setTextColor(Color.parseColor("#FFC6FF3D"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.18f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        }
+
+        centerStack.addView(emblemBox)
+        centerStack.addView(brandLabel)
+        centerStack.addView(subLabel)
+        overlay.addView(centerStack)
+        return overlay
+    }
+
+    private fun dismissSplashOverlay() {
+        if (splashDismissed) return
+        splashDismissed = true
+        val overlay = splashOverlay ?: return
+        runOnUiThread {
+            overlay.animate()
+                .alpha(0f)
+                .setDuration(260L)
+                .withEndAction {
+                    runCatching { splashAnimSet?.cancel() }
+                    runCatching { rootContainer.removeView(overlay) }
+                    splashOverlay = null
+                }
+                .start()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openInAppGoogleAuthDialog(resultMsg: Message?): Boolean {
+        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+
+        closeInAppAuthDialog()
+
+        val popup = WebView(this).apply {
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                javaScriptCanOpenWindowsAutomatically = true
+                setSupportMultipleWindows(true)
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                userAgentString = buildCleanMobileChromeUserAgent(userAgentString)
+            }
+        }
+
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(popup, true)
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0A0B0A"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#121512"))
+            setPadding(dp(16), dp(12), dp(12), dp(12))
+        }
+
+        val titleView = TextView(this).apply {
+            text = "LOWERVIBE · Google Sign-In"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val closeBtn = TextView(this).apply {
+            text = "Close"
+            setTextColor(Color.parseColor("#FFC6FF3D"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { closeInAppAuthDialog() }
+        }
+
+        topBar.addView(titleView)
+        topBar.addView(closeBtn)
+        container.addView(topBar)
+        container.addView(
+            popup,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(container)
+            setOnCancelListener { closeInAppAuthDialog() }
+            setOnDismissListener {
+                runCatching { CookieManager.getInstance().flush() }
+            }
+        }
+
+        popup.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView?) {
+                closeInAppAuthDialog()
+            }
+        }
+        popup.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url ?: return false
+                val host = url.host.orEmpty()
+                if (isTrustedGoogleAuthHost(host)) {
+                    return false
+                }
+                if (url.scheme == "http" || url.scheme == "https") {
+                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    return true
+                }
+                return false
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                runCatching { CookieManager.getInstance().flush() }
+            }
+        }
+
+        authPopupWebView = popup
+        authPopupDialog = dialog
+        transport.webView = popup
+        resultMsg.sendToTarget()
+        dialog.show()
+        return true
+    }
+
+    private fun closeInAppAuthDialog() {
+        runOnUiThread {
+            val d = authPopupDialog
+            val p = authPopupWebView
+            authPopupDialog = null
+            authPopupWebView = null
+            runCatching { CookieManager.getInstance().flush() }
+            if (d != null && d.isShowing) {
+                runCatching { d.dismiss() }
+            }
+            if (p != null) {
+                runCatching { p.stopLoading() }
+                runCatching { p.destroy() }
+            }
+        }
+    }
+
+    private fun hasBundledOfflineWebAssets(): Boolean {
+        return runCatching {
+            assets.open("www/index.html").use { true }
+        }.getOrDefault(false)
+    }
+
     private val mediaCommandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != LowervibeMediaService.ACTION_NATIVE_COMMAND_BROADCAST) return
@@ -313,26 +667,41 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         isUiAlive = true
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
-            }
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0B0A"))
         }
-
         webView = WebView(this)
-        setContentView(webView)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        splashOverlay = buildAnimatedLaunchOverlay()
+        rootContainer.addView(
+            splashOverlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
+
+        mainHandler.postDelayed({ dismissSplashOverlay() }, 2400L)
 
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            allowFileAccess = false
+            allowFileAccess = true
+            allowContentAccess = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = "$userAgentString LowervibeAndroidAPK/2.0"
+            userAgentString = buildCleanMobileChromeUserAgent(userAgentString)
         }
 
         CookieManager.getInstance().apply {
@@ -350,6 +719,19 @@ class MainActivity : Activity() {
 
         webView.addJavascriptInterface(LowervibeJsBridge(this), "LowervibeAndroid")
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                return openInAppGoogleAuthDialog(resultMsg)
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                closeInAppAuthDialog()
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -394,6 +776,9 @@ class MainActivity : Activity() {
                     activeOrigin = "${url.scheme ?: "https"}://$host"
                     return false
                 }
+                if (isTrustedGoogleAuthHost(host)) {
+                    return false
+                }
                 if (url.scheme == "http" || url.scheme == "https") {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                     return true
@@ -403,6 +788,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                dismissSplashOverlay()
                 val parsed = runCatching { Uri.parse(url.orEmpty()) }.getOrNull()
                 val host = parsed?.host.orEmpty()
                 if (parsed?.scheme == "https" && isAllowedLowervibeHost(host)) {
@@ -423,7 +809,11 @@ class MainActivity : Activity() {
                         retriedOfflineCache = true
                         view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                         view.reload()
+                    } else if (hasBundledOfflineWebAssets()) {
+                        dismissSplashOverlay()
+                        view.loadUrl("file:///android_asset/www/index.html")
                     } else {
+                        dismissSplashOverlay()
                         val fallbackUrl = getString(R.string.lowervibe_start_url)
                         val offlineHtml = """
                             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -456,6 +846,15 @@ class MainActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (authPopupDialog?.isShowing == true) {
+                val p = authPopupWebView
+                if (p != null && p.canGoBack()) {
+                    p.goBack()
+                } else {
+                    closeInAppAuthDialog()
+                }
+                return true
+            }
             if (::webView.isInitialized && webView.canGoBack()) {
                 webView.goBack()
             } else {
@@ -476,6 +875,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         isUiAlive = false
+        closeInAppAuthDialog()
+        runCatching { splashAnimSet?.cancel() }
         runCatching { unregisterReceiver(mediaCommandReceiver) }
         runCatching { scanExecutor.shutdownNow() }
         webView.destroy()

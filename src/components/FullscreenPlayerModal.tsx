@@ -161,8 +161,13 @@ export const FullscreenPlayerModal: React.FC = () => {
   const [isLyricsExpanded, setIsLyricsExpanded] = useState(false);
   const [expandedColumn, setExpandedColumn] = useState<'lyrics' | 'queue' | 'comments' | null>(null);
   const { active: batterySaverActive } = useBatterySaver();
+  const [scrubPercent, setScrubPercent] = useState<number | null>(null);
 
-  const effectiveDuration = Math.max(duration || 0, currentTrack?.durationSeconds || 0);
+  const safeCurrentTime = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
+  const rawDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const fallbackTrackDur = Number(currentTrack?.durationSeconds || 0);
+  const safeFallbackDur = Number.isFinite(fallbackTrackDur) && fallbackTrackDur > 0 ? fallbackTrackDur : 0;
+  const effectiveDuration = Math.max(rawDur, safeFallbackDur);
 
   const emptySyncedLyrics = useMemo(() => parseLrc(''), []);
   const localParsedLyrics = useMemo(() => parseLrc(currentTrack?.lyrics), [currentTrack?.lyrics]);
@@ -320,7 +325,15 @@ export const FullscreenPlayerModal: React.FC = () => {
 
   const isLiked = isTrackLikedByUser(currentTrack, currentUser);
   const likeCount = getTrackLikeCount(currentTrack);
-  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const liveProgressPercent =
+    effectiveDuration > 0 && Number.isFinite(effectiveDuration)
+      ? Math.min(100, Math.max(0, (safeCurrentTime / effectiveDuration) * 100))
+      : 0;
+  const progressPercent = scrubPercent !== null ? scrubPercent : liveProgressPercent;
+  const displayedTime =
+    scrubPercent !== null && effectiveDuration > 0
+      ? (scrubPercent / 100) * effectiveDuration
+      : safeCurrentTime;
   const losslessAvailable = isTrackLosslessSource(currentTrack);
 
   const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1083,29 +1096,66 @@ export const FullscreenPlayerModal: React.FC = () => {
 
             {/* Real Seek Scrubber + Time Labels */}
             <div className="space-y-2">
-              <div className="relative h-6 flex items-center">
-                <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className="relative h-7 flex items-center group touch-none"
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+              >
+                <div className="w-full h-1.5 group-hover:h-2 rounded-full bg-white/15 overflow-hidden transition-[height] duration-150">
                   <div
-                    className="h-full bg-[#C6FF3D] rounded-full transition-[width] duration-150 ease-linear"
+                    className={`h-full bg-gradient-to-r from-[#C6FF3D] via-[#dcff78] to-[#C6FF3D] rounded-full ${
+                      scrubPercent !== null ? 'transition-none' : 'transition-[width] duration-150 ease-linear'
+                    }`}
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
+                {effectiveDuration > 0 && (
+                  <div
+                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[#C6FF3D] shadow-[0_0_12px_rgba(198,255,61,0.75)] ring-2 ring-[#0A0B0A] transition-all duration-150 ${
+                      scrubPercent !== null ? 'w-4 h-4 scale-100' : 'w-3 h-3 opacity-90 group-hover:scale-110'
+                    }`}
+                    style={{ left: `${progressPercent}%` }}
+                  />
+                )}
                 <input
                   type="range"
                   min="0"
                   max="100"
                   step="0.2"
+                  disabled={effectiveDuration <= 0}
                   value={progressPercent}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (effectiveDuration > 0) setScrubPercent(progressPercent);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    if (scrubPercent !== null && effectiveDuration > 0) {
+                      seekTo((scrubPercent / 100) * effectiveDuration);
+                    }
+                    setScrubPercent(null);
+                  }}
+                  onPointerCancel={() => setScrubPercent(null)}
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onTouchEnd={() => {
+                    if (scrubPercent !== null && effectiveDuration > 0) {
+                      seekTo((scrubPercent / 100) * effectiveDuration);
+                    }
+                    setScrubPercent(null);
+                  }}
                   onChange={(e) => {
-                    if (duration > 0) seekTo((parseFloat(e.target.value) / 100) * duration);
+                    const pct = parseFloat(e.target.value);
+                    if (!Number.isFinite(pct) || effectiveDuration <= 0) return;
+                    setScrubPercent(pct);
+                    seekTo((pct / 100) * effectiveDuration);
                   }}
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   aria-label="Seek audio timeline"
                 />
               </div>
-              <div className="flex items-center justify-between text-xs font-mono text-white/70">
-                <span>{formatTime(currentTime)}</span>
-                <span>-{formatTime(Math.max(0, duration - currentTime))}</span>
+              <div className="flex items-center justify-between text-xs font-mono text-white/75 tabular-nums">
+                <span>{formatTime(displayedTime)}</span>
+                <span>-{formatTime(Math.max(0, effectiveDuration - displayedTime))}</span>
               </div>
             </div>
 
@@ -1118,15 +1168,18 @@ export const FullscreenPlayerModal: React.FC = () => {
                   toggleShuffle();
                 }}
                 aria-pressed={isShuffling}
-                className={`rounded-2xl border transition duration-150 active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center ${
+                className={`relative rounded-2xl border transition-all duration-200 active:scale-90 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center ${
                   isShuffling
-                    ? 'bg-[#C6FF3D]/15 border-[#C6FF3D]/50 text-[#C6FF3D]'
+                    ? 'bg-[#C6FF3D]/15 border-[#C6FF3D]/50 text-[#C6FF3D] shadow-[0_0_16px_rgba(198,255,61,0.2)]'
                     : 'bg-transparent border-transparent text-white/70 hover:text-white hover:bg-white/10'
                 }`}
                 title={isShuffling ? 'Shuffle on (turns Repeat off)' : 'Shuffle'}
                 aria-label={isShuffling ? 'Shuffle on' : 'Toggle shuffle'}
               >
                 <Shuffle className="w-5 h-5" />
+                {isShuffling && (
+                  <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#C6FF3D]" />
+                )}
               </button>
 
               <button
@@ -1135,7 +1188,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   pendingSlideDirRef.current = 'prev';
                   playPrevTrack();
                 }}
-                className="text-white/85 hover:text-white transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
+                className="text-white/85 hover:text-white hover:bg-white/10 rounded-2xl transition active:scale-90 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
                 title={t('previous')}
                 aria-label={t('previous')}
               >
@@ -1145,8 +1198,12 @@ export const FullscreenPlayerModal: React.FC = () => {
               <button
                 type="button"
                 onClick={togglePlayPause}
-                className={`relative w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 active:scale-95 transition cursor-pointer shadow-xl ${
-                  isBuffering ? 'ring-2 ring-[#C6FF3D]/40' : ''
+                className={`relative w-16 h-16 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-105 active:scale-90 transition-all duration-200 cursor-pointer ${
+                  isBuffering
+                    ? 'ring-2 ring-[#C6FF3D]/45 shadow-xl'
+                    : isPlaying
+                    ? 'ring-4 ring-[#C6FF3D]/25 shadow-[0_0_32px_rgba(198,255,61,0.38)]'
+                    : 'shadow-xl'
                 }`}
                 title={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
                 aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
@@ -1798,29 +1855,64 @@ export const FullscreenPlayerModal: React.FC = () => {
 
               {/* Compact Bottom Scrubber & Play Control */}
               <div className="shrink-0 pt-3 border-t border-white/10 space-y-2.5">
-                <div className="relative h-5 flex items-center">
-                  <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                <div
+                  className="relative h-6 flex items-center group touch-none"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                >
+                  <div className="w-full h-1.5 group-hover:h-2 rounded-full bg-white/15 overflow-hidden transition-[height] duration-150">
                     <div
-                      className="h-full bg-[#C6FF3D] rounded-full transition-[width] duration-150 ease-linear"
+                      className={`h-full bg-gradient-to-r from-[#C6FF3D] via-[#dcff78] to-[#C6FF3D] rounded-full ${
+                        scrubPercent !== null ? 'transition-none' : 'transition-[width] duration-150 ease-linear'
+                      }`}
                       style={{ width: `${progressPercent}%` }}
                     />
                   </div>
+                  {effectiveDuration > 0 && (
+                    <div
+                      className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#C6FF3D] shadow-[0_0_10px_rgba(198,255,61,0.7)] ring-2 ring-[#0A0B0A]"
+                      style={{ left: `${progressPercent}%` }}
+                    />
+                  )}
                   <input
                     type="range"
                     min="0"
                     max="100"
                     step="0.2"
+                    disabled={effectiveDuration <= 0}
                     value={progressPercent}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (effectiveDuration > 0) setScrubPercent(progressPercent);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      if (scrubPercent !== null && effectiveDuration > 0) {
+                        seekTo((scrubPercent / 100) * effectiveDuration);
+                      }
+                      setScrubPercent(null);
+                    }}
+                    onPointerCancel={() => setScrubPercent(null)}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchEnd={() => {
+                      if (scrubPercent !== null && effectiveDuration > 0) {
+                        seekTo((scrubPercent / 100) * effectiveDuration);
+                      }
+                      setScrubPercent(null);
+                    }}
                     onChange={(e) => {
-                      if (duration > 0) seekTo((parseFloat(e.target.value) / 100) * duration);
+                      const pct = parseFloat(e.target.value);
+                      if (!Number.isFinite(pct) || effectiveDuration <= 0) return;
+                      setScrubPercent(pct);
+                      seekTo((pct / 100) * effectiveDuration);
                     }}
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     aria-label="Seek audio timeline"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <span className="text-xs font-mono text-white/65 tabular-nums">
-                    {formatTime(currentTime)}
+                  <span className="text-xs font-mono text-white/75 tabular-nums">
+                    {formatTime(displayedTime)}
                   </span>
                   <div className="flex items-center gap-4">
                     <button
@@ -1829,7 +1921,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                         pendingSlideDirRef.current = 'prev';
                         playPrevTrack();
                       }}
-                      className="text-white/85 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
+                      className="text-white/85 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer active:scale-90 transition"
                       aria-label={t('previous')}
                     >
                       <SkipBack className="w-5 h-5 fill-current" />
@@ -1837,8 +1929,12 @@ export const FullscreenPlayerModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={togglePlayPause}
-                      className={`relative w-12 h-12 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center cursor-pointer shadow-lg ${
-                        isBuffering ? 'ring-2 ring-[#C6FF3D]/40' : ''
+                      className={`relative w-12 h-12 rounded-full bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+                        isBuffering
+                          ? 'ring-2 ring-[#C6FF3D]/40 shadow-lg'
+                          : isPlaying
+                          ? 'ring-2 ring-[#C6FF3D]/30 shadow-[0_0_20px_rgba(198,255,61,0.35)]'
+                          : 'shadow-lg'
                       }`}
                       aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
                     >
@@ -1862,14 +1958,14 @@ export const FullscreenPlayerModal: React.FC = () => {
                         pendingSlideDirRef.current = 'next';
                         playNextTrack();
                       }}
-                      className="text-white/85 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
+                      className="text-white/85 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer active:scale-90 transition"
                       aria-label={t('next_track')}
                     >
                       <SkipForward className="w-5 h-5 fill-current" />
                     </button>
                   </div>
-                  <span className="text-xs font-mono text-white/65 tabular-nums">
-                    -{formatTime(Math.max(0, duration - currentTime))}
+                  <span className="text-xs font-mono text-white/75 tabular-nums">
+                    -{formatTime(Math.max(0, effectiveDuration - displayedTime))}
                   </span>
                 </div>
               </div>

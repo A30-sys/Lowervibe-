@@ -87,6 +87,7 @@ import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import { parseLrc } from '../../utils/lrcParser';
+import { isRunningInsideNativeAndroidApk } from '../../services/nativeAndroidBridge';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from '../common/MoodSelectOrCustom';
@@ -2553,15 +2554,17 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => openPwaInstallPrompt('creator')}
-              className="px-3.5 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--accent-text)] flex items-center gap-1.5 cursor-pointer"
-              title={isNy ? 'Ikani Pulogalamu ya Woimba' : 'Install standalone LOWERVIBE Creator App (Android & iPhone)'}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{translate('creator_app')}</span>
-            </button>
+            {!isRunningInsideNativeAndroidApk() && (
+              <button
+                type="button"
+                onClick={() => openPwaInstallPrompt('main')}
+                className="px-3.5 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--accent-text)] flex items-center gap-1.5 cursor-pointer"
+                title={isNy ? 'Tsitsani LOWERVIBE Android APK' : 'Download LOWERVIBE Android APK'}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{isNy ? 'Tsitsani APK' : 'Download APK'}</span>
+              </button>
+            )}
             {currentArtist && (
               <button
                 type="button"

@@ -30,6 +30,7 @@ export interface LowervibeAndroidNativeInterface {
   resumeNativeTrack?: () => void;
   seekNativeTrack?: (positionMs: number) => void;
   requestAndScanDeviceAudio?: () => void;
+  requestNotificationPermission?: () => void;
   getAppVersion?: () => string;
 }
 
@@ -47,6 +48,13 @@ export function isRunningInsideNativeAndroidApk(): boolean {
   return Boolean(window.LowervibeAndroid);
 }
 
+export function requestNativeAndroidNotificationPermission(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.LowervibeAndroid?.requestNotificationPermission?.();
+  } catch {}
+}
+
 export function syncNativeAndroidTrackState(payload: {
   trackId: string;
   title: string;
@@ -56,6 +64,8 @@ export function syncNativeAndroidTrackState(payload: {
   audioUrl?: string;
   isPlaying: boolean;
   isClosed?: boolean;
+  isLiked?: boolean;
+  repeatMode?: 'off' | 'all' | 'one';
   positionMs: number;
   durationMs: number;
   lyricLine?: string;
@@ -87,6 +97,8 @@ export function keepNativeAndroidStickyNotification(payload: {
   positionMs: number;
   durationMs: number;
   isPlaying: boolean;
+  isLiked?: boolean;
+  repeatMode?: 'off' | 'all' | 'one';
 }): void {
   if (typeof window === 'undefined') return;
   try {
@@ -95,7 +107,10 @@ export function keepNativeAndroidStickyNotification(payload: {
 }
 
 export function subscribeNativeAndroidCommands(
-  handler: (command: 'play' | 'pause' | 'next' | 'prev' | 'seek', extra?: string) => void
+  handler: (
+    command: 'play' | 'pause' | 'next' | 'prev' | 'seek' | 'like' | 'repeat',
+    extra?: string
+  ) => void
 ): () => void {
   if (typeof window === 'undefined') return () => {};
   const prev = window.__lvOnNativeMediaCommand;
@@ -105,7 +120,9 @@ export function subscribeNativeAndroidCommands(
       command === 'pause' ||
       command === 'next' ||
       command === 'prev' ||
-      command === 'seek'
+      command === 'seek' ||
+      command === 'like' ||
+      command === 'repeat'
     ) {
       handler(command, extra);
     }
