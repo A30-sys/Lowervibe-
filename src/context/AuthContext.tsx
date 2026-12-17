@@ -1,11 +1,16 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   browserLocalPersistence,
+  getRedirectResult,
+  GoogleAuthProvider,
   indexedDBLocalPersistence,
   onAuthStateChanged,
   setPersistence,
+  signInWithCredential,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
+  User as FirebaseUser,
 } from 'firebase/auth';
 import {
   collection,
@@ -55,6 +60,13 @@ import {
   updateUserProfileFields,
 } from '../services/authService';
 import { triggerLoginDetector } from '../services/emailService';
+import {
+  consumeNativeGoogleAuthResult,
+  hasNativeExternalGoogleLogin,
+  NativeGoogleAuthResultPayload,
+  startNativeGoogleLogin,
+  subscribeNativeGoogleAuthResult,
+} from '../services/nativeAndroidBridge';
 import {
   ArtistApplication,
   DEFAULT_USER_SETTINGS,
@@ -366,6 +378,193 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [authReady, currentUser?.id, currentUser?.role, emailVerified]);
 
+  const GOOGLE_REDIRECT_STATE_KEY = 'lowervibe_google_redirect_state_v1';
+
+  const syncSignedInGoogleUserProfile = async (
+    fbUser: FirebaseUser,
+    options?: { termsAccepted?: boolean; requireAdmin?: boolean }
+  ): Promise<{ success: boolean; error?: string; user?: User }> => {
+    const isPlatformAdmin = isVerifiedAdminGoogleSession(fbUser);
+    if (options?.requireAdmin && !isPlatformAdmin) {
+      const attemptedEmail = fbUser.email || 'another account';
+      await signOut(auth).catch(() => {});
+      writeCachedUser(null);
+      setCurrentUser(null);
+      return {
+        success: false,
+        error: `Access Denied: Signed in as ${attemptedEmail}, but Administration requires Google Sign-In with ${PRIMARY_ADMIN_EMAIL}.`,
+      };
+    }
+
+    const cleanEmail = (fbUser.email || '').toLowerCase();
+    const userRef = doc(db, 'users', fbUser.uid);
+    const snap = await getDoc(userRef);
+    const session = detectCurrentSessionRecord();
+
+    let userToSet: User;
+    if (snap.exists()) {
+      const data = snap.data() as User;
+      const otherSessions = (data.sessions || []).filter((s) => s.id !== session.id).slice(0, 6);
+      userToSet = {
+        ...data,
+        id: fbUser.uid,
+        email: cleanEmail || data.email || '',
+        emailVerified: options?.requireAdmin ? true : Boolean(fbUser.emailVerified || data.emailVerified),
+        isAdmin: isPlatformAdmin,
+        role: isPlatformAdmin ? 'admin' : data.role || 'listener',
+        sessions: [session, ...otherSessions],
+        ...(options?.termsAccepted && !data.termsVersion
+          ? { termsAcceptedAt: new Date().toISOString(), termsVersion: LEGAL_CONFIG.currentTermsVersion }
+          : {}),
+      };
+      const patch: Partial<User> = {
+        emailVerified: userToSet.emailVerified,
+        sessions: userToSet.sessions,
+        ...(userToSet.termsVersion
+          ? { termsAcceptedAt: userToSet.termsAcceptedAt, termsVersion: userToSet.termsVersion }
+          : {}),
+      };
+      await updateUserProfileFields(fbUser.uid, patch);
+    } else {
+      const rawName = fbUser.displayName || cleanEmail.split('@')[0] || (isPlatformAdmin ? 'Platform Administrator' : 'Listener');
+      const name = rawName.trim().slice(0, 100) || 'Listener';
+      const nowIso = new Date().toISOString();
+      userToSet = {
+        id: fbUser.uid,
+        name,
+        username: isPlatformAdmin
+          ? 'odula_admin'
+          : `${name.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'user'}_${fbUser.uid.slice(0, 4).toLowerCase()}`,
+        email: cleanEmail,
+        emailVerified: options?.requireAdmin ? true : Boolean(fbUser.emailVerified),
+        role: isPlatformAdmin ? 'admin' : 'listener',
+        isAdmin: isPlatformAdmin,
+        avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
+        bio: isPlatformAdmin ? 'Platform owner & administrator.' : '',
+        country: 'Malawi',
+        likedTrackIds: [],
+        likedArtistIds: [],
+        followingArtistIds: [],
+        playlists: [],
+        applicationStatus: 'none',
+        termsAcceptedAt: nowIso,
+        termsVersion: LEGAL_CONFIG.currentTermsVersion,
+        sessions: [session],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const syncRes = await syncUserRecord(userToSet);
+      if (!syncRes.success) {
+        return { success: false, error: syncRes.error || 'Could not save user profile.' };
+      }
+    }
+
+    setEmailVerified(Boolean(userToSet.emailVerified));
+    setCurrentUser(userToSet);
+    exitGuestMode();
+    executePendingAction();
+    void triggerLoginDetector({
+      recipientName: userToSet.name,
+      loginMethod: 'Google Sign-In',
+      language,
+    });
+    return { success: true, user: userToSet };
+  };
+
+  const waitForNativeGoogleAuthPayload = (
+    originUrl: string,
+    nonce: string,
+    isAdminHint: boolean
+  ): Promise<NativeGoogleAuthResultPayload> => {
+    return new Promise((resolve) => {
+      let settled = false;
+      let unsub = () => {};
+      let pollTimer = 0;
+      let timeoutId = 0;
+
+      const finish = (payload: NativeGoogleAuthResultPayload) => {
+        if (settled) return;
+        settled = true;
+        window.clearInterval(pollTimer);
+        window.clearTimeout(timeoutId);
+        document.removeEventListener('visibilitychange', onVisible);
+        unsub();
+        resolve(payload);
+      };
+
+      const checkConsume = () => {
+        const consumed = consumeNativeGoogleAuthResult();
+        if (!consumed) return;
+        if (!consumed.nonce || consumed.nonce === nonce || consumed.idToken || consumed.error) {
+          finish(consumed);
+        }
+      };
+
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') {
+          checkConsume();
+        }
+      };
+
+      unsub = subscribeNativeGoogleAuthResult((payload) => {
+        if (!payload.nonce || payload.nonce === nonce || payload.idToken || payload.error) {
+          consumeNativeGoogleAuthResult();
+          finish(payload);
+        }
+      });
+
+      document.addEventListener('visibilitychange', onVisible);
+      pollTimer = window.setInterval(checkConsume, 650);
+      timeoutId = window.setTimeout(() => {
+        finish({ nonce, error: 'Google Sign-In timed out. Please try again.' });
+      }, 180_000);
+
+      // Clear any stale callback before starting fresh login
+      consumeNativeGoogleAuthResult();
+      const launched = startNativeGoogleLogin(originUrl, nonce, isAdminHint);
+      if (!launched) {
+        finish({ nonce, error: 'Could not open Chrome Sign-In from the app.' });
+      }
+    });
+  };
+
+  // Complete Chrome getRedirectResult or cold-boot APK Custom Tabs callback automatically
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname === '/auth/apk-google') return;
+
+    const coldApkPayload = hasNativeExternalGoogleLogin() ? consumeNativeGoogleAuthResult() : null;
+    if (coldApkPayload && (coldApkPayload.idToken || coldApkPayload.accessToken)) {
+      const cred = GoogleAuthProvider.credential(
+        coldApkPayload.idToken || null,
+        coldApkPayload.accessToken || null
+      );
+      void signInWithCredential(auth, cred)
+        .then((userCred) => syncSignedInGoogleUserProfile(userCred.user, { termsAccepted: true }))
+        .catch(() => {});
+    }
+
+    let pendingMeta: { isAdmin?: boolean; termsAccepted?: boolean } = {};
+    try {
+      const raw = sessionStorage.getItem(GOOGLE_REDIRECT_STATE_KEY);
+      if (raw) {
+        pendingMeta = JSON.parse(raw) as { isAdmin?: boolean; termsAccepted?: boolean };
+        sessionStorage.removeItem(GOOGLE_REDIRECT_STATE_KEY);
+      }
+    } catch {}
+
+    void getRedirectResult(auth)
+      .then((cred) => {
+        if (cred?.user) {
+          return syncSignedInGoogleUserProfile(cred.user, {
+            termsAccepted: Boolean(pendingMeta.termsAccepted),
+            requireAdmin: Boolean(pendingMeta.isAdmin),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // Real Firebase Auth Listener + User Doc + Settings Subcollection Listener
   useEffect(() => {
     let userDocUnsub: (() => void) | null = null;
@@ -615,91 +814,64 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     termsAccepted?: boolean
   ): Promise<{ success: boolean; error?: string; errorCode?: string }> => {
     try {
-      await setPersistence(auth, indexedDBLocalPersistence).catch(() =>
-        setPersistence(auth, browserLocalPersistence)
-      );
+      if (hasNativeExternalGoogleLogin()) {
+        const originUrl =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? window.location.origin
+            : 'https://lowervibemusic.web.app';
+        const nonce = `lv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const nativeRes = await waitForNativeGoogleAuthPayload(originUrl, nonce, false);
+        if (nativeRes.error) {
+          return { success: false, error: nativeRes.error };
+        }
+        if (!nativeRes.idToken && !nativeRes.accessToken) {
+          return { success: false, error: 'Google Sign-In did not return credentials. Please try again.' };
+        }
+        const credential = GoogleAuthProvider.credential(
+          nativeRes.idToken || null,
+          nativeRes.accessToken || null
+        );
+        const cred = await signInWithCredential(auth, credential);
+        if (!cred.user) return { success: false, error: 'Google sign-in returned no user.' };
+        const synced = await syncSignedInGoogleUserProfile(cred.user, { termsAccepted });
+        return synced.success ? { success: true } : { success: false, error: synced.error };
+      }
+
+      // Preserve synchronous user activation in Chrome by not awaiting setPersistence before signInWithPopup
+      void setPersistence(auth, indexedDBLocalPersistence)
+        .catch(() => setPersistence(auth, browserLocalPersistence))
+        .catch(() => {});
+
       const cred = await signInWithPopup(auth, googleAuthProvider);
       const fbUser = cred.user;
       if (!fbUser) return { success: false, error: 'Google sign-in returned no user.' };
-
-      const cleanEmail = (fbUser.email || '').toLowerCase();
-      const isPlatformAdmin = isVerifiedAdminGoogleSession(fbUser);
-      const userRef = doc(db, 'users', fbUser.uid);
-      const snap = await getDoc(userRef);
-      const session = detectCurrentSessionRecord();
-
-      let userToSet: User;
-      if (snap.exists()) {
-        const data = snap.data() as User;
-        const otherSessions = (data.sessions || []).filter((s) => s.id !== session.id).slice(0, 6);
-        userToSet = {
-          ...data,
-          id: fbUser.uid,
-          email: cleanEmail || data.email || '',
-          emailVerified: Boolean(fbUser.emailVerified || data.emailVerified),
-          isAdmin: isPlatformAdmin,
-          role: isPlatformAdmin ? 'admin' : data.role || 'listener',
-          sessions: [session, ...otherSessions],
-          ...(termsAccepted && !data.termsVersion
-            ? { termsAcceptedAt: new Date().toISOString(), termsVersion: LEGAL_CONFIG.currentTermsVersion }
-            : {}),
-        };
-      } else {
-        const rawName = fbUser.displayName || cleanEmail.split('@')[0] || 'Listener';
-        const name = rawName.trim().slice(0, 100) || 'Listener';
-        const nowIso = new Date().toISOString();
-        userToSet = {
-          id: fbUser.uid,
-          name,
-          username: `${name.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'user'}_${fbUser.uid.slice(0, 4).toLowerCase()}`,
-          email: cleanEmail,
-          emailVerified: fbUser.emailVerified,
-          role: isPlatformAdmin ? 'admin' : 'listener',
-          isAdmin: isPlatformAdmin,
-          avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
-          bio: '',
-          country: 'Malawi',
-          likedTrackIds: [],
-          likedArtistIds: [],
-          followingArtistIds: [],
-          playlists: [],
-          applicationStatus: 'none',
-          termsAcceptedAt: nowIso,
-          termsVersion: LEGAL_CONFIG.currentTermsVersion,
-          sessions: [session],
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-      }
-
-      if (snap.exists()) {
-        const patch: Partial<User> = {
-          emailVerified: userToSet.emailVerified,
-          sessions: userToSet.sessions,
-          ...(userToSet.termsVersion ? { termsAcceptedAt: userToSet.termsAcceptedAt, termsVersion: userToSet.termsVersion } : {}),
-        };
-        await updateUserProfileFields(fbUser.uid, patch);
-      } else {
-        const syncRes = await syncUserRecord(userToSet);
-        if (!syncRes.success) {
-          return { success: false, error: syncRes.error || 'Could not save user profile.' };
+      const synced = await syncSignedInGoogleUserProfile(fbUser, { termsAccepted });
+      return synced.success ? { success: true } : { success: false, error: synced.error };
+    } catch (err: any) {
+      const code = extractAuthErrorCode(err);
+      if (
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
+        !hasNativeExternalGoogleLogin()
+      ) {
+        try {
+          sessionStorage.setItem(
+            GOOGLE_REDIRECT_STATE_KEY,
+            JSON.stringify({ isAdmin: false, termsAccepted: Boolean(termsAccepted) })
+          );
+          await signInWithRedirect(auth, googleAuthProvider);
+          return { success: false, error: 'Redirecting to Google Sign-In...', errorCode: code };
+        } catch (redirErr) {
+          return {
+            success: false,
+            error: mapFirebaseAuthError(redirErr),
+            errorCode: extractAuthErrorCode(redirErr),
+          };
         }
       }
-      setEmailVerified(Boolean(userToSet.emailVerified));
-      setCurrentUser(userToSet);
-      exitGuestMode();
-      executePendingAction();
-      void triggerLoginDetector({
-        recipientName: userToSet.name,
-        loginMethod: 'Google Sign-In',
-        language,
-      });
-      return { success: true };
-    } catch (err) {
       return {
         success: false,
         error: mapFirebaseAuthError(err),
-        errorCode: extractAuthErrorCode(err),
+        errorCode: code,
       };
     }
   };
@@ -1785,80 +1957,62 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     errorCode?: string;
   }> => {
     try {
-      await setPersistence(auth, indexedDBLocalPersistence).catch(() =>
-        setPersistence(auth, browserLocalPersistence)
-      );
+      if (hasNativeExternalGoogleLogin()) {
+        const originUrl =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? window.location.origin
+            : 'https://lowervibemusic.web.app';
+        const nonce = `lv_adm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const nativeRes = await waitForNativeGoogleAuthPayload(originUrl, nonce, true);
+        if (nativeRes.error) {
+          return { success: false, error: nativeRes.error };
+        }
+        if (!nativeRes.idToken && !nativeRes.accessToken) {
+          return { success: false, error: 'Google verification did not return credentials. Please try again.' };
+        }
+        const credential = GoogleAuthProvider.credential(
+          nativeRes.idToken || null,
+          nativeRes.accessToken || null
+        );
+        const cred = await signInWithCredential(auth, credential);
+        const synced = await syncSignedInGoogleUserProfile(cred.user, { requireAdmin: true });
+        return synced.success ? { success: true } : { success: false, error: synced.error };
+      }
+
+      void setPersistence(auth, indexedDBLocalPersistence)
+        .catch(() => setPersistence(auth, browserLocalPersistence))
+        .catch(() => {});
+
       const cred = await signInWithPopup(auth, adminGoogleAuthProvider);
       const fbUser = cred.user;
-      if (!fbUser || !isVerifiedAdminGoogleSession(fbUser)) {
-        const attemptedEmail = fbUser?.email || 'another account';
-        await signOut(auth).catch(() => {});
-        writeCachedUser(null);
-        setCurrentUser(null);
-        return {
-          success: false,
-          error: `Access Denied: Signed in as ${attemptedEmail}, but Administration requires Google Sign-In with ${PRIMARY_ADMIN_EMAIL}.`,
-        };
+      if (!fbUser) return { success: false, error: 'Google sign-in returned no user.' };
+      const synced = await syncSignedInGoogleUserProfile(fbUser, { requireAdmin: true });
+      return synced.success ? { success: true } : { success: false, error: synced.error };
+    } catch (err: any) {
+      const code = extractAuthErrorCode(err);
+      if (
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
+        !hasNativeExternalGoogleLogin()
+      ) {
+        try {
+          sessionStorage.setItem(
+            GOOGLE_REDIRECT_STATE_KEY,
+            JSON.stringify({ isAdmin: true, termsAccepted: true })
+          );
+          await signInWithRedirect(auth, adminGoogleAuthProvider);
+          return { success: false, error: 'Redirecting to Google Sign-In...', errorCode: code };
+        } catch (redirErr) {
+          return {
+            success: false,
+            error: mapFirebaseAuthError(redirErr),
+            errorCode: extractAuthErrorCode(redirErr),
+          };
+        }
       }
-
-      const cleanEmail = (fbUser.email || '').toLowerCase();
-      const userRef = doc(db, 'users', fbUser.uid);
-      const snap = await getDoc(userRef);
-      const session = detectCurrentSessionRecord();
-
-      let userToSet: User;
-      if (snap.exists()) {
-        const data = snap.data() as User;
-        const otherSessions = (data.sessions || []).filter((s) => s.id !== session.id).slice(0, 6);
-        userToSet = {
-          ...data,
-          id: fbUser.uid,
-          email: cleanEmail,
-          emailVerified: true,
-          isAdmin: true,
-          role: 'admin',
-          sessions: [session, ...otherSessions],
-          ...(!data.termsVersion
-            ? { termsAcceptedAt: new Date().toISOString(), termsVersion: LEGAL_CONFIG.currentTermsVersion }
-            : {}),
-        };
-        await updateUserProfileFields(fbUser.uid, {
-          emailVerified: true,
-          sessions: userToSet.sessions,
-        });
-      } else {
-        const name = fbUser.displayName || 'Platform Administrator';
-        userToSet = {
-          id: fbUser.uid,
-          name,
-          username: 'odula_admin',
-          email: cleanEmail,
-          emailVerified: true,
-          role: 'admin',
-          isAdmin: true,
-          avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
-          bio: 'Platform owner & administrator.',
-          country: 'Malawi',
-          likedTrackIds: [],
-          likedArtistIds: [],
-          followingArtistIds: [],
-          playlists: [],
-          applicationStatus: 'none',
-          termsAcceptedAt: new Date().toISOString(),
-          termsVersion: LEGAL_CONFIG.currentTermsVersion,
-          sessions: [session],
-        };
-        await syncUserRecord(userToSet);
-      }
-
-      setCurrentUser(userToSet);
-      exitGuestMode();
-      return { success: true };
-    } catch (err) {
       return {
         success: false,
         error: mapFirebaseAuthError(err),
-        errorCode: extractAuthErrorCode(err),
+        errorCode: code,
       };
     }
   };

@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
+import { recordPlatformEvent } from '../services/engagementTrackingService';
 import { Artist, Track } from '../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import { translateGenreCategory } from '../utils/genreCategories';
@@ -309,12 +310,27 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const embedCode = `<iframe src="${shareUrl}" width="100%" height="${isTrackShare ? 160 : 240}" frameborder="0" allow="autoplay; encrypted-media"></iframe>`;
 
+  const eventTargetType = isPromoShare ? 'charts' : isTrackShare ? 'track' : 'artist';
+  const eventTargetId = promoShare
+    ? promoShare.trackId || promoShare.tab || 'charts'
+    : track
+    ? track.id
+    : artist!.id;
+
   const handleCopyLink = async () => {
     const ok = await copyTextSafely(shareUrl);
     if (ok) {
       setCopiedLink(true);
       showToast(t('link_copied', 'Link copied to clipboard'));
       window.setTimeout(() => setCopiedLink(false), 2200);
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'copy_link',
+        targetType: eventTargetType,
+        targetId: eventTargetId,
+        targetTitle: displayTitle,
+        url: shareUrl,
+      });
     } else {
       showToast(isNy ? 'Sitinathe kukopera ulalo' : 'Could not copy link');
     }
@@ -326,6 +342,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       setCopiedShortLink(true);
       showToast(t('link_copied', 'Link copied to clipboard'));
       window.setTimeout(() => setCopiedShortLink(false), 2200);
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'short_link',
+        targetType: eventTargetType,
+        targetId: eventTargetId,
+        targetTitle: displayTitle,
+        url: shortUrl,
+      });
     } else {
       showToast(isNy ? 'Sitinathe kukopera ulalo' : 'Could not copy link');
     }
@@ -337,6 +361,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       setCopiedEmbed(true);
       showToast(isNy ? 'Code ya HTML yakopedwa' : 'Embed snippet copied');
       window.setTimeout(() => setCopiedEmbed(false), 2200);
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'embed',
+        targetType: eventTargetType,
+        targetId: eventTargetId,
+        targetTitle: displayTitle,
+        url: shareUrl,
+      });
     }
   };
 
@@ -346,6 +378,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         await navigator.share({
           title: shareTitle,
           text: shareDescription,
+          url: shortUrl,
+        });
+        void recordPlatformEvent({
+          type: 'share',
+          channel: 'native_share',
+          targetType: eventTargetType,
+          targetId: eventTargetId,
+          targetTitle: displayTitle,
           url: shortUrl,
         });
       } catch {
@@ -372,6 +412,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       setCopiedCaption(true);
       showToast(isNy ? 'Mau otsatsa akopedwa' : 'Promo caption copied');
       window.setTimeout(() => setCopiedCaption(false), 2200);
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'copy_caption',
+        targetType: eventTargetType,
+        targetId: eventTargetId,
+        targetTitle: displayTitle,
+        url: shortUrl,
+      });
     }
   };
 
@@ -408,6 +456,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       shortUrl,
       aspect,
       ctaLabel: promoShare?.ctaLabel,
+    });
+    void recordPlatformEvent({
+      type: 'share',
+      channel: aspect === 'story' ? 'promo_card_story' : 'promo_card_square',
+      targetType: eventTargetType,
+      targetId: eventTargetId,
+      targetTitle: displayTitle,
+      url: shortUrl,
     });
     setExportingCard(null);
   };
@@ -725,6 +781,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     href={whatsappUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'whatsapp',
+                        targetType: eventTargetType,
+                        targetId: eventTargetId,
+                        targetTitle: displayTitle,
+                        url: shortUrl,
+                      });
+                    }}
                     className="flex items-center gap-2.5 p-3 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-xs font-medium transition"
                   >
                     <MessageCircle className="w-4 h-4 text-emerald-500" />
@@ -734,6 +800,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     href={twitterUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'x',
+                        targetType: eventTargetType,
+                        targetId: eventTargetId,
+                        targetTitle: displayTitle,
+                        url: shortUrl,
+                      });
+                    }}
                     className="flex items-center gap-2.5 p-3 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-xs font-medium transition"
                   >
                     <Twitter className="w-4 h-4 text-sky-500" />
@@ -743,6 +819,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     href={telegramUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'telegram',
+                        targetType: eventTargetType,
+                        targetId: eventTargetId,
+                        targetTitle: displayTitle,
+                        url: shortUrl,
+                      });
+                    }}
                     className="flex items-center gap-2.5 p-3 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-xs font-medium transition"
                   >
                     <Send className="w-4 h-4 text-cyan-500" />
@@ -752,6 +838,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     href={redditUrl}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'reddit',
+                        targetType: eventTargetType,
+                        targetId: eventTargetId,
+                        targetTitle: displayTitle,
+                        url: shortUrl,
+                      });
+                    }}
                     className="flex items-center gap-2.5 p-3 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-xs font-medium transition"
                   >
                     <ExternalLink className="w-4 h-4 text-orange-500" />

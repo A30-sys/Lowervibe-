@@ -30,6 +30,13 @@ export const AdminLoginView: React.FC = () => {
     try {
       const res = await signInAdminWithGoogle();
       if (!res.success) {
+        if (
+          res.errorCode === 'auth/popup-blocked' ||
+          (res.error && res.error.toLowerCase().includes('redirecting'))
+        ) {
+          setSuccessMessage(res.error || 'Redirecting to Google Sign-In...');
+          return;
+        }
         setErrorMessage(
           res.error || `Access Denied: Only ${PRIMARY_ADMIN_EMAIL} via Google Auth can sign in.`
         );

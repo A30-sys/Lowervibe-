@@ -1551,5 +1551,68 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid);
       allow update, delete: if isValidId(bookingId) && isAdmin();
     }
+
+    // Tracked Download & Share Events (Write-validated ledger, Admin-only read)
+    function isValidPlatformEventCreate(data, eventId) {
+      return data.keys().hasOnly([
+          'id',
+          'type',
+          'channel',
+          'targetType',
+          'targetId',
+          'targetTitle',
+          'platform',
+          'url',
+          'userId',
+          'isNativeApk',
+          'userAgent',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'type',
+          'channel',
+          'targetType',
+          'createdAt'
+        ])
+        && data.id == eventId
+        && data.type in ['download', 'share']
+        && data.channel in [
+          'apk_download',
+          'apk_update',
+          'track_offline',
+          'batch_offline',
+          'copy_link',
+          'short_link',
+          'native_share',
+          'whatsapp',
+          'facebook',
+          'x',
+          'telegram',
+          'reddit',
+          'copy_caption',
+          'embed',
+          'promo_card_square',
+          'promo_card_story'
+        ]
+        && data.targetType in ['app', 'platform', 'track', 'artist', 'playlist', 'album', 'charts']
+        && (!('targetId' in data) || data.targetId == null || (data.targetId is string && data.targetId.size() <= 128))
+        && (!('targetTitle' in data) || data.targetTitle == null || (data.targetTitle is string && data.targetTitle.size() <= 160))
+        && (!('platform' in data) || data.platform == null || (data.platform is string && data.platform.size() <= 80))
+        && (!('url' in data) || data.url == null || (data.url is string && data.url.size() <= 500 && data.url.matches('^https?://.*')))
+        && (!('isNativeApk' in data) || data.isNativeApk is bool)
+        && (!('userAgent' in data) || data.userAgent == null || (data.userAgent is string && data.userAgent.size() <= 200))
+        && (!('userId' in data) || data.userId == null || (isSignedIn() && data.userId == request.auth.uid))
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40;
+    }
+
+    match /platformEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId) && isValidPlatformEventCreate(incoming(), eventId);
+      allow update, delete: if false;
+    }
   }
 }

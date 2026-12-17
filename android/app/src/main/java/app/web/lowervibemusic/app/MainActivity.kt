@@ -75,6 +75,9 @@ class MainActivity : Activity() {
     private var activeOrigin: String = "https://lowervibemusic.web.app"
     private var retriedOfflineCache: Boolean = false
 
+    @Volatile
+    private var pendingGoogleAuthResultJson: String? = null
+
     private fun isAllowedLowervibeHost(host: String): Boolean {
         return host == "lowervibemusic.web.app" ||
             host == "lowervibemusic.firebaseapp.com" ||
@@ -104,7 +107,128 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.1" else stripped
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.2" else stripped
+    }
+
+    private fun resolveExternalBrowserPackage(): String? {
+        val probeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://lowervibemusic.web.app/auth/apk-google")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(
+                probeIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(probeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        val availablePackages = candidates
+            .mapNotNull { it.activityInfo?.packageName }
+            .filter { it.isNotBlank() && it != packageName }
+            .distinct()
+
+        val preferredOrder = listOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.chrome.canary",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.opera.browser",
+            "com.opera.mini.native"
+        )
+        for (pkg in preferredOrder) {
+            if (availablePackages.contains(pkg)) return pkg
+        }
+        return availablePackages.firstOrNull()
+    }
+
+    fun startNativeGoogleLogin(originUrl: String, nonce: String, isAdminHint: Boolean) {
+        val cleanOrigin = originUrl.trim().trimEnd('/').let { raw ->
+            if (raw.startsWith("https://") || raw.startsWith("http://")) raw else activeOrigin.trimEnd('/')
+        }
+        val authUrl = buildString {
+            append(cleanOrigin)
+            append("/auth/apk-google?nonce=")
+            append(Uri.encode(nonce))
+            if (isAdminHint) {
+                append("&admin=1")
+            }
+        }
+        runOnUiThread {
+            val sessionExtras = Bundle().apply {
+                putBinder("android.support.customtabs.extra.SESSION", null)
+            }
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                putExtras(sessionExtras)
+                putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", Color.parseColor("#0A0B0A"))
+                putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+                putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", false)
+            }
+            val browserPkg = resolveExternalBrowserPackage()
+            if (browserPkg != null) {
+                viewIntent.setPackage(browserPkg)
+            }
+            val launched = runCatching {
+                startActivity(viewIntent)
+                true
+            }.getOrElse {
+                if (browserPkg != null) {
+                    viewIntent.setPackage(null)
+                    runCatching {
+                        startActivity(viewIntent)
+                        true
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+            }
+            if (!launched) {
+                val errJson = JSONObject().apply {
+                    put("nonce", nonce)
+                    put("error", "No external browser found to complete Google Sign-In. Please install Google Chrome.")
+                }.toString()
+                pendingGoogleAuthResultJson = errJson
+                dispatchPendingGoogleAuthToJs()
+            }
+        }
+    }
+
+    fun consumePendingGoogleAuthResult(): String {
+        val current = pendingGoogleAuthResultJson ?: ""
+        pendingGoogleAuthResultJson = null
+        return current
+    }
+
+    private fun handleIntentIfGoogleCallback(incoming: Intent?): Boolean {
+        val uri = incoming?.data ?: return false
+        if (!uri.scheme.equals("lowervibe", ignoreCase = true) ||
+            !uri.host.equals("auth-callback", ignoreCase = true)
+        ) {
+            return false
+        }
+        val payload = JSONObject().apply {
+            put("nonce", uri.getQueryParameter("nonce").orEmpty())
+            put("idToken", uri.getQueryParameter("idToken").orEmpty())
+            put("accessToken", uri.getQueryParameter("accessToken").orEmpty())
+            put("error", uri.getQueryParameter("error").orEmpty())
+        }.toString()
+        pendingGoogleAuthResultJson = payload
+        dispatchPendingGoogleAuthToJs()
+        return true
+    }
+
+    private fun dispatchPendingGoogleAuthToJs() {
+        val payload = pendingGoogleAuthResultJson ?: return
+        if (!::webView.isInitialized) return
+        val js = "window.__lvOnNativeGoogleAuthResult && window.__lvOnNativeGoogleAuthResult(${JSONObject.quote(payload)});"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
     }
 
     fun requestNotificationPermissionIfNeeded() {
@@ -674,6 +798,7 @@ class MainActivity : Activity() {
         super.onResume()
         LowervibeUpdateManager.attachActivity(this)
         LowervibeUpdateManager.resumePendingInstallIfReady(this)
+        dispatchPendingGoogleAuthToJs()
     }
 
     @SuppressLint("SetJavaScriptEnabled", "UnspecifiedRegisterReceiverFlag")
@@ -811,6 +936,7 @@ class MainActivity : Activity() {
                     retriedOfflineCache = false
                     view?.settings?.cacheMode = WebSettings.LOAD_DEFAULT
                 }
+                dispatchPendingGoogleAuthToJs()
             }
 
             override fun onReceivedError(
@@ -853,9 +979,13 @@ class MainActivity : Activity() {
             registerReceiver(mediaCommandReceiver, filter)
         }
 
-        val initialUrl = intent?.data?.toString()
-            ?: intent?.getStringExtra("resumeUrl")
-            ?: getString(R.string.lowervibe_start_url)
+        val handledCallbackOnCreate = handleIntentIfGoogleCallback(intent)
+        val rawDataUrl = intent?.data?.toString()
+        val initialUrl = if (!handledCallbackOnCreate && rawDataUrl != null && !rawDataUrl.startsWith("lowervibe://")) {
+            rawDataUrl
+        } else {
+            intent?.getStringExtra("resumeUrl") ?: getString(R.string.lowervibe_start_url)
+        }
         webView.loadUrl(initialUrl)
     }
 
@@ -882,8 +1012,12 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        if (handleIntentIfGoogleCallback(intent)) {
+            return
+        }
         val uri: Uri? = intent.data
-        if (uri != null) {
+        if (uri != null && (uri.scheme == "https" || uri.scheme == "http")) {
             webView.loadUrl(uri.toString())
         }
     }

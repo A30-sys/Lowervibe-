@@ -22,6 +22,12 @@ export function getPlatformShareUrl(): string {
   return `${getTrustedShareOrigin()}/`;
 }
 
+export function getAppDownloadShareUrl(source?: string): string {
+  const base = `${getTrustedShareOrigin()}/download`;
+  if (!source || !source.trim()) return base;
+  return `${base}?ref=${encodeURIComponent(source.trim())}`;
+}
+
 export function getTrackShareUrl(trackId: string): string {
   return `${getTrustedShareOrigin()}/tracks/${encodeURIComponent(trackId)}`;
 }

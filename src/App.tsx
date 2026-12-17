@@ -50,6 +50,7 @@ import {
   recoverFromFirestoreInternalAssertion,
 } from './services/firebase';
 import { AuthActionView } from './components/auth/AuthActionView';
+import { ApkGoogleAuthBridgeView } from './components/auth/ApkGoogleAuthBridgeView';
 import { sendActivityHeartbeat } from './services/emailService';
 import { Track } from './types';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -755,6 +756,15 @@ function AppContent() {
     handleOpenTrackDetails();
   }, [handleOpenTrackDetails]);
 
+  useEffect(() => {
+    if (authReady && currentRoute.route === 'download') {
+      const timer = window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('lowervibe:open-install-prompt'));
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [authReady, currentRoute.route]);
+
   if (!authReady) {
     return null;
   }
@@ -792,6 +802,10 @@ function AppContent() {
       return <AdminLoginView />;
     }
     return <AdminAccessDeniedView />;
+  }
+
+  if (currentRoute.route === 'apk_google_auth') {
+    return <ApkGoogleAuthBridgeView />;
   }
 
   if (currentRoute.route === 'auth_action') {

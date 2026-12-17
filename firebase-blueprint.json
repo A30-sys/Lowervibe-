@@ -638,6 +638,49 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["id", "clientName", "contact", "serviceType", "message", "status", "createdAt"]
+    },
+    "PlatformEvent": {
+      "title": "PlatformEvent",
+      "description": "Tracked platform download or share event for Admin analytics",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["download", "share"] },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "apk_download",
+            "apk_update",
+            "track_offline",
+            "batch_offline",
+            "copy_link",
+            "short_link",
+            "native_share",
+            "whatsapp",
+            "facebook",
+            "x",
+            "telegram",
+            "reddit",
+            "copy_caption",
+            "embed",
+            "promo_card_square",
+            "promo_card_story"
+          ]
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["app", "platform", "track", "artist", "playlist", "album", "charts"]
+        },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetTitle": { "type": "string", "maxLength": 160 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "url": { "type": "string", "maxLength": 500 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "isNativeApk": { "type": "boolean" },
+        "userAgent": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "type", "channel", "targetType", "createdAt"]
     }
   },
   "firestore": {
@@ -668,6 +711,7 @@
     "/mediaAssets/{assetId}": { "schema": "MediaAsset", "description": "Uploaded audio and artwork metadata manifests" },
     "/mediaAssets/{assetId}/chunks/{chunkId}": { "schema": "MediaChunk", "description": "Uploaded binary media chunks" },
     "/fcmTokens/{tokenId}": { "schema": "FcmPushToken", "description": "Registered Firebase Cloud Messaging push tokens" },
-    "/bookings/{bookingId}": { "schema": "FounderBooking", "description": "Booking requests sent to John Innocent George (brownjnr) and LOWERVIBE Media House" }
+    "/bookings/{bookingId}": { "schema": "FounderBooking", "description": "Booking requests sent to John Innocent George (brownjnr) and LOWERVIBE Media House" },
+    "/platformEvents/{eventId}": { "schema": "PlatformEvent", "description": "Immutable tracked download and share analytics events" }
   }
 }

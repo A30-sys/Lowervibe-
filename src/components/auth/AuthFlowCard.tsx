@@ -212,13 +212,21 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     setInfo('');
     setLoading(true);
     const res = await signInWithGoogle(true);
-    setLoading(false);
     if (res.success) {
+      setLoading(false);
       showToast(isNy ? 'Mwalowa ndi Google' : 'Signed in with Google');
       finishAuthSuccess();
-    } else if (res.error) {
-      setError(res.error);
-      setErrorCode(res.errorCode || '');
+    } else if (
+      res.errorCode === 'auth/popup-blocked' ||
+      (res.error && res.error.toLowerCase().includes('redirecting'))
+    ) {
+      setInfo(res.error || 'Redirecting to Google Sign-In...');
+    } else {
+      setLoading(false);
+      if (res.error) {
+        setError(res.error);
+        setErrorCode(res.errorCode || '');
+      }
     }
   };
 

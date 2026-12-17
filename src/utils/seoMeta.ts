@@ -21,6 +21,7 @@ const NOINDEX_ROUTES = new Set([
   'register',
   'forgot_password',
   'auth_action',
+  'apk_google_auth',
   'account',
   'thank_you',
   'not_found',
@@ -1228,6 +1229,15 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
       title: 'Reset Your Account Password — LOWERVIBE',
       description:
         'Recover access to your LOWERVIBE listener or creator account securely with an email or account password reset link.',
+    },
+    apk_google_auth: {
+      title: 'Continue with Google — LOWERVIBE',
+      description: 'Verify your Google Account to return signed in to LOWERVIBE.',
+    },
+    download: {
+      title: 'Download LOWERVIBE V.2 Android APK — Stream African Music Offline',
+      description:
+        'Get the official standalone LOWERVIBE V.2 Android APK with offline songs, lock-screen lyrics, Like & Repeat controls, and device song scanner.',
     },
     admin_dashboard: {
       title: 'LOWERVIBE — Administration Portal',

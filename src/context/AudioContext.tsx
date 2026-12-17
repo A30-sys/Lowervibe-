@@ -50,6 +50,7 @@ import {
   requestServerPayoutToken,
 } from '../services/payoutTokenService';
 import { durableDeleteDoc, durableSetDoc, durableUpdateDoc, flushPendingSyncOperations } from '../services/reliableSync';
+import { recordPlatformEvent } from '../services/engagementTrackingService';
 import { detectDefaultCountry } from '../data/regions';
 import {
   Album,
@@ -3956,6 +3957,14 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextDownloads = (track.downloads || 0) + 1;
       setTracks((prev) => prev.map((t) => (t.id === track.id ? { ...t, downloads: nextDownloads } : t)));
       void durableUpdateDoc('tracks', track.id, {}, { increments: { downloads: 1 } });
+      void recordPlatformEvent({
+        type: 'download',
+        channel: 'track_offline',
+        targetType: 'track',
+        targetId: track.id,
+        targetTitle: `${track.title}${track.artistName ? ` — ${track.artistName}` : ''}`,
+        url: `/tracks/${encodeURIComponent(track.id)}`,
+      });
 
       setActiveDownload((prev) => (prev ? { ...prev, progress: 100, isComplete: true } : prev));
       window.setTimeout(() => setActiveDownload(null), 2600);
@@ -4102,6 +4111,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.setTimeout(() => {
       setActiveBatchDownload((prev) => (prev?.id === batchId ? null : prev));
     }, 3200);
+
+    if (savedCount > 0) {
+      void recordPlatformEvent({
+        type: 'download',
+        channel: 'batch_offline',
+        targetType: batchId.startsWith('playlist-')
+          ? 'playlist'
+          : batchId.startsWith('artist-')
+          ? 'artist'
+          : 'album',
+        targetId: batchId,
+        targetTitle: `${label} (${savedCount} songs)`,
+      });
+    }
 
     return { saved: savedCount, skipped: alreadySavedCount, failed: failedCount };
   };

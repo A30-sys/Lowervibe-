@@ -8,10 +8,10 @@ import android.webkit.JavascriptInterface
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
-    fun getAppVersion(): String = "2.1.0"
+    fun getAppVersion(): String = "2.2.0"
 
     @JavascriptInterface
-    fun getVersionCode(): Int = 3
+    fun getVersionCode(): Int = 4
 
     private fun dispatchServiceIntent(intent: Intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -73,5 +73,15 @@ class LowervibeJsBridge(private val context: Context) {
     @JavascriptInterface
     fun getInAppUpdateState(): String {
         return LowervibeUpdateManager.getStateJson()
+    }
+
+    @JavascriptInterface
+    fun startNativeGoogleLogin(originUrl: String, nonce: String, isAdminHint: Boolean) {
+        (context as? MainActivity)?.startNativeGoogleLogin(originUrl, nonce, isAdminHint)
+    }
+
+    @JavascriptInterface
+    fun consumePendingGoogleAuthResult(): String {
+        return (context as? MainActivity)?.consumePendingGoogleAuthResult() ?: ""
     }
 }

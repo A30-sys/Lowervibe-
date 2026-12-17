@@ -4,7 +4,8 @@ import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { LANGUAGES, useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
-import { getPlatformShareUrl } from '../../utils/shareLinks';
+import { PlatformEventChannel, recordPlatformEvent } from '../../services/engagementTrackingService';
+import { getAppDownloadShareUrl, getPlatformShareUrl } from '../../utils/shareLinks';
 import { sanitizeSocialUrl } from '../../utils/socialLinks';
 import { LowerVibeLogo, LowerVibeMark } from '../brand/LowerVibeLogo';
 
@@ -20,17 +21,26 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   const { showToast } = useToast();
   const isNy = language === 'ny';
 
-  const siteUrl = getPlatformShareUrl();
+  const siteUrl = getAppDownloadShareUrl('share');
   const shareText = isNy
-    ? 'Mverani nyimbo za oimba odziyimira okha a ku Malawi ndi Africa yonse pa LOWERVIBE!'
-    : 'Stream independent African music from Malawi and beyond on LOWERVIBE.';
+    ? 'Mverani nyimbo za oimba odziyimira okha a ku Malawi ndi Africa yonse pa LOWERVIBE ndikutsitsa APK!'
+    : 'Stream independent African music and download LOWERVIBE V.2 Android APK:';
 
   const handleSharePlatform = async () => {
+    const shareTargetUrl = getPlatformShareUrl();
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: 'LOWERVIBE',
           text: shareText,
+          url: siteUrl,
+        });
+        void recordPlatformEvent({
+          type: 'share',
+          channel: 'native_share',
+          targetType: 'platform',
+          targetId: 'lowervibe-platform',
+          targetTitle: 'LOWERVIBE Platform & APK',
           url: siteUrl,
         });
         return;
@@ -41,8 +51,16 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
     try {
       await navigator.clipboard.writeText(siteUrl);
       showToast(t('link_copied', 'Link copied!'));
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'copy_link',
+        targetType: 'platform',
+        targetId: 'lowervibe-platform',
+        targetTitle: 'LOWERVIBE Platform & APK',
+        url: siteUrl,
+      });
     } catch {
-      showToast(siteUrl);
+      showToast(shareTargetUrl);
     }
   };
 
@@ -176,19 +194,41 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Official LOWERVIBE Community & Social Actions */}
             <div className="flex items-center gap-1.5" aria-label="LOWERVIBE Social & Share">
-              {socialLinks.map((item) => (
-                <a
-                  key={item.name}
-                  href={item.href}
-                  target={item.href.startsWith('mailto:') ? undefined : '_blank'}
-                  rel={item.href.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
-                  title={item.title}
-                  aria-label={item.title}
-                  className="w-10 h-10 rounded-xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--text-muted)] hover:text-[var(--text)] flex items-center justify-center transition active:scale-95"
-                >
-                  {item.svg}
-                </a>
-              ))}
+              {socialLinks.map((item) => {
+                const trackChannel: PlatformEventChannel | null =
+                  item.name === 'WhatsApp'
+                    ? 'whatsapp'
+                    : item.name === 'Facebook'
+                    ? 'facebook'
+                    : item.name === 'X'
+                    ? 'x'
+                    : null;
+                return (
+                  <a
+                    key={item.name}
+                    href={item.href}
+                    target={item.href.startsWith('mailto:') ? undefined : '_blank'}
+                    rel={item.href.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
+                    title={item.title}
+                    aria-label={item.title}
+                    onClick={() => {
+                      if (trackChannel) {
+                        void recordPlatformEvent({
+                          type: 'share',
+                          channel: trackChannel,
+                          targetType: 'platform',
+                          targetId: 'lowervibe-footer',
+                          targetTitle: `LOWERVIBE (${item.name})`,
+                          url: item.href,
+                        });
+                      }
+                    }}
+                    className="w-10 h-10 rounded-xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--text-muted)] hover:text-[var(--text)] flex items-center justify-center transition active:scale-95"
+                  >
+                    {item.svg}
+                  </a>
+                );
+              })}
               <button
                 type="button"
                 onClick={handleSharePlatform}
@@ -289,6 +329,15 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   className="hover:text-[var(--text)] transition cursor-pointer text-left"
                 >
                   {t('footer_your_library', 'Your Library')}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.('/download')}
+                  className="hover:text-[var(--accent-text)] font-medium transition cursor-pointer text-left"
+                >
+                  {isNy ? 'Tsitsani & Gawani App (APK)' : 'Download & Share App'}
                 </button>
               </li>
             </ul>

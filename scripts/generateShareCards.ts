@@ -924,9 +924,66 @@ async function main() {
   });
   writeRouteHtml('about', aboutHtml);
 
+  const downloadTitle = 'Download LOWERVIBE V.2 Android APK — Stream African Music Offline';
+  const downloadDesc =
+    'Get the official standalone LOWERVIBE V.2 Android APK with offline songs, lock-screen lyrics, Like & Repeat controls, and device song scanner.';
+  const downloadHtml = buildInjectedHtml(templateHtml, {
+    title: downloadTitle,
+    description: downloadDesc,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/download`,
+    imageUrl: logoUrl,
+    ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    extraMeta: [
+      `    <meta name="keywords" content="Download LOWERVIBE APK, LOWERVIBE V.2 Android, African music app, Malawi music APK, offline music player" />`,
+    ],
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'LOWERVIBE V.2',
+      operatingSystem: 'Android',
+      applicationCategory: 'MusicApplication',
+      url: `${PRODUCTION_ORIGIN}/download`,
+      downloadUrl: `${PRODUCTION_ORIGIN}/download`,
+      softwareVersion: '2.2.0',
+      description: downloadDesc,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+    },
+  });
+  writeRouteHtml('download', downloadHtml);
+  writeRouteHtml('get-app', downloadHtml);
+  writeRouteHtml('app', downloadHtml);
+
+  const shareMetaDir = path.join(DIST_DIR, 'share-meta');
+  fs.mkdirSync(shareMetaDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(shareMetaDir, 'download.json'),
+    JSON.stringify(
+      {
+        ok: true,
+        found: true,
+        title: 'LOWERVIBE V.2 Android APK',
+        artistName: 'LOWERVIBE Media House',
+        shareTitle: downloadTitle,
+        description: downloadDesc,
+        imageUrl: logoUrl,
+        shortUrl: `${PRODUCTION_ORIGIN}/download`,
+        canonicalUrl: `${PRODUCTION_ORIGIN}/download`,
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+
   // 5. Update sitemap.xml in dist/
   const urls: Array<{ loc: string; priority: string }> = [
     { loc: `${PRODUCTION_ORIGIN}/`, priority: '1.0' },
+    { loc: `${PRODUCTION_ORIGIN}/download`, priority: '0.95' },
     { loc: `${PRODUCTION_ORIGIN}/charts`, priority: '0.9' },
     { loc: `${PRODUCTION_ORIGIN}/artists`, priority: '0.9' },
     { loc: `${PRODUCTION_ORIGIN}/discover`, priority: '0.8' },
@@ -1007,17 +1064,17 @@ async function main() {
           {
             fileName: 'LOWERVIBE-v2.apk',
             filename: 'LOWERVIBE-v2.apk',
-            versionName: '2.1.0',
-            versionCode: 3,
+            versionName: '2.2.0',
+            versionCode: 4,
             packageName: 'app.web.lowervibemusic.app',
             mimeType: 'application/vnd.android.package-archive',
             sizeBytes: apkBytes.length,
             sha256,
             releaseNotes: [
-              'Smooth player duration bar & touch scrubbing without freezes.',
+              'Smooth Chrome Custom Tabs Google Sign-In directly from the Android APK.',
+              'Official /download shareable app link with Download & Share controls.',
               'Like & Repeat buttons directly on the device notification popup.',
               'One-tap background APK updater with automatic install & app relaunch.',
-              'Seamless trusted Google Sign-In flow inside the app.',
             ],
             chunks: chunkUrls,
           },
@@ -1033,8 +1090,8 @@ async function main() {
           singleJsonPath,
           JSON.stringify({
             filename: 'LOWERVIBE-v2.apk',
-            version: '2.1.0',
-            versionCode: 3,
+            version: '2.2.0',
+            versionCode: 4,
             packageName: 'app.web.lowervibemusic.app',
             mimeType: 'application/vnd.android.package-archive',
             sizeBytes: apkBytes.length,

@@ -42,6 +42,8 @@ export interface LowervibeAndroidNativeInterface {
   startInAppApkUpdate?: (manifestUrl: string, directApkUrl: string) => void;
   cancelInAppApkUpdate?: () => void;
   getInAppUpdateState?: () => string;
+  startNativeGoogleLogin?: (originUrl: string, nonce: string, isAdminHint: boolean) => void;
+  consumePendingGoogleAuthResult?: () => string;
 }
 
 declare global {
@@ -51,6 +53,7 @@ declare global {
     __lvOnNativeAudioScanResult?: (itemsJson: string) => void;
     __lvOnNativeAudioScanDenied?: (reason?: string) => void;
     __lvOnNativeUpdateState?: (payloadJson: string) => void;
+    __lvOnNativeGoogleAuthResult?: (payloadJson: string) => void;
   }
 }
 
@@ -269,5 +272,61 @@ export function subscribeNativeAudioScan(handlers: {
   return () => {
     window.__lvOnNativeAudioScanResult = prevRes;
     window.__lvOnNativeAudioScanDenied = prevDenied;
+  };
+}
+
+export interface NativeGoogleAuthResultPayload {
+  nonce?: string;
+  idToken?: string;
+  accessToken?: string;
+  error?: string;
+}
+
+export function hasNativeExternalGoogleLogin(): boolean {
+  if (typeof window === 'undefined') return false;
+  return typeof window.LowervibeAndroid?.startNativeGoogleLogin === 'function';
+}
+
+export function startNativeGoogleLogin(
+  originUrl: string,
+  nonce: string,
+  isAdminHint: boolean = false
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.startNativeGoogleLogin;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid, originUrl, nonce, isAdminHint);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function consumeNativeGoogleAuthResult(): NativeGoogleAuthResultPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.LowervibeAndroid?.consumePendingGoogleAuthResult?.();
+    if (!raw || !raw.trim()) return null;
+    return JSON.parse(raw) as NativeGoogleAuthResultPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeNativeGoogleAuthResult(
+  handler: (payload: NativeGoogleAuthResultPayload) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prev = window.__lvOnNativeGoogleAuthResult;
+  window.__lvOnNativeGoogleAuthResult = (payloadJson: string) => {
+    try {
+      const parsed = JSON.parse(payloadJson) as NativeGoogleAuthResultPayload;
+      handler(parsed);
+    } catch {}
+    prev?.(payloadJson);
+  };
+  return () => {
+    window.__lvOnNativeGoogleAuthResult = prev;
   };
 }

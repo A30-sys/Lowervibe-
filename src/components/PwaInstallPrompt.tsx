@@ -1,12 +1,17 @@
 import {
   Bell,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Headphones,
   Loader2,
+  MessageCircle,
   RefreshCw,
+  Share2,
   ShieldCheck,
   Smartphone,
+  Twitter,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -16,8 +21,10 @@ import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { recordPlatformEvent } from '../services/engagementTrackingService';
 import { isRunningInsideNativeAndroidApk } from '../services/nativeAndroidBridge';
 import { triggerHaptic } from '../utils/haptics';
+import { getAppDownloadShareUrl } from '../utils/shareLinks';
 
 const SESSION_DISMISS_APK_KEY = 'lowervibe_install_dismissed_apk_session_v2';
 const APP_ICON_SRC = '/icons/pwa-192x192.png';
@@ -61,13 +68,16 @@ export const PwaInstallPrompt: React.FC = () => {
     downloadUrl: null,
     mode: 'none',
     sizeBytes: null,
-    versionLabel: 'v2.1.0',
+    versionLabel: 'v2.2.0',
   });
   const [apkBlobUrl, setApkBlobUrl] = useState<string | null>(null);
   const [apkPreparing, setApkPreparing] = useState(false);
   const [apkPrepPercent, setApkPrepPercent] = useState(0);
   const [apkPrepError, setApkPrepError] = useState<string | null>(null);
+  const [shareOptionsOpen, setShareOptionsOpen] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
   const isNativeApk = isRunningInsideNativeAndroidApk();
+  const officialDownloadShareUrl = getAppDownloadShareUrl();
 
   const probeApkAvailability = useCallback(async (signal?: { active: boolean }) => {
     const stillActive = () => !signal || signal.active;
@@ -88,7 +98,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: data.downloadUrl,
             mode: 'direct',
             sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
-            versionLabel: 'v2.1.0',
+            versionLabel: 'v2.2.0',
           });
           return;
         }
@@ -108,7 +118,7 @@ export const PwaInstallPrompt: React.FC = () => {
           downloadUrl: '/downloads/lowervibe-v2.apk',
           mode: 'direct',
           sizeBytes: Number(head.headers.get('content-length') || 0) || null,
-          versionLabel: 'v2.1.0',
+          versionLabel: 'v2.2.0',
         });
         return;
       }
@@ -127,7 +137,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: '/downloads/lowervibe-v2.manifest.json',
             mode: 'chunked-manifest',
             sizeBytes: typeof manifest.sizeBytes === 'number' ? manifest.sizeBytes : null,
-            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.1.0',
+            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.2.0',
             manifest,
           });
           return;
@@ -148,7 +158,7 @@ export const PwaInstallPrompt: React.FC = () => {
           sizeBytes: Number(jsonHead.headers.get('content-length') || 0)
             ? Math.round(Number(jsonHead.headers.get('content-length') || 0) * 0.74)
             : null,
-          versionLabel: 'v2.1.0',
+          versionLabel: 'v2.2.0',
         });
         return;
       }
@@ -161,7 +171,7 @@ export const PwaInstallPrompt: React.FC = () => {
       downloadUrl: null,
       mode: 'none',
       sizeBytes: null,
-      versionLabel: 'v2.1.0',
+      versionLabel: 'v2.2.0',
     });
   }, []);
 
@@ -238,6 +248,20 @@ export const PwaInstallPrompt: React.FC = () => {
         document.body.appendChild(a);
         a.click();
         a.remove();
+        void recordPlatformEvent({
+          type: 'download',
+          channel: 'apk_download',
+          targetType: 'app',
+          targetId: 'lowervibe-v2-apk',
+          targetTitle: `LOWERVIBE-v2.apk (${apkInfo.versionLabel})`,
+          url: officialDownloadShareUrl,
+        });
+        showToast(
+          isNy
+            ? 'LOWERVIBE-v2.apk ikutsitsidwa — tsegulani kuti muike pa foni!'
+            : 'Downloading LOWERVIBE-v2.apk — open the file when complete to install!',
+          'success'
+        );
       }
       return objectUrl;
     } catch (err) {
@@ -273,8 +297,9 @@ export const PwaInstallPrompt: React.FC = () => {
 
   useEffect(() => {
     const handleOpenInstallModal = () => {
-      if (isNativeApk) return;
-      setShowTopBar(true);
+      if (!isNativeApk) {
+        setShowTopBar(true);
+      }
       setShowDownloadSheet(true);
       if (!apkInfo.checked) {
         void probeApkAvailability();
@@ -350,6 +375,14 @@ export const PwaInstallPrompt: React.FC = () => {
   const handleDownloadStartNotice = () => {
     triggerHaptic('confirm');
     void requestDeviceAlertsIfSupported();
+    void recordPlatformEvent({
+      type: 'download',
+      channel: 'apk_download',
+      targetType: 'app',
+      targetId: 'lowervibe-v2-apk',
+      targetTitle: `LOWERVIBE-v2.apk (${apkInfo.versionLabel})`,
+      url: officialDownloadShareUrl,
+    });
     showToast(
       isNy
         ? 'LOWERVIBE-v2.apk ikutsitsidwa — tsegulani kuti muike pa foni!'
@@ -358,11 +391,79 @@ export const PwaInstallPrompt: React.FC = () => {
     );
   };
 
-  // Never show browser install prompts inside the native Android APK
-  if (isNativeApk) return null;
+  const handleCopyOfficialShareLink = async () => {
+    triggerHaptic('tap');
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(officialDownloadShareUrl);
+        copied = true;
+      }
+    } catch {}
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = officialDownloadShareUrl;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        textarea.remove();
+      } catch {}
+    }
+    if (copied) {
+      setCopiedShareLink(true);
+      window.setTimeout(() => setCopiedShareLink(false), 2200);
+      showToast(isNy ? 'Ulalo wa LOWERVIBE wakopedwa' : 'Official LOWERVIBE link copied!', 'success');
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'copy_link',
+        targetType: 'app',
+        targetId: 'lowervibe-v2-apk',
+        targetTitle: 'LOWERVIBE V.2 Official Link',
+        url: officialDownloadShareUrl,
+      });
+    } else {
+      showToast(officialDownloadShareUrl, 'info');
+    }
+  };
+
+  const appShareHeadline = 'LOWERVIBE V.2 — African Independent Music';
+  const appShareBody = isNy
+    ? 'Tsitsani pulogalamu yeniyeni ya LOWERVIBE V.2 Android APK kapena mverani nyimbo pa ulalo wathu:'
+    : 'Stream independent African music & download the official LOWERVIBE V.2 Android APK:';
+
+  const handleShareButtonAction = async () => {
+    triggerHaptic('tap');
+    setShareOptionsOpen((prev) => !prev);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: appShareHeadline,
+          text: appShareBody,
+          url: officialDownloadShareUrl,
+        });
+        void recordPlatformEvent({
+          type: 'share',
+          channel: 'native_share',
+          targetType: 'app',
+          targetId: 'lowervibe-v2-apk',
+          targetTitle: 'LOWERVIBE V.2 Official Link',
+          url: officialDownloadShareUrl,
+        });
+      } catch {
+        // Keep inline share panel visible so user can copy or pick WhatsApp/Facebook/X
+      }
+    }
+  };
+
+  // Never show auto browser install banner inside native Android APK unless explicitly opened on /download
+  if (isNativeApk && !showDownloadSheet) return null;
 
   // Live SW update bar when a web asset release updates
-  if (swUpdateReady && !updateDismissed && !showDownloadSheet) {
+  if (!isNativeApk && swUpdateReady && !updateDismissed && !showDownloadSheet) {
     return (
       <div
         className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[520px] z-[65] lv-top-pop-down"
@@ -623,13 +724,103 @@ export const PwaInstallPrompt: React.FC = () => {
               </ol>
             </div>
 
+            {/* Official Shareable Download Link + Social Share Options */}
+            <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[var(--text)]">
+                  {isNy ? 'Ulalo Wovomerezeka wa LOWERVIBE' : 'Official Shareable App Link'}
+                </span>
+                <span className="text-[10px] font-mono text-[var(--accent-text)]">lowervibemusic.web.app</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={officialDownloadShareUrl}
+                  aria-label="Official LOWERVIBE download link"
+                  className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] font-mono text-[var(--text-muted)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleCopyOfficialShareLink()}
+                  className="min-h-[38px] px-3 rounded-xl bg-[var(--surface)] hover:bg-[var(--bg)] border border-[var(--border-strong)] text-[11px] font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+                >
+                  {copiedShareLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedShareLink ? (isNy ? 'Wakopedwa' : 'Copied') : (isNy ? 'Koperani' : 'Copy')}</span>
+                </button>
+              </div>
+
+              {shareOptionsOpen && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <a
+                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${appShareBody} ${officialDownloadShareUrl}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'whatsapp',
+                        targetType: 'app',
+                        targetId: 'lowervibe-v2-apk',
+                        targetTitle: 'LOWERVIBE V.2 Official Link',
+                        url: officialDownloadShareUrl,
+                      });
+                    }}
+                    className="min-h-[40px] px-2.5 rounded-xl bg-[var(--surface)] hover:border-emerald-500/50 border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] flex items-center justify-center gap-1.5 transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>WhatsApp</span>
+                  </a>
+                  <a
+                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(officialDownloadShareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'facebook',
+                        targetType: 'app',
+                        targetId: 'lowervibe-v2-apk',
+                        targetTitle: 'LOWERVIBE V.2 Official Link',
+                        url: officialDownloadShareUrl,
+                      });
+                    }}
+                    className="min-h-[40px] px-2.5 rounded-xl bg-[var(--surface)] hover:border-blue-500/50 border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span>Facebook</span>
+                  </a>
+                  <a
+                    href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(appShareBody)}&url=${encodeURIComponent(officialDownloadShareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      void recordPlatformEvent({
+                        type: 'share',
+                        channel: 'x',
+                        targetType: 'app',
+                        targetId: 'lowervibe-v2-apk',
+                        targetTitle: 'LOWERVIBE V.2 Official Link',
+                        url: officialDownloadShareUrl,
+                      });
+                    }}
+                    className="min-h-[40px] px-2.5 rounded-xl bg-[var(--surface)] hover:border-sky-500/50 border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Twitter className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span>X</span>
+                  </a>
+                </div>
+              )}
+            </div>
+
             <div className="flex gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleDismiss}
-                className="flex-1 py-3 rounded-xl bg-[var(--surface-2)] hover:border-[var(--border-strong)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold transition cursor-pointer min-h-[46px]"
+                onClick={() => void handleShareButtonAction()}
+                className="flex-1 py-3 px-3 rounded-xl bg-[var(--surface-2)] hover:border-[var(--accent)] border border-[var(--border)] text-[var(--text)] text-xs font-bold transition cursor-pointer min-h-[46px] inline-flex items-center justify-center gap-1.5"
               >
-                {t('maybe_later', 'Maybe later')}
+                <Share2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                <span>{t('share', 'Share')}</span>
               </button>
 
               {apkInfo.available && resolvedDownloadHref ? (

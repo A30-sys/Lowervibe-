@@ -50,6 +50,9 @@ if (typeof window !== 'undefined') {
 }
 export const storage = getStorage(app);
 export const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.setCustomParameters({
+  prompt: 'select_account',
+});
 export const adminGoogleAuthProvider = new GoogleAuthProvider();
 adminGoogleAuthProvider.setCustomParameters({
   prompt: 'select_account',

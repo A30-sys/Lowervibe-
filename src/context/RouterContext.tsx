@@ -19,6 +19,8 @@ export interface RouteMatch {
     | 'register'
     | 'forgot_password'
     | 'auth_action'
+    | 'apk_google_auth'
+    | 'download'
     | 'account'
     | 'search'
     | 'terms'
@@ -89,6 +91,12 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   }
   if (cleanPath === '/auth/action' || cleanPath === '/__/auth/action') {
     return { route: 'auth_action', params: {}, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath === '/auth/apk-google') {
+    return { route: 'apk_google_auth', params: {}, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath === '/download' || cleanPath === '/get-app' || cleanPath === '/app') {
+    return { route: 'download', params: {}, pathname: cleanPath, searchQuery, hash };
   }
 
   // Dedicated Standalone Administration Page Routes (/administrationside) & legacy aliases

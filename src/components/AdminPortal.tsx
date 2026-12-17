@@ -39,8 +39,10 @@ import {
   Send,
   Server,
   Settings,
+  Share2,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Trash2,
   TrendingUp,
   Upload,
@@ -163,6 +165,15 @@ import {
   sanitizePlatformSocialLinks,
   sanitizeSocialUrl,
 } from '../utils/socialLinks';
+import {
+  fetchPlatformEngagementEvents,
+  formatPlatformEventChannelLabel,
+  formatPlatformEventTargetLabel,
+  PlatformEngagementEvent,
+  readLocalFallbackEvents,
+  subscribePlatformEngagementEvents,
+} from '../services/engagementTrackingService';
+import { getAppDownloadShareUrl } from '../utils/shareLinks';
 
 interface AdminPortalProps {
   onBackToExplore: () => void;
@@ -228,10 +239,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'users' | 'applications' | 'catalog' | 'banners' | 'reports' | 'royalties' | 'support' | 'bookings' | 'audit' | 'settings'
+    'overview' | 'users' | 'applications' | 'catalog' | 'banners' | 'reports' | 'royalties' | 'engagement' | 'support' | 'bookings' | 'audit' | 'settings'
   >('overview');
 
-  // Firestore Real-time Users, Reports & Founder Bookings
+  // Firestore Real-time Users, Reports, Engagement Events & Founder Bookings
   const [dbUsers, setDbUsers] = useState<User[]>([]);
   const [totalFirestoreUsersCount, setTotalFirestoreUsersCount] = useState<number | null>(null);
   const [usersSyncState, setUsersSyncState] = useState<'idle' | 'syncing' | 'live' | 'error'>('idle');
@@ -245,6 +256,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [appStatusFilter, setAppStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [showEmailTemplateCustomizer, setShowEmailTemplateCustomizer] = useState(false);
   const [bookings, setBookings] = useState<FounderBooking[]>([]);
+  const [platformEvents, setPlatformEvents] = useState<PlatformEngagementEvent[]>(() =>
+    readLocalFallbackEvents()
+  );
+  const [engagementTypeFilter, setEngagementTypeFilter] = useState<'all' | 'download' | 'share'>('all');
+  const [engagementChannelFilter, setEngagementChannelFilter] = useState<string>('all');
+  const [engagementSearch, setEngagementSearch] = useState('');
+  const [isRefreshingEngagement, setIsRefreshingEngagement] = useState(false);
+  const [copiedOfficialAppUrl, setCopiedOfficialAppUrl] = useState(false);
+  const officialAppShareUrl = getAppDownloadShareUrl();
   const [userSearch, setUserSearch] = useState('');
   const [selectedUserFilter, setSelectedUserFilter] = useState<'all' | 'listener' | 'artist' | 'admin'>('all');
   const [confirmDeactivateUserId, setConfirmDeactivateUserId] = useState<string | null>(null);
@@ -1003,6 +1023,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     let cancelled = false;
     let unsubGenres = () => {};
     let unsubUsers = () => {};
+    let unsubEngagement = () => {};
 
     const normalizeFirestoreUser = (docSnap: { id: string; data: () => Record<string, any> }): User => {
       const raw = docSnap.data() || {};
@@ -1075,6 +1096,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           }
         );
 
+        unsubEngagement = subscribePlatformEngagementEvents(
+          350,
+          (events) => {
+            if (!cancelled) {
+              setPlatformEvents(events);
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setPlatformEvents(readLocalFallbackEvents());
+            }
+          }
+        );
+
         getDocs(query(collection(db, 'reports'), limit(120)))
           .then((snap) => {
             if (!cancelled) {
@@ -1102,6 +1137,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         setUsersSyncState('idle');
         setReports([]);
         setBookings([]);
+        setPlatformEvents(readLocalFallbackEvents());
       }
 
       getDoc(doc(db, 'admin_config', 'setup'))
@@ -1134,6 +1170,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         cancelled = true;
         unsubUsers();
         unsubGenres();
+        unsubEngagement();
       };
     } catch (e) {
       if (!isQuotaExceededError(e)) {
@@ -1450,6 +1487,105 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
     }
   };
 
+  const engagementSummary = useMemo(() => {
+    let downloads = 0;
+    let shares = 0;
+    let apkDownloads = 0;
+    let offlineSaves = 0;
+    const channelCounts = new Map<string, number>();
+    const platformCounts = new Map<string, number>();
+    const targetCounts = new Map<string, { title: string; targetType: string; downloads: number; shares: number; total: number }>();
+
+    for (const ev of platformEvents) {
+      if (ev.type === 'download') {
+        downloads += 1;
+        if (ev.channel === 'apk_download' || ev.channel === 'apk_update') {
+          apkDownloads += 1;
+        }
+        if (ev.channel === 'track_offline' || ev.channel === 'batch_offline') {
+          offlineSaves += 1;
+        }
+      } else if (ev.type === 'share') {
+        shares += 1;
+      }
+
+      channelCounts.set(ev.channel, (channelCounts.get(ev.channel) || 0) + 1);
+      const plat = ev.platform || (ev.isNativeApk ? 'Android APK' : 'Web Browser');
+      platformCounts.set(plat, (platformCounts.get(plat) || 0) + 1);
+
+      const targetKey = `${ev.targetType}:${ev.targetId || ev.targetTitle || 'platform'}`;
+      const existing = targetCounts.get(targetKey) || {
+        title: ev.targetTitle || formatPlatformEventTargetLabel(ev.targetType),
+        targetType: ev.targetType,
+        downloads: 0,
+        shares: 0,
+        total: 0,
+      };
+      if (ev.type === 'download') existing.downloads += 1;
+      if (ev.type === 'share') existing.shares += 1;
+      existing.total += 1;
+      targetCounts.set(targetKey, existing);
+    }
+
+    const channelBreakdown = Array.from(channelCounts.entries())
+      .map(([channel, count]) => ({ channel, label: formatPlatformEventChannelLabel(channel), count }))
+      .sort((a, b) => b.count - a.count);
+
+    const platformBreakdown = Array.from(platformCounts.entries())
+      .map(([platform, count]) => ({ platform, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const topTargets = Array.from(targetCounts.values())
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 6);
+
+    const searchLower = engagementSearch.trim().toLowerCase();
+    const filteredEvents = platformEvents.filter((ev) => {
+      if (engagementTypeFilter !== 'all' && ev.type !== engagementTypeFilter) return false;
+      if (engagementChannelFilter !== 'all' && ev.channel !== engagementChannelFilter) return false;
+      if (searchLower) {
+        const hay = `${ev.targetTitle || ''} ${ev.channel} ${ev.targetType} ${ev.platform || ''} ${ev.url || ''}`.toLowerCase();
+        if (!hay.includes(searchLower)) return false;
+      }
+      return true;
+    });
+
+    return {
+      downloads,
+      shares,
+      apkDownloads,
+      offlineSaves,
+      channelBreakdown,
+      platformBreakdown,
+      topTargets,
+      filteredEvents,
+    };
+  }, [platformEvents, engagementTypeFilter, engagementChannelFilter, engagementSearch]);
+
+  const handleRefreshEngagement = async () => {
+    setIsRefreshingEngagement(true);
+    try {
+      const fresh = await fetchPlatformEngagementEvents(350);
+      setPlatformEvents(fresh);
+      showToast('Downloads & shares analytics refreshed.');
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Could not refresh engagement analytics.'));
+    } finally {
+      setIsRefreshingEngagement(false);
+    }
+  };
+
+  const handleCopyOfficialAppUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(officialAppShareUrl);
+      setCopiedOfficialAppUrl(true);
+      window.setTimeout(() => setCopiedOfficialAppUrl(false), 2200);
+      showToast('Official download link copied.');
+    } catch {
+      showToast(officialAppShareUrl);
+    }
+  };
+
   const handleAdminLogout = () => {
     requestLogout(() => {
       showToast('Signed out.');
@@ -1609,6 +1745,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           { id: 'catalog', label: `Songs (${tracks.length})`, icon: Music },
           { id: 'banners', label: `Banners (${banners.filter((b) => b.active).length})`, icon: Bell },
           { id: 'royalties', label: `Monetization & Payouts (${pendingMonetizationCount + pendingPayoutsCount})`, icon: DollarSign },
+          { id: 'engagement', label: `Downloads & Shares (${platformEvents.length})`, icon: Share2 },
           { id: 'reports', label: `Reports (${pendingReportsCount})`, icon: ShieldAlert },
           { id: 'support', label: `Support (${openTicketsCount})`, icon: HelpCircle },
           { id: 'bookings', label: `Bookings (${newBookingsCount})`, icon: Calendar },
@@ -1718,6 +1855,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   <div className="text-xl font-black text-[var(--text)]">{openTicketsCount}</div>
                   <div className="text-[10px] text-[var(--text-muted)]">From Help &amp; Support form</div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngagementTypeFilter('download');
+                    setActiveTab('engagement');
+                  }}
+                  className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)]/50 space-y-1 text-left transition cursor-pointer"
+                >
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Tracked Downloads</span>
+                  <div className="text-xl font-black text-[var(--text)] tabular-nums">
+                    {engagementSummary.downloads.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">
+                    {engagementSummary.apkDownloads} APK · {engagementSummary.offlineSaves} offline saves
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngagementTypeFilter('share');
+                    setActiveTab('engagement');
+                  }}
+                  className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)]/50 space-y-1 text-left transition cursor-pointer"
+                >
+                  <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Tracked Shares</span>
+                  <div className="text-xl font-black text-[var(--accent-text)] tabular-nums">
+                    {engagementSummary.shares.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Across WhatsApp, Facebook, X &amp; Links</div>
+                </button>
               </div>
             </div>
           </div>
@@ -6013,6 +6182,322 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
               <span>{isSavingConfig ? 'Saving...' : 'Save Settings'}</span>
             </button>
           </form>
+        </div>
+      )}
+
+      {/* TAB 10: DOWNLOADS & SHARES ANALYTICS */}
+      {activeTab === 'engagement' && (
+        <div className="space-y-6">
+          {/* Header & Official App Link Card */}
+          <div className="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold">
+                Official Distribution &amp; Virality Telemetry
+              </div>
+              <h2 className="text-lg font-extrabold font-heading text-[var(--text)]">
+                LOWERVIBE Downloads &amp; Shares
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] max-w-2xl">
+                Track every APK download, in-app update, offline song save, and platform/track share across WhatsApp, Facebook, X, Telegram, and native mobile share sheets.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
+                <Link2 className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                <span className="text-xs font-mono text-[var(--text)] truncate max-w-[230px]">
+                  {officialAppShareUrl}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyOfficialAppUrl()}
+                  className="min-h-[42px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:brightness-95 transition"
+                >
+                  {copiedOfficialAppUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedOfficialAppUrl ? 'Copied' : 'Copy Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/download')}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Page</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isRefreshingEngagement}
+                  onClick={() => void handleRefreshEngagement()}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingEngagement ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 4 KPI Summary Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase text-[var(--text-muted)]">
+                <span>Total Downloads</span>
+                <Download className="w-4 h-4 text-[var(--accent-text)]" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-[var(--text)] tabular-nums">
+                {engagementSummary.downloads.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">All APK &amp; offline downloads</div>
+            </div>
+
+            <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase text-[var(--text-muted)]">
+                <span>Total Shares</span>
+                <Share2 className="w-4 h-4 text-[var(--violet)]" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-[var(--accent-text)] tabular-nums">
+                {engagementSummary.shares.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">Social links, cards &amp; copies</div>
+            </div>
+
+            <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase text-[var(--text-muted)]">
+                <span>APK Installs &amp; Updates</span>
+                <Smartphone className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-[var(--text)] tabular-nums">
+                {engagementSummary.apkDownloads.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">Standalone Android downloads</div>
+            </div>
+
+            <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase text-[var(--text-muted)]">
+                <span>Offline Song Saves</span>
+                <HardDrive className="w-4 h-4 text-sky-400" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-[var(--text)] tabular-nums">
+                {engagementSummary.offlineSaves.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">Tracks &amp; batches cached</div>
+            </div>
+          </div>
+
+          {/* Channel + Device/Top Items Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-4">
+              <h3 className="text-sm font-bold font-heading text-[var(--text)] flex items-center justify-between">
+                <span>Distribution Channels</span>
+                <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                  {platformEvents.length} events
+                </span>
+              </h3>
+              {engagementSummary.channelBreakdown.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-6 text-center">
+                  No download or share activity recorded yet. Share https://lowervibemusic.web.app/download to see live data here.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {engagementSummary.channelBreakdown.map((row) => {
+                    const pct = Math.max(
+                      6,
+                      Math.round((row.count / Math.max(1, platformEvents.length)) * 100)
+                    );
+                    return (
+                      <div key={row.channel} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[var(--text)]">{row.label}</span>
+                          <span className="font-mono font-bold text-[var(--accent-text)] tabular-nums">
+                            {row.count}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[var(--surface-2)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-5">
+              <div className="space-y-3">
+                <h3 className="text-sm font-bold font-heading text-[var(--text)]">Device Platforms</h3>
+                {engagementSummary.platformBreakdown.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)]">Waiting for platform telemetry...</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {engagementSummary.platformBreakdown.map((p) => (
+                      <div
+                        key={p.platform}
+                        className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between gap-2"
+                      >
+                        <span className="text-xs font-semibold text-[var(--text)] truncate">
+                          {p.platform}
+                        </span>
+                        <span className="text-xs font-mono font-black text-[var(--accent-text)] tabular-nums">
+                          {p.count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3 pt-3 border-t border-[var(--border)]">
+                <h3 className="text-sm font-bold font-heading text-[var(--text)]">
+                  Top Downloaded &amp; Shared Items
+                </h3>
+                {engagementSummary.topTargets.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)]">No tracked items yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {engagementSummary.topTargets.map((item, idx) => (
+                      <div
+                        key={`${item.title}-${idx}`}
+                        className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--text)] truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-[10px] font-mono text-[var(--text-muted)] uppercase">
+                            {formatPlatformEventTargetLabel(item.targetType)}
+                          </div>
+                        </div>
+                        <div className="text-right text-[11px] font-mono shrink-0 tabular-nums">
+                          <div className="font-bold text-[var(--text)]">{item.total} total</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            {item.downloads} dl · {item.shares} sh
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Search, Filters & Live Activity Table */}
+          <div className="rounded-3xl bg-[var(--surface)] border border-[var(--border)] overflow-hidden">
+            <div className="p-5 border-b border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={engagementSearch}
+                  onChange={(e) => setEngagementSearch(e.target.value)}
+                  placeholder="Search song, app, platform, or channel..."
+                  className="w-full pl-9 pr-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(['all', 'download', 'share'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setEngagementTypeFilter(mode)}
+                    className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold capitalize cursor-pointer transition ${
+                      engagementTypeFilter === mode
+                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                        : 'bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {mode === 'all' ? 'All Events' : mode === 'download' ? 'Downloads' : 'Shares'}
+                  </button>
+                ))}
+
+                <select
+                  value={engagementChannelFilter}
+                  onChange={(e) => setEngagementChannelFilter(e.target.value)}
+                  className="min-h-[36px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none"
+                  aria-label="Filter by channel"
+                >
+                  <option value="all">All Channels</option>
+                  {engagementSummary.channelBreakdown.map((c) => (
+                    <option key={c.channel} value={c.channel}>
+                      {c.label} ({c.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[var(--surface-2)] border-b border-[var(--border)] text-[10px] font-mono uppercase text-[var(--text-muted)]">
+                    <th className="py-3 px-4">Time</th>
+                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4">Channel</th>
+                    <th className="py-3 px-4">Item Shared / Downloaded</th>
+                    <th className="py-3 px-4">Device / Origin</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {engagementSummary.filteredEvents.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-[var(--text-muted)]">
+                        No matching download or share events found.
+                      </td>
+                    </tr>
+                  ) : (
+                    engagementSummary.filteredEvents.slice(0, 120).map((ev) => (
+                      <tr key={ev.id} className="hover:bg-[var(--surface-2)]/60 transition">
+                        <td className="py-3 px-4 font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap tabular-nums">
+                          {new Date(ev.createdAt).toLocaleString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase ${
+                              ev.type === 'download'
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : 'bg-[var(--accent)]/15 text-[var(--accent-text)]'
+                            }`}
+                          >
+                            {ev.type}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-[var(--text)] whitespace-nowrap">
+                          {formatPlatformEventChannelLabel(ev.channel)}
+                        </td>
+                        <td className="py-3 px-4 min-w-[200px]">
+                          <div className="font-semibold text-[var(--text)] truncate max-w-[280px]">
+                            {ev.targetTitle || formatPlatformEventTargetLabel(ev.targetType)}
+                          </div>
+                          <div className="text-[10px] font-mono text-[var(--text-muted)] truncate max-w-[280px]">
+                            {ev.url || formatPlatformEventTargetLabel(ev.targetType)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+                          <span>{ev.platform || 'Web'}</span>
+                          {ev.isNativeApk && (
+                            <span className="ml-1.5 text-[10px] font-mono text-[var(--accent-text)]">
+                              · APK
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 

@@ -4,7 +4,10 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
+  getRedirectResult,
+  GoogleAuthProvider,
   indexedDBLocalPersistence,
+  linkWithCredential,
   linkWithPopup,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -29,6 +32,11 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import {
+  hasNativeGoogleLoginBridge,
+  isRunningInsideNativeAndroidApk,
+  signInGoogleViaNativeApkBridge,
+} from './nativeAndroidBridge';
 import { LEGAL_CONFIG } from '../config/legalConfig';
 import { auth, db, formatFirebaseError, googleAuthProvider } from './firebase';
 import { fetchPublicEmailStatus, sendPasswordResetNoticeEmail } from './emailService';
@@ -121,6 +129,8 @@ export function mapFirebaseAuthError(err: unknown): string {
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
       return 'Sign-in window was closed before finishing.';
+    case 'auth/popup-blocked':
+      return 'Browser blocked the Google sign-in window. Allow popups for LOWERVIBE or tap again to redirect.';
     case 'auth/operation-not-allowed':
       return 'This sign-in method is not turned on in Firebase Console yet.';
     case 'auth/invalid-phone-number':
@@ -709,6 +719,12 @@ export async function reauthenticateUser(options: {
 
   try {
     if (options.useGoogle) {
+      if (isRunningInsideNativeAndroidApk() && hasNativeGoogleLoginBridge()) {
+        const nativeRes = await signInGoogleViaNativeApkBridge();
+        const cred = GoogleAuthProvider.credential(nativeRes.idToken || null, nativeRes.accessToken || null);
+        await reauthenticateWithCredential(user, cred);
+        return { success: true };
+      }
       await reauthenticateWithPopup(user, googleAuthProvider);
       return { success: true };
     }
@@ -738,6 +754,12 @@ export async function linkGoogleAccount(): Promise<{ success: boolean; error?: s
   const user = auth.currentUser;
   if (!user) return { success: false, error: 'Please sign in first.' };
   try {
+    if (isRunningInsideNativeAndroidApk() && hasNativeGoogleLoginBridge()) {
+      const nativeRes = await signInGoogleViaNativeApkBridge();
+      const cred = GoogleAuthProvider.credential(nativeRes.idToken || null, nativeRes.accessToken || null);
+      await linkWithCredential(user, cred);
+      return { success: true };
+    }
     await linkWithPopup(user, googleAuthProvider);
     return { success: true };
   } catch (err) {
