@@ -474,7 +474,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       { track: Track; listenedSec: number; durationSec: number; playedAtMs: number }
     >();
 
-    if (currentTrack && !currentTrack.isDraft && !currentTrack.isDeranked) {
+    if (currentTrack && !currentTrack.isDraft && !currentTrack.isDeranked && !isLocalOfflineTrack(currentTrack)) {
       const dur = Math.max(1, currentTrack.durationSeconds || currentTrack.metadata?.Duration || 0);
       byId.set(currentTrack.id, {
         track: currentTrack,

@@ -768,6 +768,7 @@ class AudioEngine {
       if (el.readyState >= 3) {
         this.clearStallWatchdog();
       }
+      emitProgress();
     };
 
     el.onplaying = () => {
@@ -866,14 +867,13 @@ class AudioEngine {
     if (!Number.isFinite(seconds)) return;
     if (this.activeElement) {
       try {
-        const dur =
-          Number.isFinite(this.activeElement.duration) && this.activeElement.duration > 0
-            ? this.activeElement.duration
-            : seconds + 1;
+        const hasFiniteDur =
+          Number.isFinite(this.activeElement.duration) && this.activeElement.duration > 0;
+        const dur = hasFiniteDur ? this.activeElement.duration : seconds + 1;
         const clamped = Math.max(0, Math.min(seconds, Math.max(0, dur - 0.05)));
         this.activeElement.currentTime = clamped;
         this.lastActivePosition = clamped;
-        this.onTimeUpdate?.(clamped, Number.isFinite(this.activeElement.duration) ? this.activeElement.duration : 0);
+        this.onTimeUpdate?.(clamped, hasFiniteDur ? this.activeElement.duration : 0);
       } catch {}
     }
   }

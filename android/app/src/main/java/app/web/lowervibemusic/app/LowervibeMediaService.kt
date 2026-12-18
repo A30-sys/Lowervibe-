@@ -105,6 +105,18 @@ class LowervibeMediaService : Service() {
         }
     }
 
+    private val positionSyncRunnable = object : Runnable {
+        override fun run() {
+            if (!isPlaying) return
+            val activePos = effectivePlaybackPositionMs()
+            currentPositionMs = if (currentDurationMs > 0L) activePos.coerceIn(0L, currentDurationMs) else activePos
+            if (nativePlayer != null) {
+                updatePlaybackStateOnly()
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -131,7 +143,7 @@ class LowervibeMediaService : Service() {
                 }
 
                 override fun onSkipToPrevious() {
-                    handlePrevCommand()
+                    // Notification & device panel intentionally omit Previous control
                 }
 
                 override fun onCustomAction(action: String, extras: Bundle?) {
@@ -142,12 +154,17 @@ class LowervibeMediaService : Service() {
                 }
 
                 override fun onSeekTo(pos: Long) {
-                    currentPositionMs = pos.coerceAtLeast(0L)
+                    val clampedPos = pos.coerceAtLeast(0L).let {
+                        if (currentDurationMs > 0L) it.coerceAtMost(currentDurationMs) else it
+                    }
+                    currentPositionMs = clampedPos
+                    positionAnchorTrackMs = clampedPos
+                    positionAnchorElapsedMs = if (isPlaying) SystemClock.elapsedRealtime() else 0L
                     savePrefs()
                     nativePlayer?.let { mp ->
-                        runCatching { mp.seekTo(currentPositionMs.toInt()) }
+                        runCatching { mp.seekTo(clampedPos.toInt()) }
                     }
-                    sendCommandToUi("seek", currentPositionMs.toString())
+                    sendCommandToUi("seek", clampedPos.toString())
                     updateMediaSessionAndNotification()
                 }
             })
@@ -165,7 +182,6 @@ class LowervibeMediaService : Service() {
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> handlePauseCommand()
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (isPlaying) handlePauseCommand() else handlePlayCommand()
                     KeyEvent.KEYCODE_MEDIA_NEXT -> handleNextCommand()
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> handlePrevCommand()
                 }
             }
             return START_STICKY
@@ -184,6 +200,8 @@ class LowervibeMediaService : Service() {
                     applyPayloadJson(raw, keepNativeAudioIfDetached = false)
                 }
                 isPlaying = false
+                positionAnchorElapsedMs = 0L
+                mainHandler.removeCallbacks(positionSyncRunnable)
                 stopNativeAudio()
                 savePrefs()
                 updateMediaSessionAndNotification()
@@ -200,7 +218,6 @@ class LowervibeMediaService : Service() {
             ACTION_CMD_PLAY -> handlePlayCommand()
             ACTION_CMD_PAUSE -> handlePauseCommand()
             ACTION_CMD_NEXT -> handleNextCommand()
-            ACTION_CMD_PREV -> handlePrevCommand()
             ACTION_CMD_LIKE -> handleLikeCommand()
             ACTION_CMD_REPEAT -> handleRepeatCommand()
             else -> updateMediaSessionAndNotification()
@@ -212,6 +229,7 @@ class LowervibeMediaService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         appTaskDetached = true
         MainActivity.isUiAlive = false
+        currentPositionMs = effectivePlaybackPositionMs()
         savePrefs()
         if (isPlaying && isPlayableAudioSource(currentAudioUrl)) {
             startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
@@ -225,10 +243,13 @@ class LowervibeMediaService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(lyricTickerRunnable)
+        mainHandler.removeCallbacks(positionSyncRunnable)
         stopNativeAudio()
-        mediaSession.isActive = false
-        mediaSession.release()
-        ioExecutor.shutdownNow()
+        runCatching {
+            mediaSession.isActive = false
+            mediaSession.release()
+        }
+        runCatching { ioExecutor.shutdownNow() }
         super.onDestroy()
     }
 
@@ -299,14 +320,31 @@ class LowervibeMediaService : Service() {
             if (title.isNotBlank()) currentTitle = title
             if (artist.isNotBlank()) currentArtist = artist
             if (album.isNotBlank()) currentAlbum = album
-            if (artwork.isNotBlank()) currentArtworkUrl = artwork
-            if (audioUrl.isNotBlank()) currentAudioUrl = audioUrl
-            if (posMs >= 0L) {
-                currentPositionMs = posMs
-                positionAnchorTrackMs = posMs
-                positionAnchorElapsedMs = SystemClock.elapsedRealtime()
+            if (artwork.isNotBlank()) {
+                if (trackChanged || artwork != currentArtworkUrl) {
+                    if (!artwork.startsWith("http")) {
+                        cachedArtworkUrl = ""
+                        cachedArtworkBitmap = null
+                    }
+                }
+                currentArtworkUrl = artwork
+            } else if (trackChanged) {
+                currentArtworkUrl = ""
+                cachedArtworkUrl = ""
+                cachedArtworkBitmap = null
             }
-            if (durMs > 0L) currentDurationMs = durMs
+            if (audioUrl.isNotBlank()) currentAudioUrl = audioUrl
+            if (durMs > 0L) {
+                currentDurationMs = durMs
+            } else if (trackChanged) {
+                currentDurationMs = 0L
+            }
+            if (posMs >= 0L) {
+                val boundedPos = if (currentDurationMs > 0L) posMs.coerceIn(0L, currentDurationMs) else posMs
+                currentPositionMs = boundedPos
+                positionAnchorTrackMs = boundedPos
+                positionAnchorElapsedMs = if (playing) SystemClock.elapsedRealtime() else 0L
+            }
             isPlaying = playing
 
             if (rawLyricsArr != null) {
@@ -336,6 +374,7 @@ class LowervibeMediaService : Service() {
 
             appTaskDetached = false
             if (!keepNativeAudioIfDetached || !isPlaying) {
+                mainHandler.removeCallbacks(positionSyncRunnable)
                 stopNativeAudio()
             }
             savePrefs()
@@ -358,14 +397,16 @@ class LowervibeMediaService : Service() {
 
     private fun handlePlayCommand() {
         restoreRecentTrackFromPrefs()
-        positionAnchorTrackMs = currentPositionMs
+        val bounded = if (currentDurationMs > 0L) currentPositionMs.coerceIn(0L, currentDurationMs) else currentPositionMs.coerceAtLeast(0L)
+        currentPositionMs = bounded
+        positionAnchorTrackMs = bounded
         positionAnchorElapsedMs = SystemClock.elapsedRealtime()
         if (isPlayableAudioSource(currentAudioUrl) && (appTaskDetached || !MainActivity.isUiAlive)) {
             isPlaying = true
-            startOrResumeNativePlayer(currentAudioUrl, currentPositionMs)
+            startOrResumeNativePlayer(currentAudioUrl, bounded)
         } else {
             isPlaying = true
-            sendCommandToUi("play", currentPositionMs.toString())
+            sendCommandToUi("play", bounded.toString())
         }
         restartLyricTicker()
         savePrefs()
@@ -373,10 +414,15 @@ class LowervibeMediaService : Service() {
     }
 
     private fun handlePauseCommand() {
+        val frozenPos = effectivePlaybackPositionMs().let { pos ->
+            if (currentDurationMs > 0L) pos.coerceIn(0L, currentDurationMs) else pos.coerceAtLeast(0L)
+        }
+        currentPositionMs = frozenPos
+        positionAnchorTrackMs = frozenPos
+        positionAnchorElapsedMs = 0L
         nativePlayer?.let { mp ->
             runCatching {
                 if (mp.isPlaying) {
-                    currentPositionMs = mp.currentPosition.toLong()
                     mp.pause()
                 }
             }
@@ -384,18 +430,14 @@ class LowervibeMediaService : Service() {
         isPlaying = false
         currentLockLyric = ""
         mainHandler.removeCallbacks(lyricTickerRunnable)
-        sendCommandToUi("pause", currentPositionMs.toString())
+        mainHandler.removeCallbacks(positionSyncRunnable)
+        sendCommandToUi("pause", frozenPos.toString())
         savePrefs()
         updateMediaSessionAndNotification()
     }
 
     private fun handleNextCommand() {
         sendCommandToUi("next", "")
-        updateMediaSessionAndNotification()
-    }
-
-    private fun handlePrevCommand() {
-        sendCommandToUi("prev", "")
         updateMediaSessionAndNotification()
     }
 
@@ -452,9 +494,13 @@ class LowervibeMediaService : Service() {
                 if (seekPosMs > 1000L && seekPosMs < currentDurationMs) {
                     prepared.seekTo(seekPosMs.toInt())
                 }
+                positionAnchorTrackMs = seekPosMs.coerceAtLeast(0L)
+                positionAnchorElapsedMs = SystemClock.elapsedRealtime()
                 prepared.start()
                 isPlaying = true
                 restartLyricTicker()
+                mainHandler.removeCallbacks(positionSyncRunnable)
+                mainHandler.postDelayed(positionSyncRunnable, 1000L)
                 updateMediaSessionAndNotification()
             }
             mp.setOnCompletionListener {
@@ -473,13 +519,17 @@ class LowervibeMediaService : Service() {
                 }
                 isPlaying = false
                 currentPositionMs = 0L
+                positionAnchorTrackMs = 0L
+                positionAnchorElapsedMs = 0L
                 mainHandler.removeCallbacks(lyricTickerRunnable)
+                mainHandler.removeCallbacks(positionSyncRunnable)
                 savePrefs()
                 updateMediaSessionAndNotification()
             }
             mp.prepareAsync()
         }.onFailure {
             isPlaying = false
+            mainHandler.removeCallbacks(positionSyncRunnable)
             updateMediaSessionAndNotification()
         }
     }
@@ -552,6 +602,35 @@ class LowervibeMediaService : Service() {
         }
     }
 
+    private fun buildPlaybackState(): PlaybackState {
+        val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SEEK_TO
+
+        val likeIconRes = if (isLiked) R.drawable.ic_media_heart_filled else R.drawable.ic_media_heart_outline
+        val likeLabel = if (isLiked) "Liked" else "Like"
+        val activePosMs = effectivePlaybackPositionMs().let { pos ->
+            if (currentDurationMs > 0L) pos.coerceIn(0L, currentDurationMs) else pos.coerceAtLeast(0L)
+        }
+        val playbackSpeed = if (isPlaying) 1.0f else 0.0f
+
+        return PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, activePosMs, playbackSpeed)
+            .addCustomAction(CUSTOM_ACTION_LIKE, likeLabel, likeIconRes)
+            .addCustomAction(CUSTOM_ACTION_REPEAT, repeatLabel(), repeatDrawableRes())
+            .build()
+    }
+
+    private fun updatePlaybackStateOnly() {
+        runCatching {
+            mediaSession.setPlaybackState(buildPlaybackState())
+        }
+    }
+
     private fun updateMediaSessionAndNotification() {
         val displayArtist = if (isPlaying && currentLockLyric.isNotBlank()) {
             "♪ $currentLockLyric"
@@ -559,24 +638,12 @@ class LowervibeMediaService : Service() {
             currentArtist
         }
 
-        val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
-        val actions = PlaybackState.ACTION_PLAY or
-            PlaybackState.ACTION_PAUSE or
-            PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_SKIP_TO_NEXT or
-            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-            PlaybackState.ACTION_SEEK_TO
-
         val likeIconRes = if (isLiked) R.drawable.ic_media_heart_filled else R.drawable.ic_media_heart_outline
         val likeLabel = if (isLiked) "Liked" else "Like"
 
-        val playbackStateBuilder = PlaybackState.Builder()
-            .setActions(actions)
-            .setState(state, currentPositionMs, 1.0f)
-            .addCustomAction(CUSTOM_ACTION_LIKE, likeLabel, likeIconRes)
-            .addCustomAction(CUSTOM_ACTION_REPEAT, repeatLabel(), repeatDrawableRes())
-
-        mediaSession.setPlaybackState(playbackStateBuilder.build())
+        runCatching {
+            mediaSession.setPlaybackState(buildPlaybackState())
+        }
 
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
@@ -584,16 +651,42 @@ class LowervibeMediaService : Service() {
             .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs.coerceAtLeast(0L))
 
-        cachedArtworkBitmap?.let { bmp ->
+        val artworkApplied = cachedArtworkBitmap?.let { bmp ->
             metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
+            true
+        } ?: false
+
+        runCatching {
+            mediaSession.setMetadata(metaBuilder.build())
+        }.onFailure {
+            if (artworkApplied) {
+                runCatching {
+                    val safeMeta = MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, displayArtist)
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs.coerceAtLeast(0L))
+                        .build()
+                    mediaSession.setMetadata(safeMeta)
+                }
+            }
         }
-        mediaSession.setMetadata(metaBuilder.build())
 
         val notification = buildStickyNotification(displayArtist, likeIconRes, likeLabel)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val startedForeground = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!startedForeground) {
+            runCatching {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIFICATION_ID, notification)
+            }
         }
     }
 
@@ -602,12 +695,13 @@ class LowervibeMediaService : Service() {
         likeIconRes: Int,
         likeLabel: String
     ): Notification {
+        val activePosSec = (effectivePlaybackPositionMs() / 1000L).coerceAtLeast(0L)
         val resumeUriBuilder = Uri.parse("https://lowervibemusic.web.app/?pwa=main").buildUpon()
         if (!isPlaying && currentTrackId.isNotBlank()) {
             resumeUriBuilder
                 .appendQueryParameter("lv_resume", "play")
                 .appendQueryParameter("trackId", currentTrackId)
-                .appendQueryParameter("pos", (currentPositionMs / 1000L).coerceAtLeast(0L).toString())
+                .appendQueryParameter("pos", activePosSec.toString())
         }
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -627,10 +721,10 @@ class LowervibeMediaService : Service() {
             serviceActionPendingIntent(ACTION_CMD_LIKE, 15)
         ).build()
 
-        val prevAction = Notification.Action.Builder(
-            Icon.createWithResource(this, R.drawable.ic_media_prev),
-            "Previous",
-            serviceActionPendingIntent(ACTION_CMD_PREV, 11)
+        val repeatAction = Notification.Action.Builder(
+            Icon.createWithResource(this, repeatDrawableRes()),
+            repeatLabel(),
+            serviceActionPendingIntent(ACTION_CMD_REPEAT, 16)
         ).build()
 
         val playPauseAction = if (isPlaying) {
@@ -651,12 +745,6 @@ class LowervibeMediaService : Service() {
             Icon.createWithResource(this, R.drawable.ic_media_next),
             "Next",
             serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
-        ).build()
-
-        val repeatAction = Notification.Action.Builder(
-            Icon.createWithResource(this, repeatDrawableRes()),
-            repeatLabel(),
-            serviceActionPendingIntent(ACTION_CMD_REPEAT, 16)
         ).build()
 
         val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
@@ -680,14 +768,13 @@ class LowervibeMediaService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(likeAction)
-            .addAction(prevAction)
+            .addAction(repeatAction)
             .addAction(playPauseAction)
             .addAction(nextAction)
-            .addAction(repeatAction)
             .setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
-                    .setShowActionsInCompactView(1, 2, 3)
+                    .setShowActionsInCompactView(0, 2, 3)
             )
             .build()
     }
@@ -720,23 +807,50 @@ class LowervibeMediaService : Service() {
         }
     }
 
+    private fun decodeDownsampledBitmap(bytes: ByteArray, maxDim: Int = 512): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample.coerceAtLeast(1)
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
     private fun fetchArtworkAsyncIfNeeded(url: String) {
-        if (!url.startsWith("http") || url == cachedArtworkUrl) return
+        if (!url.startsWith("http")) {
+            cachedArtworkUrl = ""
+            cachedArtworkBitmap = null
+            return
+        }
+        if (url == cachedArtworkUrl) return
         cachedArtworkUrl = url
+        cachedArtworkBitmap = null
         ioExecutor.execute {
             runCatching {
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 4000
-                conn.readTimeout = 4000
-                conn.doInput = true
-                conn.connect()
-                conn.inputStream.use { stream ->
-                    BitmapFactory.decodeStream(stream)
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    doInput = true
+                }
+                try {
+                    conn.connect()
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    if (bytes.isEmpty() || bytes.size > 6 * 1024 * 1024) return@runCatching null
+                    decodeDownsampledBitmap(bytes, 512)
+                } finally {
+                    conn.disconnect()
                 }
             }.getOrNull()?.let { bmp ->
                 mainHandler.post {
-                    cachedArtworkBitmap = bmp
-                    updateMediaSessionAndNotification()
+                    if (cachedArtworkUrl == url) {
+                        cachedArtworkBitmap = bmp
+                        updateMediaSessionAndNotification()
+                    }
                 }
             }
         }

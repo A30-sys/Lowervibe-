@@ -1,0 +1,23 @@
+User-agent: *
+Allow: /
+Allow: /discover
+Allow: /charts
+Allow: /artists
+Allow: /albums
+Allow: /tracks
+Allow: /s/
+Allow: /a/
+Allow: /search
+Allow: /about
+Allow: /brownjnr
+Allow: /terms
+Allow: /privacy
+Allow: /copyright
+
+Disallow: /administrationside
+Disallow: /administration
+Disallow: /admin
+Disallow: /api/
+Disallow: /account
+
+Sitemap: https://lowervibemusic.web.app/sitemap.xml

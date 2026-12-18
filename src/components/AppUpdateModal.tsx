@@ -118,8 +118,8 @@ export const AppUpdateModal: React.FC = () => {
             if (!resolvedManifest && statusJson.available) {
               resolvedManifest = {
                 fileName: 'LOWERVIBE-v2.apk',
-                versionName: statusJson.version || '2.2.0',
-                versionCode: typeof statusJson.versionCode === 'number' ? statusJson.versionCode : 4,
+                versionName: statusJson.version || '2.3.0',
+                versionCode: typeof statusJson.versionCode === 'number' ? statusJson.versionCode : 5,
                 sizeBytes: typeof statusJson.sizeBytes === 'number' ? statusJson.sizeBytes : undefined,
                 releaseNotes: statusJson.releaseNotes,
               };
@@ -290,8 +290,8 @@ export const AppUpdateModal: React.FC = () => {
       type: 'download',
       channel: 'apk_update',
       targetType: 'app',
-      targetId: `v${remoteInfo?.versionName || '2.2.0'}`,
-      targetTitle: `LOWERVIBE v${remoteInfo?.versionName || '2.2.0'} Update`,
+      targetId: `v${remoteInfo?.versionName || '2.3.0'}`,
+      targetTitle: `LOWERVIBE v${remoteInfo?.versionName || '2.3.0'} Update`,
       url: directUrl,
     });
 
@@ -385,10 +385,10 @@ export const AppUpdateModal: React.FC = () => {
                 <span>{isNy ? 'Zosintha Zatsopano' : 'Update Ready'}</span>
               </div>
               <h2 className="text-lg font-extrabold font-heading leading-tight text-white truncate">
-                LOWERVIBE v{remoteInfo.versionName || '2.2.0'}
+                LOWERVIBE v{remoteInfo.versionName || '2.3.0'}
               </h2>
               <p className="text-xs text-[#9EA89E] font-mono mt-0.5">
-                v{installedVersionName} → v{remoteInfo.versionName || '2.2.0'} · {sizeMb}
+                v{installedVersionName} → v{remoteInfo.versionName || '2.3.0'} · {sizeMb}
               </p>
             </div>
           </div>
@@ -407,7 +407,7 @@ export const AppUpdateModal: React.FC = () => {
         <div className="rounded-2xl bg-[#141814] border border-[#222822] p-4 space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Sparkles className="w-3.5 h-3.5 text-[#C6FF3D] shrink-0" />
-            <span>{isNy ? `Zomwe zasintha mu v${remoteInfo.versionName || '2.2.0'}` : "What's new in this update"}</span>
+            <span>{isNy ? `Zomwe zasintha mu v${remoteInfo.versionName || '2.3.0'}` : "What's new in this update"}</span>
           </div>
           <ul className="space-y-1.5 text-xs text-[#C6D0C6] leading-relaxed">
             {releaseNotes.map((note, idx) => (

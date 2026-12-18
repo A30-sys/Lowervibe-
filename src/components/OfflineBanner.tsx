@@ -9,7 +9,7 @@ import { usePlatformSync } from '../hooks/usePlatformSync';
 
 export const OfflineBanner: React.FC = () => {
   const { isOnline, queuedActions, pendingSyncOps } = useOfflineQueue();
-  const { tracks, offlineTrackIds, playTrackList } = useAudio();
+  const { tracks, offlineTrackIds, offlineDeviceTracks, playTrackList } = useAudio();
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
   const { showToast } = useToast();
@@ -23,10 +23,12 @@ export const OfflineBanner: React.FC = () => {
   );
 
   const downloadedPlayableTracks = useMemo(() => {
-    if (offlineTrackIds.length === 0) return [];
     const idSet = new Set(offlineTrackIds);
-    return cachedSongs.filter((tr) => idSet.has(tr.id));
-  }, [cachedSongs, offlineTrackIds]);
+    const catalogCached = offlineTrackIds.length > 0 ? cachedSongs.filter((tr) => idSet.has(tr.id)) : [];
+    const seen = new Set(catalogCached.map((t) => t.id));
+    const deviceOffline = offlineDeviceTracks.filter((t) => !seen.has(t.id));
+    return [...catalogCached, ...deviceOffline];
+  }, [cachedSongs, offlineTrackIds, offlineDeviceTracks]);
 
   if (isOnline) return null;
 

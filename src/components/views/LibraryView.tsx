@@ -44,7 +44,7 @@ import {
 import { Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatTime } from '../../utils/formatters';
+import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import {
   CollectionDetailModal,
@@ -74,6 +74,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
   const isNy = language === 'ny';
   const {
     tracks,
+    offlineDeviceTracks,
     artists,
     playlists,
     savedTrackIds,
@@ -343,14 +344,19 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
   }, [loadOffline]);
 
   const savedTracks = useMemo(
-    () => tracks.filter((t) => savedTrackIds.includes(t.id) && !t.isDraft && !t.isDeranked),
+    () =>
+      tracks.filter(
+        (t) => savedTrackIds.includes(t.id) && !t.isDraft && !t.isDeranked && !isLocalOfflineTrack(t)
+      ),
     [tracks, savedTrackIds]
   );
 
   const likedTracks = useMemo(() => {
     if (!currentUser) return [];
     const likedSet = new Set(currentUser.likedTrackIds || []);
-    return tracks.filter((t) => likedSet.has(t.id) && !t.isDraft && !t.isDeranked);
+    return tracks.filter(
+      (t) => likedSet.has(t.id) && !t.isDraft && !t.isDeranked && !isLocalOfflineTrack(t)
+    );
   }, [tracks, currentUser]);
 
   const followingArtists = useMemo(() => {
@@ -377,9 +383,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
   const downloadedTracks = useMemo(() => {
     return offlineStats.entries.map((entry) => ({
       entry,
-      track: tracks.find((t) => t.id === entry.trackId),
+      track:
+        offlineDeviceTracks.find((t) => t.id === entry.trackId) ||
+        tracks.find((t) => t.id === entry.trackId),
     }));
-  }, [offlineStats, tracks]);
+  }, [offlineStats, offlineDeviceTracks, tracks]);
 
   const downloadedIdSet = useMemo(
     () => new Set(offlineStats.entries.map((e) => e.trackId)),
@@ -1757,7 +1765,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           )}
 
           <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)] overflow-hidden divide-y divide-[var(--border)]">
-            {playHistory.length === 0 ? (
+            {playHistory.filter((item) => !isLocalOfflineTrack(item.track)).length === 0 ? (
               <EmptyBox
                 icon={Clock}
                 title={isNy ? 'Palibe mbiri yakale pakadali pano' : 'No listening history yet'}
@@ -1770,7 +1778,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 onCta={() => navigate('/')}
               />
             ) : (
-              playHistory.map((item) => renderTrackRow(item.track))
+              playHistory
+                .filter((item) => !isLocalOfflineTrack(item.track))
+                .map((item) => renderTrackRow(item.track))
             )}
           </div>
         </div>

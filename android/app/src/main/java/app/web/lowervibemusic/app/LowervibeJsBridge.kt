@@ -8,16 +8,20 @@ import android.webkit.JavascriptInterface
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
-    fun getAppVersion(): String = "2.2.0"
+    fun getAppVersion(): String = "2.3.0"
 
     @JavascriptInterface
-    fun getVersionCode(): Int = 4
+    fun getVersionCode(): Int = 5
 
     private fun dispatchServiceIntent(intent: Intent) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }.onFailure {
+            runCatching { context.startService(intent) }
         }
     }
 

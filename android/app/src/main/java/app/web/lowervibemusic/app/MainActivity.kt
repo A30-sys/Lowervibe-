@@ -16,6 +16,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +34,9 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -76,7 +82,56 @@ class MainActivity : Activity() {
     private var retriedOfflineCache: Boolean = false
 
     @Volatile
+    private var offlineBundleMode: Boolean = false
+    private var offlineReloadAttempts: Int = 0
+    private var networkCallbackRegistered: Boolean = false
+
+    @Volatile
     private var pendingGoogleAuthResultJson: String? = null
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            offlineBundleMode = false
+            offlineReloadAttempts = 0
+            retriedOfflineCache = false
+            mainHandler.post {
+                if (::webView.isInitialized && isUiAlive && !isFinishing && !isDestroyed) {
+                    runCatching { webView.settings.cacheMode = WebSettings.LOAD_DEFAULT }
+                }
+            }
+        }
+
+        override fun onLost(network: Network) {
+            if (!isNetworkConnected() && hasBundledOfflineWebAssets()) {
+                offlineBundleMode = true
+            }
+        }
+    }
+
+    private fun isNetworkConnected(): Boolean {
+        return runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun safeEvalJs(js: String) {
+        if (!::webView.isInitialized || !isUiAlive || isFinishing || isDestroyed) return
+        runCatching {
+            webView.post {
+                if (::webView.isInitialized && isUiAlive && !isFinishing && !isDestroyed) {
+                    runCatching { webView.evaluateJavascript(js, null) }
+                }
+            }
+        }
+    }
 
     private fun isAllowedLowervibeHost(host: String): Boolean {
         return host == "lowervibemusic.web.app" ||
@@ -107,7 +162,7 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.2" else stripped
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.3" else stripped
     }
 
     private fun resolveExternalBrowserPackage(): String? {
@@ -224,20 +279,19 @@ class MainActivity : Activity() {
 
     private fun dispatchPendingGoogleAuthToJs() {
         val payload = pendingGoogleAuthResultJson ?: return
-        if (!::webView.isInitialized) return
         val js = "window.__lvOnNativeGoogleAuthResult && window.__lvOnNativeGoogleAuthResult(${JSONObject.quote(payload)});"
-        webView.post {
-            webView.evaluateJavascript(js, null)
-        }
+        safeEvalJs(js)
     }
 
     fun requestNotificationPermissionIfNeeded() {
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED
-                ) {
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
+                runCatching {
+                    if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
+                    }
                 }
             }
         }
@@ -253,7 +307,7 @@ class MainActivity : Activity() {
             if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
                 scanDeviceMediaStoreAudio()
             } else {
-                requestPermissions(arrayOf(perm), REQ_SCAN_AUDIO_PERM)
+                runCatching { requestPermissions(arrayOf(perm), REQ_SCAN_AUDIO_PERM) }
             }
         }
     }
@@ -272,7 +326,7 @@ class MainActivity : Activity() {
                     scanDeviceMediaStoreAudio()
                 } else {
                     val js = "window.__lvOnNativeAudioScanDenied && window.__lvOnNativeAudioScanDenied('permission_denied');"
-                    webView.post { webView.evaluateJavascript(js, null) }
+                    safeEvalJs(js)
                 }
             }
         }
@@ -371,7 +425,7 @@ class MainActivity : Activity() {
             }
 
             val js = "window.__lvOnNativeAudioScanResult && window.__lvOnNativeAudioScanResult(${JSONObject.quote(results.toString())});"
-            webView.post { webView.evaluateJavascript(js, null) }
+            safeEvalJs(js)
         }
     }
 
@@ -730,7 +784,7 @@ class MainActivity : Activity() {
                     return false
                 }
                 if (url.scheme == "http" || url.scheme == "https") {
-                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
                     return true
                 }
                 return false
@@ -746,7 +800,7 @@ class MainActivity : Activity() {
         authPopupDialog = dialog
         transport.webView = popup
         resultMsg.sendToTarget()
-        dialog.show()
+        runCatching { dialog.show() }
         return true
     }
 
@@ -773,6 +827,89 @@ class MainActivity : Activity() {
         }.getOrDefault(false)
     }
 
+    private fun guessMimeType(path: String): Pair<String, String?> {
+        val lower = path.lowercase()
+        return when {
+            lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html" to "UTF-8"
+            lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript" to "UTF-8"
+            lower.endsWith(".css") -> "text/css" to "UTF-8"
+            lower.endsWith(".json") || lower.endsWith(".webmanifest") -> "application/json" to "UTF-8"
+            lower.endsWith(".svg") -> "image/svg+xml" to "UTF-8"
+            lower.endsWith(".txt") || lower.endsWith(".xml") -> "text/plain" to "UTF-8"
+            lower.endsWith(".png") -> "image/png" to null
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg" to null
+            lower.endsWith(".webp") -> "image/webp" to null
+            lower.endsWith(".ico") -> "image/x-icon" to null
+            lower.endsWith(".woff2") -> "font/woff2" to null
+            lower.endsWith(".woff") -> "font/woff" to null
+            lower.endsWith(".ttf") -> "font/ttf" to null
+            lower.endsWith(".mp3") -> "audio/mpeg" to null
+            lower.endsWith(".m4a") -> "audio/mp4" to null
+            lower.endsWith(".wav") -> "audio/wav" to null
+            else -> "application/octet-stream" to null
+        }
+    }
+
+    private fun interceptOfflineAssetRequest(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url ?: return null
+        if (!request.method.equals("GET", ignoreCase = true)) return null
+        val host = url.host.orEmpty()
+        if (!isAllowedLowervibeHost(host)) return null
+
+        val path = url.path.orEmpty()
+        if (
+            path.startsWith(DEVICE_AUDIO_PATH_PREFIX) ||
+            path.startsWith("/api/") ||
+            path.startsWith("/auth/") ||
+            path.startsWith("/__/auth/") ||
+            path.startsWith("/downloads/")
+        ) {
+            return null
+        }
+
+        val networkOnline = isNetworkConnected()
+        if (networkOnline && !offlineBundleMode) return null
+        if (!hasBundledOfflineWebAssets()) return null
+
+        val relPath = path.trimStart('/')
+        val safeRelPath = if (relPath.contains("..")) "" else relPath
+
+        if (safeRelPath.isNotBlank()) {
+            val directStream = runCatching { assets.open("www/$safeRelPath") }.getOrNull()
+            if (directStream != null) {
+                val (mime, encoding) = guessMimeType(safeRelPath)
+                val headers = HashMap<String, String>().apply {
+                    put("Cache-Control", "no-store")
+                    put("Access-Control-Allow-Origin", "https://$host")
+                }
+                return WebResourceResponse(mime, encoding, 200, "OK", headers, directStream)
+            }
+        }
+
+        val isRouteNavigation =
+            request.isForMainFrame ||
+                safeRelPath.isBlank() ||
+                !safeRelPath.substringAfterLast('/').contains('.')
+        if (isRouteNavigation) {
+            val indexStream = runCatching { assets.open("www/index.html") }.getOrNull()
+            if (indexStream != null) {
+                val headers = HashMap<String, String>().apply {
+                    put("Cache-Control", "no-store")
+                }
+                return WebResourceResponse("text/html", "UTF-8", 200, "OK", headers, indexStream)
+            }
+        }
+
+        return null
+    }
+
+    private fun interceptAnyWebRequest(request: WebResourceRequest?): WebResourceResponse? {
+        if (request == null) return null
+        interceptDeviceAudioRequest(request)?.let { return it }
+        interceptOfflineAssetRequest(request)?.let { return it }
+        return null
+    }
+
     private val mediaCommandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != LowervibeMediaService.ACTION_NATIVE_COMMAND_BROADCAST) return
@@ -780,57 +917,18 @@ class MainActivity : Activity() {
             val posMs = intent.getStringExtra(LowervibeMediaService.EXTRA_POSITION_MS).orEmpty()
             if (cmd.isBlank()) return
             val js = "window.__lvOnNativeMediaCommand && window.__lvOnNativeMediaCommand(${JSONObject.quote(cmd)}, ${JSONObject.quote(posMs)});"
-            webView.post {
-                webView.evaluateJavascript(js, null)
-            }
+            safeEvalJs(js)
         }
     }
 
     fun emitUpdateProgressToJs(payloadJson: String) {
-        if (!::webView.isInitialized) return
         val js = "window.__lvOnNativeUpdateState && window.__lvOnNativeUpdateState(${JSONObject.quote(payloadJson)});"
-        webView.post {
-            webView.evaluateJavascript(js, null)
-        }
+        safeEvalJs(js)
     }
 
-    override fun onResume() {
-        super.onResume()
-        LowervibeUpdateManager.attachActivity(this)
-        LowervibeUpdateManager.resumePendingInstallIfReady(this)
-        dispatchPendingGoogleAuthToJs()
-    }
-
-    @SuppressLint("SetJavaScriptEnabled", "UnspecifiedRegisterReceiverFlag")
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        isUiAlive = true
-        LowervibeUpdateManager.attachActivity(this)
-
-        rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0A0B0A"))
-        }
-        webView = WebView(this)
-        rootContainer.addView(
-            webView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        splashOverlay = buildAnimatedLaunchOverlay()
-        rootContainer.addView(
-            splashOverlay,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        setContentView(rootContainer)
-
-        mainHandler.postDelayed({ dismissSplashOverlay() }, 2400L)
-
-        webView.settings.apply {
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(target: WebView) {
+        target.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -839,17 +937,19 @@ class MainActivity : Activity() {
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(true)
             mediaPlaybackRequiresUserGesture = false
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = if (!isNetworkConnected()) WebSettings.LOAD_CACHE_ELSE_NETWORK else WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = buildCleanMobileChromeUserAgent(userAgentString)
         }
 
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
+        runCatching {
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(target, true)
+            }
         }
 
-        webView.setDownloadListener { url, _, _, _, _ ->
+        target.setDownloadListener { url, _, _, _, _ ->
             runCatching {
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -857,8 +957,8 @@ class MainActivity : Activity() {
             }
         }
 
-        webView.addJavascriptInterface(LowervibeJsBridge(this), "LowervibeAndroid")
-        webView.webChromeClient = object : WebChromeClient() {
+        target.addJavascriptInterface(LowervibeJsBridge(this), "LowervibeAndroid")
+        target.webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -889,21 +989,21 @@ class MainActivity : Activity() {
                 if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
                     launchAudioFilePicker()
                 } else {
-                    requestPermissions(arrayOf(perm), REQ_PICK_AUDIO_PERM)
+                    runCatching { requestPermissions(arrayOf(perm), REQ_PICK_AUDIO_PERM) }.onFailure {
+                        this@MainActivity.filePathCallback?.onReceiveValue(null)
+                        this@MainActivity.filePathCallback = null
+                    }
                 }
                 return true
             }
         }
-        webView.webViewClient = object : WebViewClient() {
+
+        target.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
-                if (request != null) {
-                    val deviceAudioResponse = interceptDeviceAudioRequest(request)
-                    if (deviceAudioResponse != null) return deviceAudioResponse
-                }
-                return super.shouldInterceptRequest(view, request)
+                return interceptAnyWebRequest(request) ?: super.shouldInterceptRequest(view, request)
             }
 
             override fun shouldOverrideUrlLoading(
@@ -920,7 +1020,7 @@ class MainActivity : Activity() {
                     return false
                 }
                 if (url.scheme == "http" || url.scheme == "https") {
-                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
                     return true
                 }
                 return false
@@ -934,9 +1034,47 @@ class MainActivity : Activity() {
                 if (parsed?.scheme == "https" && isAllowedLowervibeHost(host)) {
                     activeOrigin = "https://$host"
                     retriedOfflineCache = false
-                    view?.settings?.cacheMode = WebSettings.LOAD_DEFAULT
+                    offlineReloadAttempts = 0
+                    if (isNetworkConnected()) {
+                        offlineBundleMode = false
+                        view?.settings?.cacheMode = WebSettings.LOAD_DEFAULT
+                    }
                 }
                 dispatchPendingGoogleAuthToJs()
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                if (!isUiAlive || isFinishing || isDestroyed) return true
+                mainHandler.post {
+                    runCatching {
+                        val resumeUrl = view?.url?.takeIf {
+                            it.startsWith("https://")
+                        } ?: getString(R.string.lowervibe_start_url)
+                        if (::webView.isInitialized && view === webView) {
+                            rootContainer.removeView(webView)
+                            runCatching { webView.destroy() }
+                        }
+                        if (!isNetworkConnected() && hasBundledOfflineWebAssets()) {
+                            offlineBundleMode = true
+                        }
+                        val replacement = WebView(this@MainActivity)
+                        configureWebView(replacement)
+                        webView = replacement
+                        rootContainer.addView(
+                            replacement,
+                            0,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                        replacement.loadUrl(resumeUrl)
+                    }
+                }
+                return true
             }
 
             override fun onReceivedError(
@@ -945,38 +1083,122 @@ class MainActivity : Activity() {
                 error: WebResourceError?
             ) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true && view != null) {
-                    if (!retriedOfflineCache) {
-                        retriedOfflineCache = true
-                        view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-                        view.reload()
-                    } else if (hasBundledOfflineWebAssets()) {
-                        dismissSplashOverlay()
-                        view.loadUrl("file:///android_asset/www/index.html")
-                    } else {
-                        dismissSplashOverlay()
-                        val fallbackUrl = getString(R.string.lowervibe_start_url)
-                        val offlineHtml = """
-                            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
-                            <style>body{margin:0;background:#0a0b0a;color:#f4f7f2;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
-                            .card{max-width:360px;background:#141714;border:1px solid #262b26;border-radius:24px;padding:28px}
-                            h2{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#9ea89e;font-size:14px;line-height:1.5}
-                            a{display:inline-block;background:#c6ff3d;color:#0a0b0a;font-weight:800;text-decoration:none;padding:13px 22px;border-radius:14px;font-size:14px}</style></head>
-                            <body><div class="card"><h2>You're Offline</h2>
-                            <p>Connect to mobile data or Wi-Fi once to sync LOWERVIBE, then your saved &amp; device songs stay ready offline.</p>
-                            <a href="$fallbackUrl">Retry Connection</a></div></body></html>
-                        """.trimIndent()
-                        view.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null)
+                if (request?.isForMainFrame != true || view == null) return
+                val failedUrl = request.url?.toString().orEmpty()
+                val parsed = runCatching { Uri.parse(failedUrl) }.getOrNull()
+                val host = parsed?.host.orEmpty()
+                if (!isAllowedLowervibeHost(host)) return
+
+                dismissSplashOverlay()
+                val targetUrl = failedUrl.ifBlank { getString(R.string.lowervibe_start_url) }
+
+                if (hasBundledOfflineWebAssets() && offlineReloadAttempts < 2) {
+                    offlineReloadAttempts += 1
+                    offlineBundleMode = true
+                    view.post {
+                        if (::webView.isInitialized && isUiAlive && !isFinishing && !isDestroyed) {
+                            runCatching { view.loadUrl(targetUrl) }
+                        }
                     }
+                    return
+                }
+
+                if (!retriedOfflineCache) {
+                    retriedOfflineCache = true
+                    view.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                    view.post {
+                        if (::webView.isInitialized && isUiAlive && !isFinishing && !isDestroyed) {
+                            runCatching { view.reload() }
+                        }
+                    }
+                    return
+                }
+
+                val offlineHtml = """
+                    <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+                    <style>body{margin:0;background:#0a0b0a;color:#f4f7f2;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
+                    .card{max-width:360px;background:#141714;border:1px solid #262b26;border-radius:24px;padding:28px}
+                    h2{margin:0 0 8px;font-size:20px}p{margin:0 0 20px;color:#9ea89e;font-size:14px;line-height:1.5}
+                    a{display:inline-block;background:#c6ff3d;color:#0a0b0a;font-weight:800;text-decoration:none;padding:13px 22px;border-radius:14px;font-size:14px}</style></head>
+                    <body><div class="card"><h2>You're Offline</h2>
+                    <p>Connect to mobile data or Wi-Fi once to sync LOWERVIBE, then your saved &amp; device songs stay ready offline.</p>
+                    <a href="$targetUrl">Retry Connection</a></div></body></html>
+                """.trimIndent()
+                runCatching {
+                    view.loadDataWithBaseURL(targetUrl, offlineHtml, "text/html", "UTF-8", null)
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isUiAlive = true
+        if (isNetworkConnected()) {
+            offlineBundleMode = false
+        } else if (hasBundledOfflineWebAssets()) {
+            offlineBundleMode = true
+        }
+        LowervibeUpdateManager.attachActivity(this)
+        LowervibeUpdateManager.resumePendingInstallIfReady(this)
+        dispatchPendingGoogleAuthToJs()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "UnspecifiedRegisterReceiverFlag")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        isUiAlive = true
+        LowervibeUpdateManager.attachActivity(this)
+
+        if (!isNetworkConnected() && hasBundledOfflineWebAssets()) {
+            offlineBundleMode = true
+        }
+
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        }
+
+        runCatching {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest?): WebResourceResponse? {
+                    return interceptAnyWebRequest(request)
+                }
+            })
+        }
+
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0B0A"))
+        }
+        webView = WebView(this)
+        configureWebView(webView)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        splashOverlay = buildAnimatedLaunchOverlay()
+        rootContainer.addView(
+            splashOverlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootContainer)
+
+        mainHandler.postDelayed({ dismissSplashOverlay() }, 2400L)
 
         val filter = IntentFilter(LowervibeMediaService.ACTION_NATIVE_COMMAND_BROADCAST)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(mediaCommandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(mediaCommandReceiver, filter)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(mediaCommandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(mediaCommandReceiver, filter)
+            }
         }
 
         val handledCallbackOnCreate = handleIntentIfGoogleCallback(intent)
@@ -986,7 +1208,7 @@ class MainActivity : Activity() {
         } else {
             intent?.getStringExtra("resumeUrl") ?: getString(R.string.lowervibe_start_url)
         }
-        webView.loadUrl(initialUrl)
+        runCatching { webView.loadUrl(initialUrl) }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -994,16 +1216,16 @@ class MainActivity : Activity() {
             if (authPopupDialog?.isShowing == true) {
                 val p = authPopupWebView
                 if (p != null && p.canGoBack()) {
-                    p.goBack()
+                    runCatching { p.goBack() }
                 } else {
                     closeInAppAuthDialog()
                 }
                 return true
             }
             if (::webView.isInitialized && webView.canGoBack()) {
-                webView.goBack()
+                runCatching { webView.goBack() }
             } else {
-                moveTaskToBack(true)
+                runCatching { moveTaskToBack(true) }
             }
             return true
         }
@@ -1018,17 +1240,32 @@ class MainActivity : Activity() {
         }
         val uri: Uri? = intent.data
         if (uri != null && (uri.scheme == "https" || uri.scheme == "http")) {
-            webView.loadUrl(uri.toString())
+            if (::webView.isInitialized) {
+                runCatching { webView.loadUrl(uri.toString()) }
+            }
         }
     }
 
     override fun onDestroy() {
         isUiAlive = false
         closeInAppAuthDialog()
+        if (networkCallbackRegistered) {
+            runCatching {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(networkCallback)
+            }
+            networkCallbackRegistered = false
+        }
         runCatching { splashAnimSet?.cancel() }
         runCatching { unregisterReceiver(mediaCommandReceiver) }
         runCatching { scanExecutor.shutdownNow() }
-        webView.destroy()
+        if (::webView.isInitialized) {
+            runCatching {
+                webView.stopLoading()
+                rootContainer.removeView(webView)
+                webView.destroy()
+            }
+        }
         super.onDestroy()
     }
 }

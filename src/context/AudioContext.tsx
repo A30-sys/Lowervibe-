@@ -75,7 +75,7 @@ import {
   Track,
   TrackComment,
 } from '../types';
-import { formatTime, isTrackLikedByUser } from '../utils/formatters';
+import { formatTime, isLocalOfflineTrack, isTrackLikedByUser } from '../utils/formatters';
 import { resolveMediaAudioFallbackUrl } from '../utils/mediaRecovery';
 import {
   DEFAULT_ARTWORK_SVG,
@@ -143,6 +143,7 @@ interface AudioContextType {
   featuredVibe: FeaturedVibe;
   savedTrackIds: string[];
   offlineTrackIds: string[];
+  offlineDeviceTracks: Track[];
   currentTrack: Track | null;
   activeTrackLyrics: ResolvedTrackLyrics | null;
   isLyricsLoading: boolean;
@@ -756,13 +757,18 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           for (const t of parsed) {
-            if (t?.id && !isRemovedDemoTrackRecord(t)) byId.set(t.id, t);
+            if (t?.id && !isRemovedDemoTrackRecord(t) && !isLocalOfflineTrack(t)) byId.set(t.id, t);
           }
         }
       }
     } catch {}
+    return dedupeTracksById(Array.from(byId.values()));
+  })();
+
+  const initialDeviceTracksSnapshot = (() => {
+    const byId = new Map<string, Track>();
     for (const snap of readLocalOfflineSnapshotsSync()) {
-      if (snap?.id && !isRemovedDemoTrackRecord(snap) && !byId.has(snap.id)) {
+      if (snap?.id && isLocalOfflineTrack(snap) && !isRemovedDemoTrackRecord(snap) && !byId.has(snap.id)) {
         byId.set(snap.id, snap);
       }
     }
@@ -778,6 +784,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [catalogReloadNonce, setCatalogReloadNonce] = useState<number>(0);
 
   const [tracks, setTracks] = useState<Track[]>(initialTracksSnapshot);
+  const [offlineDeviceTracks, setOfflineDeviceTracks] = useState<Track[]>(initialDeviceTracksSnapshot);
   const [albums, setAlbums] = useState<Album[]>(() => {
     try {
       const saved = localStorage.getItem('lowervibe_albums_v1');
@@ -909,10 +916,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          // Always ensure deduplicated by trackId, newest first
+          // Always ensure deduplicated by trackId, newest first, and never leak device-imported audio
           const seen = new Set<string>();
           return parsed.filter((item: PlayHistoryItem) => {
-            if (!item?.trackId || seen.has(item.trackId)) return false;
+            if (!item?.trackId || seen.has(item.trackId) || isLocalOfflineTrack(item.track)) return false;
             seen.add(item.trackId);
             return true;
           });
@@ -1249,11 +1256,16 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Debounced, size-bounded local cache persistence (prevents synchronous blocking & QuotaExceededError)
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      safeCacheSnapshotWrite(TRACKS_STORAGE_KEY, tracks, 100, (t) => ({
-        ...t,
-        coverArt: normalizeAppAssetUrl(stripOversizedInlineDataUrl(t.coverArt)) || DEFAULT_ARTWORK_SVG,
-        artistAvatar: normalizeAppAssetUrl(stripOversizedInlineDataUrl(t.artistAvatar)) || DEFAULT_AVATAR_SVG,
-      }));
+      safeCacheSnapshotWrite(
+        TRACKS_STORAGE_KEY,
+        tracks.filter((t) => !isLocalOfflineTrack(t)),
+        100,
+        (t) => ({
+          ...t,
+          coverArt: normalizeAppAssetUrl(stripOversizedInlineDataUrl(t.coverArt)) || DEFAULT_ARTWORK_SVG,
+          artistAvatar: normalizeAppAssetUrl(stripOversizedInlineDataUrl(t.artistAvatar)) || DEFAULT_AVATAR_SVG,
+        })
+      );
     }, 800);
     return () => window.clearTimeout(timer);
   }, [tracks]);
@@ -1452,12 +1464,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ]);
         if (!active) return;
         setOfflineTrackIds(cachedIds);
-        if (offlineSnaps.length > 0) {
+        const deviceSnaps = dedupeTracksById(
+          offlineSnaps.filter((s) => s?.id && isLocalOfflineTrack(s) && !isRemovedDemoTrackRecord(s))
+        );
+        setOfflineDeviceTracks(deviceSnaps);
+
+        const catalogSnaps = offlineSnaps.filter(
+          (s) => s?.id && !isLocalOfflineTrack(s) && !isRemovedDemoTrackRecord(s)
+        );
+        if (catalogSnaps.length > 0) {
           setTracks((prev) => {
-            const byId = new Map(prev.map((t) => [t.id, t]));
+            const byId = new Map(prev.filter((t) => !isLocalOfflineTrack(t)).map((t) => [t.id, t]));
             let added = false;
-            for (const snap of offlineSnaps) {
-              if (snap?.id && !isRemovedDemoTrackRecord(snap) && !byId.has(snap.id)) {
+            for (const snap of catalogSnaps) {
+              if (!byId.has(snap.id)) {
                 byId.set(snap.id, snap);
                 added = true;
               }
@@ -1465,7 +1485,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return added ? dedupeTracksById(Array.from(byId.values())) : prev;
           });
           setIsCatalogLoaded(true);
-        } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        } else if (deviceSnaps.length > 0 || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
           setIsCatalogLoaded(true);
         }
       } catch {}
@@ -1641,23 +1661,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const freshTracks = dedupeTracksById(
             tracksRes.value.docs
               .map((d) => mapTrackDoc(d.id, d.data() as Track))
-              .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds))
+              .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds) && !isLocalOfflineTrack(t))
           );
-          const freshIds = new Set(freshTracks.map((t) => t.id));
-          const offlineLocalSnaps = readLocalOfflineSnapshotsSync().filter(
-            (snap) => snap?.id && (snap.isLocalDeviceTrack || snap.id.startsWith('local-dev-')) && !freshIds.has(snap.id)
-          );
-          setTracks((prev) => {
-            const snapIdSet = new Set(offlineLocalSnaps.map((s) => s.id));
-            const prevLocal = prev.filter(
-              (t) =>
-                t?.id &&
-                (t.isLocalDeviceTrack || t.id.startsWith('local-dev-')) &&
-                !freshIds.has(t.id) &&
-                !snapIdSet.has(t.id)
-            );
-            return dedupeTracksById([...freshTracks, ...offlineLocalSnaps, ...prevLocal]);
-          });
+          setTracks(freshTracks);
           setIsCatalogLoaded(true);
           setCatalogError(null);
           setCurrentTrack((prev) => {
@@ -1940,10 +1946,17 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCatalogReloadNonce((n) => n + 1);
   };
 
+  const getSessionPoolForTrack = (target?: Track | null): Track[] => {
+    if (isLocalOfflineTrack(target)) {
+      return offlineDeviceTracks.filter((t) => !t.isDraft && !t.isDeranked);
+    }
+    return tracks.filter((t) => !t.isDraft && !t.isDeranked && !isLocalOfflineTrack(t));
+  };
+
   // Preload next track for gapless / crossfade handoff (prefer local offline blob if cached)
   useEffect(() => {
     if (!currentTrack) return;
-    const available = tracks.filter((t) => !t.isDraft && !t.isDeranked);
+    const available = getSessionPoolForTrack(currentTrack);
     let nextCandidate: Track | undefined = queue.find((t) => !t.isDraft && !t.isDeranked);
     if (!nextCandidate && available.length > 0 && !isShuffling) {
       const curIdx = available.findIndex((x) => x.id === currentTrack.id);
@@ -1978,7 +1991,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id, queue, tracks, isShuffling, effectiveAudioQuality, offlineTrackIds]);
+  }, [currentTrack?.id, queue, tracks, offlineDeviceTracks, isShuffling, effectiveAudioQuality, offlineTrackIds]);
 
   const isAuthenticatedListener = Boolean(
     currentUser && auth.currentUser && auth.currentUser.uid === currentUser.id
@@ -2164,9 +2177,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const lastUiTimeUpdateMsRef = useRef<number>(0);
   const lastPinnedSaveSecRef = useRef<number>(-1);
   const lastHistoryProgressSecRef = useRef<number>(-5);
+  const lastSyncedNativeDurRef = useRef<number>(0);
+  const lastMediaSessionSyncMsRef = useRef<number>(0);
   useEffect(() => {
     lastPinnedSaveSecRef.current = -1;
     lastHistoryProgressSecRef.current = -5;
+    lastSyncedNativeDurRef.current = currentTrack?.durationSeconds || currentTrack?.metadata?.Duration || 0;
+    lastMediaSessionSyncMsRef.current = 0;
   }, [currentTrack?.id]);
 
   useEffect(() => {
@@ -2177,12 +2194,14 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const batterySaverOn = getIsBatterySaverActive();
       const effectiveDur = dur > 0 ? dur : durationRef.current;
 
-      // In Battery Saver mode, throttle external store UI updates to ~1Hz while keeping play counting accurate
+      // Update UI clock smoothly (~200ms normally, ~320ms in battery saver so duration lines never stall)
+      const durChangedSignificantly = dur > 0 && Math.abs(dur - lastSyncedNativeDurRef.current) >= 1;
       if (
         !batterySaverOn ||
+        durChangedSignificantly ||
         curr <= 0.5 ||
         (dur > 0 && curr >= dur - 0.5) ||
-        nowMs - lastUiTimeUpdateMsRef.current >= 950
+        nowMs - lastUiTimeUpdateMsRef.current >= 320
       ) {
         lastUiTimeUpdateMsRef.current = nowMs;
         syncPlaybackClock(curr, dur > 0 ? effectiveDur : durationRef.current);
@@ -2194,6 +2213,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         if (
           currentTrack &&
+          !isLocalOfflineTrack(currentTrack) &&
           curr > 1 &&
           Math.abs(curr - lastHistoryProgressSecRef.current) >= 5
         ) {
@@ -2236,7 +2256,41 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         void recordValidatedPlay(currentTrack, sessionListenedSeconds.current, trackDurForRule);
       }
 
-      if (dur > 0) {
+      if (
+        currentTrack &&
+        (durChangedSignificantly || (audioEngine.getIsPlaying() && nowMs - lastMediaSessionSyncMsRef.current >= 4000))
+      ) {
+        if (durChangedSignificantly) {
+          lastSyncedNativeDurRef.current = dur;
+        }
+        lastMediaSessionSyncMsRef.current = nowMs;
+        syncMediaSessionPositionState(curr, effectiveDur, playbackRate);
+        const safeArtwork =
+          currentTrack.coverArt && !currentTrack.coverArt.startsWith('data:')
+            ? currentTrack.coverArt
+            : '/icons/pwa-192x192.png';
+        const baseLabel = currentTrack.recordLabel?.trim() || currentTrack.genre?.trim();
+        const albumLabel = baseLabel
+          ? baseLabel.toLowerCase().includes('lowervibe')
+            ? baseLabel
+            : `${baseLabel} · LOWERVIBE`
+          : 'LOWERVIBE Music';
+        syncNativeAndroidTrackState({
+          trackId: currentTrack.id,
+          title: currentTrack.title || 'Untitled Track',
+          artist: currentTrack.artistName || 'LOWERVIBE Artist',
+          album: albumLabel,
+          artworkUrl: safeArtwork,
+          audioUrl: currentTrack.audioUrl,
+          isPlaying: audioEngine.getIsPlaying(),
+          isClosed: false,
+          positionMs: Math.round(curr * 1000),
+          durationMs: Math.round(effectiveDur * 1000),
+          isLiked: isTrackLikedByUser(currentTrack, currentUser),
+          repeatMode: repeatModeRef.current,
+        });
+      } else if (dur > 0 && nowMs - lastMediaSessionSyncMsRef.current >= 1500) {
+        lastMediaSessionSyncMsRef.current = nowMs;
         syncMediaSessionPositionState(curr, dur, playbackRate);
       }
 
@@ -2252,7 +2306,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         autoCrossfadedSessionRef.current !== playSessionIdRef.current
       ) {
         const wallRemaining = (dur - curr) / Math.max(0.5, playbackRate);
-        const available = tracks.filter((t) => !t.isDraft && !t.isDeranked);
+        const available = getSessionPoolForTrack(currentTrack);
         let nextCandidate: Track | null = queue.find((t) => !t.isDraft && !t.isDeranked) || null;
         if (!nextCandidate && available.length > 0) {
           const curIdx = available.findIndex((t) => t.id === currentTrack.id);
@@ -2427,6 +2481,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ]);
 
   const logTrackToHistory = (trackToLog: Track, startSeconds: number = 0) => {
+    if (isLocalOfflineTrack(trackToLog)) return;
     const newEntry: PlayHistoryItem = {
       id: 'hist-' + Date.now(),
       trackId: trackToLog.id,
@@ -2657,13 +2712,20 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastTimeUpdatePosRef.current = startPos;
     hasStreamBeenValidated.current = false;
 
+    const targetIsLocal = isLocalOfflineTrack(track);
+    const hasMixedScopeQueue =
+      options?.queueOverride === undefined &&
+      queue.length > 0 &&
+      queue.some((q) => isLocalOfflineTrack(q) !== targetIsLocal);
+
     let nextQueueSnapshot = options?.queueOverride ?? queue;
-    if (options?.queueOverride === undefined && queue.length === 0) {
-      const available = tracks.filter((t) => !t.isDraft && !t.isDeranked && t.id !== track.id);
-      const curIdx = tracks.findIndex((t) => t.id === track.id);
+    if (options?.queueOverride === undefined && (queue.length === 0 || hasMixedScopeQueue)) {
+      const pool = getSessionPoolForTrack(track);
+      const available = pool.filter((t) => t.id !== track.id);
+      const curIdx = pool.findIndex((t) => t.id === track.id);
       if (curIdx >= 0) {
-        const after = tracks.slice(curIdx + 1).filter((t) => !t.isDraft && !t.isDeranked);
-        const before = tracks.slice(0, curIdx).filter((t) => !t.isDraft && !t.isDeranked);
+        const after = pool.slice(curIdx + 1).filter((t) => !t.isDraft && !t.isDeranked);
+        const before = pool.slice(0, curIdx).filter((t) => !t.isDraft && !t.isDeranked);
         nextQueueSnapshot = [...after, ...before];
       } else {
         nextQueueSnapshot = available;
@@ -3028,7 +3090,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
 
     const wasShuffling = isShufflingRef.current;
-    const available = tracks.filter((t) => !t.isDraft && !t.isDeranked);
+    const available = getSessionPoolForTrack(currentTrack);
 
     if (queue.length > 0) {
       const next = queue[0];
@@ -3065,7 +3127,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       seekTo(0);
       return;
     }
-    const available = tracks.filter((t) => !t.isDraft && !t.isDeranked);
+    const available = getSessionPoolForTrack(currentTrack);
     if (available.length === 0) return;
     const currentIndex = available.findIndex((t) => t.id === currentTrack?.id);
     const prevIndex = (currentIndex - 1 + available.length) % available.length;
@@ -3135,7 +3197,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const snap = getLastRecentPlayerSnapshot();
     const matched = snap?.track
-      ? tracks.find((t) => t.id === snap.track.id && !t.isDraft && !t.isDeranked) || snap.track
+      ? offlineDeviceTracks.find((t) => t.id === snap.track.id) ||
+        tracks.find((t) => t.id === snap.track.id && !t.isDraft && !t.isDeranked) ||
+        snap.track
       : tracks.find((t) => !t.isDraft && !t.isDeranked && Boolean(t.audioUrl));
 
     if (!matched) return;
@@ -3345,9 +3409,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } catch {}
       });
 
-      registerHandler('previoustrack', () => {
-        mediaControlRef.current.playPrevTrack();
-      });
+      try {
+        navigator.mediaSession.setActionHandler('previoustrack', null);
+      } catch {}
 
       registerHandler('nexttrack', () => {
         mediaControlRef.current.playNextTrack();
@@ -4167,7 +4231,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ): Promise<{ added: Track[]; failed: number }> => {
     const result = await importLocalAudioFilesToOffline(files);
     if (result.added.length > 0) {
-      setTracks((prev) => dedupeTracksById([...result.added, ...prev]));
+      setOfflineDeviceTracks((prev) => dedupeTracksById([...result.added, ...prev]));
       setOfflineTrackIds((prev) =>
         Array.from(new Set([...result.added.map((t) => t.id), ...prev]))
       );
@@ -4181,7 +4245,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   ): Promise<{ added: Track[]; total: number }> => {
     const result = await importNativeDeviceTracksToOffline(items);
     if (result.added.length > 0) {
-      setTracks((prev) => dedupeTracksById([...result.added, ...prev]));
+      setOfflineDeviceTracks((prev) => dedupeTracksById([...result.added, ...prev]));
       setOfflineTrackIds((prev) =>
         Array.from(new Set([...result.added.map((t) => t.id), ...prev]))
       );
@@ -6142,6 +6206,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         featuredVibe,
         savedTrackIds,
         offlineTrackIds,
+        offlineDeviceTracks,
         currentTrack,
         activeTrackLyrics,
         isLyricsLoading,

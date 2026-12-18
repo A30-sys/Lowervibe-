@@ -330,3 +330,82 @@ export function subscribeNativeGoogleAuthResult(
     window.__lvOnNativeGoogleAuthResult = prev;
   };
 }
+
+export function hasNativeGoogleLoginBridge(): boolean {
+  return hasNativeExternalGoogleLogin();
+}
+
+export function signInGoogleViaNativeApkBridge(
+  isAdminHint: boolean = false
+): Promise<NativeGoogleAuthResultPayload> {
+  return new Promise((resolve, reject) => {
+    if (!hasNativeExternalGoogleLogin()) {
+      reject(new Error('Google Sign-In bridge is unavailable in this environment.'));
+      return;
+    }
+    const originUrl =
+      typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+        ? window.location.origin
+        : 'https://lowervibemusic.web.app';
+    const nonce = `lv_reauth_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    let settled = false;
+    let pollTimer: number | null = null;
+    let timeoutId: number | null = null;
+    let unsub = () => {};
+
+    const cleanup = () => {
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', onVisible);
+      unsub();
+    };
+
+    const finish = (payload: NativeGoogleAuthResultPayload) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (payload.error) {
+        reject(new Error(payload.error));
+        return;
+      }
+      if (!payload.idToken && !payload.accessToken) {
+        reject(new Error('Google Sign-In did not return credentials. Please try again.'));
+        return;
+      }
+      resolve(payload);
+    };
+
+    const checkConsume = () => {
+      const pending = consumeNativeGoogleAuthResult();
+      if (pending && (!pending.nonce || pending.nonce === nonce || pending.idToken || pending.error)) {
+        finish(pending);
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        checkConsume();
+      }
+    };
+
+    unsub = subscribeNativeGoogleAuthResult((payload) => {
+      if (!payload.nonce || payload.nonce === nonce || payload.idToken || payload.error) {
+        consumeNativeGoogleAuthResult();
+        finish(payload);
+      }
+    });
+
+    document.addEventListener('visibilitychange', onVisible);
+    pollTimer = window.setInterval(checkConsume, 650);
+    timeoutId = window.setTimeout(() => {
+      finish({ nonce, error: 'Google Sign-In timed out. Please try again.' });
+    }, 180_000);
+
+    consumeNativeGoogleAuthResult();
+    const launched = startNativeGoogleLogin(originUrl, nonce, isAdminHint);
+    if (!launched) {
+      finish({ nonce, error: 'Could not open Chrome Sign-In from the app.' });
+    }
+  });
+}

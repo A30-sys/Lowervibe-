@@ -60,6 +60,7 @@ import { SyncedLyricsStage } from './player/SyncedLyricsStage';
 export const FullscreenPlayerModal: React.FC = () => {
   const {
     tracks,
+    offlineDeviceTracks,
     artists,
     currentTrack,
     activeTrackLyrics,
@@ -162,6 +163,7 @@ export const FullscreenPlayerModal: React.FC = () => {
   const [expandedColumn, setExpandedColumn] = useState<'lyrics' | 'queue' | 'comments' | null>(null);
   const { active: batterySaverActive } = useBatterySaver();
   const [scrubPercent, setScrubPercent] = useState<number | null>(null);
+  const isRangeScrubbingRef = useRef<boolean>(false);
 
   const safeCurrentTime = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
   const rawDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
@@ -262,10 +264,12 @@ export const FullscreenPlayerModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreenPlayerOpen]);
 
-  const playableTracks = useMemo(
-    () => tracks.filter((t) => !t.isDraft && !t.isDeranked),
-    [tracks]
-  );
+  const playableTracks = useMemo(() => {
+    if (currentTrack && isLocalOfflineTrack(currentTrack)) {
+      return offlineDeviceTracks.filter((t) => !t.isDraft && !t.isDeranked);
+    }
+    return tracks.filter((t) => !t.isDraft && !t.isDeranked && !isLocalOfflineTrack(t));
+  }, [currentTrack, offlineDeviceTracks, tracks]);
 
   const nextTrackCandidate = useMemo(() => {
     if (!currentTrack) return null;
@@ -633,7 +637,7 @@ export const FullscreenPlayerModal: React.FC = () => {
   );
   const commentsAllowed = currentTrack.allowComments !== false;
 
-  const queueDisplayList = queue.length > 0 ? queue : tracks.filter((t) => t.id !== currentTrack.id);
+  const queueDisplayList = queue.length > 0 ? queue : playableTracks.filter((t) => t.id !== currentTrack.id);
   const queuePlaybackSeconds = queue.reduce(
     (sum, item) => sum + getTrackDurationSeconds(item),
     0
@@ -1126,32 +1130,51 @@ export const FullscreenPlayerModal: React.FC = () => {
                   value={progressPercent}
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    isRangeScrubbingRef.current = true;
                     if (effectiveDuration > 0) setScrubPercent(progressPercent);
                   }}
                   onPointerUp={(e) => {
                     e.stopPropagation();
+                    isRangeScrubbingRef.current = false;
                     const pct = parseFloat(e.currentTarget.value);
                     const finalPct = Number.isFinite(pct) ? pct : scrubPercent;
                     if (finalPct !== null && effectiveDuration > 0) {
+                      triggerHaptic('confirm');
                       seekTo((finalPct / 100) * effectiveDuration);
                     }
                     setScrubPercent(null);
                   }}
-                  onPointerCancel={() => setScrubPercent(null)}
-                  onTouchStart={(e) => e.stopPropagation()}
+                  onPointerCancel={() => {
+                    isRangeScrubbingRef.current = false;
+                    setScrubPercent(null);
+                  }}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    isRangeScrubbingRef.current = true;
+                    if (effectiveDuration > 0) setScrubPercent(progressPercent);
+                  }}
                   onTouchEnd={(e) => {
+                    e.stopPropagation();
+                    isRangeScrubbingRef.current = false;
                     const pct = parseFloat(e.currentTarget.value);
                     const finalPct = Number.isFinite(pct) ? pct : scrubPercent;
                     if (finalPct !== null && effectiveDuration > 0) {
+                      triggerHaptic('confirm');
                       seekTo((finalPct / 100) * effectiveDuration);
                     }
+                    setScrubPercent(null);
+                  }}
+                  onTouchCancel={() => {
+                    isRangeScrubbingRef.current = false;
                     setScrubPercent(null);
                   }}
                   onChange={(e) => {
                     const pct = parseFloat(e.target.value);
                     if (!Number.isFinite(pct) || effectiveDuration <= 0) return;
                     setScrubPercent(pct);
-                    seekTo((pct / 100) * effectiveDuration);
+                    if (!isRangeScrubbingRef.current) {
+                      seekTo((pct / 100) * effectiveDuration);
+                    }
                   }}
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   aria-label="Seek audio timeline"

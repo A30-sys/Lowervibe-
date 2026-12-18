@@ -20,7 +20,7 @@ import React, { useMemo, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { PlayHistoryItem, Track } from '../types';
-import { formatNumber, formatRelativeTime, formatTime } from '../utils/formatters';
+import { formatNumber, formatRelativeTime, formatTime, isLocalOfflineTrack } from '../utils/formatters';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import { SafeImage } from './SafeImage';
 
@@ -42,16 +42,21 @@ export const HistoryView: React.FC = () => {
   const [filterLikedOnly, setFilterLikedOnly] = useState(false);
   const [savedPlaylistSuccess, setSavedPlaylistSuccess] = useState<string | null>(null);
 
+  const catalogHistory = useMemo(
+    () => playHistory.filter((item) => item.track && !isLocalOfflineTrack(item.track)),
+    [playHistory]
+  );
+
   // Analytics derived from history
   const stats = useMemo(() => {
-    const totalExplored = playHistory.length;
-    const totalSeconds = playHistory.reduce((acc, h) => acc + (h.track?.durationSeconds || 180), 0);
+    const totalExplored = catalogHistory.length;
+    const totalSeconds = catalogHistory.reduce((acc, h) => acc + (h.track?.durationSeconds || 180), 0);
     const totalMinutes = Math.round(totalSeconds / 60);
 
     const genreCounts: Record<string, number> = {};
     const artistCounts: Record<string, number> = {};
 
-    playHistory.forEach(h => {
+    catalogHistory.forEach(h => {
       if (h.track) {
         genreCounts[h.track.genre] = (genreCounts[h.track.genre] || 0) + 1;
         artistCounts[h.track.artistName] = (artistCounts[h.track.artistName] || 0) + 1;
@@ -62,10 +67,10 @@ export const HistoryView: React.FC = () => {
     const topArtist = Object.entries(artistCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Various Artists';
 
     return { totalExplored, totalMinutes, topGenre, topArtist };
-  }, [playHistory]);
+  }, [catalogHistory]);
 
   const filteredHistory = useMemo(() => {
-    return playHistory.filter(item => {
+    return catalogHistory.filter(item => {
       if (!item.track) return false;
       const matchSearch =
         item.track.title.toLowerCase().includes(filterQuery.toLowerCase()) ||
@@ -76,7 +81,7 @@ export const HistoryView: React.FC = () => {
 
       return matchSearch && matchLiked;
     });
-  }, [playHistory, filterQuery, filterLikedOnly, currentUser]);
+  }, [catalogHistory, filterQuery, filterLikedOnly, currentUser]);
 
   const handleSaveHistoryAsPlaylist = () => {
     if (!playHistory.length) return;
