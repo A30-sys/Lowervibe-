@@ -36,6 +36,7 @@ import {
   subscribeNativeUpdateState,
 } from '../services/nativeAndroidBridge';
 import {
+  clearUpdateLocksUpToVersion,
   CURRENT_WEB_RELEASE_VERSION_CODE,
   CURRENT_WEB_RELEASE_VERSION_NAME,
   getKnownInstalledAppInfo,
@@ -103,7 +104,17 @@ export const AppUpdateModal: React.FC = () => {
   const [remoteInfo, setRemoteInfo] = useState<RemoteApkManifest | null>(null);
   const [directApkUrl, setDirectApkUrl] = useState<string>('');
   const [progressState, setProgressState] = useState<NativeUpdateProgress>(() => {
-    return readNativeInAppUpdateState() || { stage: 'idle', percent: 0, message: '' };
+    const initial = readNativeInAppUpdateState();
+    // Never resurrect a stale "installing" / "permission_needed" screen on app relaunch
+    if (
+      !initial ||
+      initial.stage === 'installing' ||
+      initial.stage === 'permission_needed' ||
+      initial.stage === 'error'
+    ) {
+      return { stage: 'idle', percent: 0, message: '' };
+    }
+    return initial;
   });
   const [fallbackBlobUrl, setFallbackBlobUrl] = useState<string | null>(null);
   const [checkingRemote, setCheckingRemote] = useState(false);
@@ -130,6 +141,7 @@ export const AppUpdateModal: React.FC = () => {
 
   const checkedOnBootRef = useRef(false);
   const guideCheckedRef = useRef(false);
+  const userInitiatedInstallRef = useRef(false);
 
   const remoteVersionCode = Number(
     remoteInfo?.versionCode || CURRENT_WEB_RELEASE_VERSION_CODE
@@ -165,12 +177,28 @@ export const AppUpdateModal: React.FC = () => {
     }
   }, [isNativeApk, currentRoute.route, installedVersionCode, installedVersionName]);
 
-  const syncTrialLockState = useCallback((versionCode: number) => {
-    const used = hasUsedUpdateTrial(versionCode);
-    const locked = isUpdateMandatoryForVersion(versionCode);
-    setTrialUsed(used);
-    setMandatoryLocked(locked);
-  }, []);
+  // Always clear stale trial/mandatory locks for versions <= what is already installed
+  useEffect(() => {
+    if (installedVersionCode > 0) {
+      clearUpdateLocksUpToVersion(installedVersionCode);
+    }
+  }, [installedVersionCode]);
+
+  const syncTrialLockState = useCallback(
+    (versionCode: number, isNewer: boolean) => {
+      if (!isNewer) {
+        clearUpdateLocksUpToVersion(Math.max(installedVersionCode, versionCode));
+        setTrialUsed(false);
+        setMandatoryLocked(false);
+        return;
+      }
+      const used = hasUsedUpdateTrial(versionCode);
+      const locked = isUpdateMandatoryForVersion(versionCode, installedVersionCode);
+      setTrialUsed(used);
+      setMandatoryLocked(locked);
+    },
+    [installedVersionCode]
+  );
 
   const checkForUpdate = useCallback(
     async (manualTrigger: boolean, forceOpen = false) => {
@@ -255,9 +283,17 @@ export const AppUpdateModal: React.FC = () => {
         setRemoteInfo(resolvedManifest);
         setDirectApkUrl(resolvedDirect || `${window.location.origin}/downloads/lowervibe-v2.apk`);
         setIsGenuineNewerUpdate(hasNewerVersion);
-        syncTrialLockState(remoteCode || CURRENT_WEB_RELEASE_VERSION_CODE);
+        syncTrialLockState(remoteCode || CURRENT_WEB_RELEASE_VERSION_CODE, hasNewerVersion);
 
-        const isMandatoryNow = isUpdateMandatoryForVersion(remoteCode);
+        // If user is already on the latest version, clear any leftover locks/installing spinner immediately
+        if (!hasNewerVersion) {
+          userInitiatedInstallRef.current = false;
+          clearUpdateLocksUpToVersion(Math.max(currentCode, remoteCode));
+          setProgressState({ stage: 'idle', percent: 0, message: '' });
+        }
+
+        const isMandatoryNow =
+          hasNewerVersion && isUpdateMandatoryForVersion(remoteCode, currentCode);
 
         if (hasNewerVersion || forceOpen || isMandatoryNow) {
           let snoozedVersion = '';
@@ -268,13 +304,17 @@ export const AppUpdateModal: React.FC = () => {
             setPreviewActive(false);
             setIsOpen(true);
           }
-        } else if (manualTrigger) {
-          showToast(
-            isNy
-              ? `LOWERVIBE yanu (v${installedVersionName}) ili ndi zosintha zonse zatsopano.`
-              : `Your LOWERVIBE app (v${installedVersionName}) is already up to date.`,
-            'success'
-          );
+        } else {
+          // Ensure stale modal closes automatically once the update is actually done
+          setIsOpen(false);
+          if (manualTrigger) {
+            showToast(
+              isNy
+                ? `LOWERVIBE yanu (v${installedVersionName}) ili ndi zosintha zonse zatsopano.`
+                : `Your LOWERVIBE app (v${installedVersionName}) is already up to date.`,
+              'success'
+            );
+          }
         }
       } finally {
         setCheckingRemote(false);
@@ -325,16 +365,32 @@ export const AppUpdateModal: React.FC = () => {
   useEffect(() => {
     if (!isNativeApk) return;
     return subscribeNativeUpdateState((next) => {
+      const allowAutoOpen = isGenuineNewerUpdate || userInitiatedInstallRef.current;
+      // Ignore stale native progress events if the app is already updated to the remote version
+      if (
+        !allowAutoOpen &&
+        (next.stage === 'installing' ||
+          next.stage === 'permission_needed' ||
+          next.stage === 'signature_conflict')
+      ) {
+        setProgressState({ stage: 'idle', percent: 0, message: '' });
+        setIsOpen(false);
+        return;
+      }
+      if (next.stage === 'idle' || next.stage === 'error') {
+        userInitiatedInstallRef.current = false;
+      }
       setProgressState(next);
       if (
-        next.stage === 'installing' ||
-        next.stage === 'permission_needed' ||
-        next.stage === 'signature_conflict'
+        allowAutoOpen &&
+        (next.stage === 'installing' ||
+          next.stage === 'permission_needed' ||
+          next.stage === 'signature_conflict')
       ) {
         setIsOpen(true);
       }
     });
-  }, [isNativeApk]);
+  }, [isNativeApk, isGenuineNewerUpdate]);
 
   // Smooth live ticker inside the interactive preview sandbox
   useEffect(() => {
@@ -457,6 +513,9 @@ export const AppUpdateModal: React.FC = () => {
       });
 
       recordAppInstalledOrDownloaded(remoteVersionCode, remoteVersionName);
+      clearUpdateLocksUpToVersion(remoteVersionCode);
+      setMandatoryLocked(false);
+      setTrialUsed(false);
 
       const a = document.createElement('a');
       a.href = downloadHref;
@@ -465,11 +524,23 @@ export const AppUpdateModal: React.FC = () => {
       a.click();
       a.remove();
 
+      // Close update modal & clear spinner cleanly so it never stays stuck behind the guide
+      userInitiatedInstallRef.current = false;
+      setProgressState({ stage: 'idle', percent: 0, message: '' });
+      setIsOpen(false);
+      showToast(
+        isNy
+          ? 'LOWERVIBE-v2.apk yatsitsidwa — tsegulani kuti muike.'
+          : 'LOWERVIBE-v2.apk downloaded — open it to finish installing.',
+        'success'
+      );
+
       // Show post-update guide after Chrome finishes handing off the APK
       window.setTimeout(() => {
         triggerPostUpdateGuideModal(remoteVersionName);
-      }, 1200);
+      }, 900);
     } catch (err) {
+      userInitiatedInstallRef.current = false;
       setProgressState({
         stage: 'error',
         percent: 0,
@@ -482,6 +553,7 @@ export const AppUpdateModal: React.FC = () => {
   };
 
   const handleOneTapInstall = () => {
+    userInitiatedInstallRef.current = true;
     triggerHaptic('confirm');
     const origin =
       typeof window !== 'undefined' ? window.location.origin : 'https://lowervibemusic.web.app';
@@ -1004,6 +1076,7 @@ export const AppUpdateModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  userInitiatedInstallRef.current = false;
                   cancelNativeInAppApkUpdate();
                   setProgressState({ stage: 'idle', percent: 0, message: '' });
                 }}

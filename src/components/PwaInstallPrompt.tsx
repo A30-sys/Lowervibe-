@@ -551,7 +551,11 @@ export const PwaInstallPrompt: React.FC = () => {
             type="button"
             onClick={() => {
               triggerHaptic('tap');
-              openAppUpdateExperience({ source: 'chrome_banner', forceOpen: true });
+              if (swUpdateReady && !(knownInstalledCode > 0 && remoteVersionCode > knownInstalledCode)) {
+                applyUpdate();
+              } else {
+                openAppUpdateExperience({ source: 'chrome_banner', forceOpen: true });
+              }
             }}
             className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
           >

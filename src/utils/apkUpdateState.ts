@@ -34,6 +34,35 @@ function safeSet(key: string, value: string): void {
   } catch {}
 }
 
+function safeRemove(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
+export function clearUpdateLocksUpToVersion(installedVersionCode: number): void {
+  if (typeof window === 'undefined' || !installedVersionCode || installedVersionCode <= 0) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (k.startsWith(UPDATE_MANDATORY_PREFIX) || k.startsWith(UPDATE_TRIAL_USED_PREFIX)) {
+        const suffix = Number(
+          k.startsWith(UPDATE_MANDATORY_PREFIX)
+            ? k.slice(UPDATE_MANDATORY_PREFIX.length)
+            : k.slice(UPDATE_TRIAL_USED_PREFIX.length)
+        );
+        if (Number.isFinite(suffix) && suffix > 0 && suffix <= installedVersionCode) {
+          keysToRemove.push(k);
+        }
+      }
+    }
+    keysToRemove.forEach((k) => safeRemove(k));
+  } catch {}
+}
+
 function emitUpdateStateChanged(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(UPDATE_STATE_EVENT));
@@ -48,6 +77,9 @@ export function recordAppInstalledOrDownloaded(
   if (versionCode > 0 && versionCode >= existing) {
     safeSet(APK_KNOWN_VERSION_CODE_KEY, String(versionCode));
     safeSet(APK_KNOWN_VERSION_NAME_KEY, versionName);
+  }
+  if (versionCode > 0) {
+    clearUpdateLocksUpToVersion(versionCode);
   }
   emitUpdateStateChanged();
 }
@@ -122,8 +154,19 @@ export function markUpdateTrialUsed(versionCode: number): void {
   emitUpdateStateChanged();
 }
 
-export function isUpdateMandatoryForVersion(versionCode: number): boolean {
+export function isUpdateMandatoryForVersion(
+  versionCode: number,
+  installedVersionCode?: number
+): boolean {
   if (!versionCode || versionCode <= 0) return false;
+  if (
+    typeof installedVersionCode === 'number' &&
+    installedVersionCode > 0 &&
+    installedVersionCode >= versionCode
+  ) {
+    clearUpdateLocksUpToVersion(installedVersionCode);
+    return false;
+  }
   return safeGet(`${UPDATE_MANDATORY_PREFIX}${versionCode}`) === 'true';
 }
 
@@ -146,6 +189,7 @@ export function markPostUpdateGuideSeen(versionCode: number): void {
   if (!versionCode || versionCode <= 0) return;
   safeSet(POST_UPDATE_GUIDE_SEEN_KEY, String(versionCode));
   safeSet(APK_KNOWN_VERSION_CODE_KEY, String(versionCode));
+  clearUpdateLocksUpToVersion(versionCode);
   emitUpdateStateChanged();
 }
 
