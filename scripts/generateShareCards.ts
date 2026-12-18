@@ -1094,7 +1094,19 @@ async function main() {
     .join('\n')}\n</urlset>\n`;
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 
-  // 6. Generate Spark-safe chunked downloadable APK manifest alongside public/downloads/lowervibe-v2.apk
+  // 6. Clean any workspace screenshots accidentally copied from public/assets/aistudio into dist/
+  const distAiStudioDir = path.join(DIST_DIR, 'assets', 'aistudio');
+  if (fs.existsSync(distAiStudioDir)) {
+    for (const entry of fs.readdirSync(distAiStudioDir)) {
+      if (/^Screenshot_/i.test(entry)) {
+        try {
+          fs.unlinkSync(path.join(distAiStudioDir, entry));
+        } catch {}
+      }
+    }
+  }
+
+  // 7. Generate Spark-safe small-chunk downloadable APK manifest alongside public/downloads/lowervibe-v2.apk
   const apkSourcePath = path.join(ROOT_DIR, 'public', 'downloads', 'lowervibe-v2.apk');
   const distDownloadsDir = path.join(DIST_DIR, 'downloads');
   const copiedDistApk = path.join(distDownloadsDir, 'lowervibe-v2.apk');
@@ -1105,6 +1117,11 @@ async function main() {
   if (fs.existsSync(copiedDistIdsig)) {
     fs.unlinkSync(copiedDistIdsig);
   }
+  // Remove redundant duplicate single-file base64 JSON (~2.6 MB) — manifest + small chunks already serve the APK
+  const singleJsonPath = path.join(distDownloadsDir, 'lowervibe-v2.json');
+  if (fs.existsSync(singleJsonPath)) {
+    fs.unlinkSync(singleJsonPath);
+  }
   if (fs.existsSync(apkSourcePath)) {
     const apkBytes = fs.readFileSync(apkSourcePath);
     if (apkBytes.length > 1024) {
@@ -1113,7 +1130,7 @@ async function main() {
       fs.rmSync(chunksDir, { recursive: true, force: true });
       fs.mkdirSync(chunksDir, { recursive: true });
 
-      const CHUNK_BYTES = 1_572_864; // 1.5 MB raw per chunk (~2.0 MB JSON)
+      const CHUNK_BYTES = 393_216; // 384 KB raw per chunk (~524 KB JSON) for reliable mobile deploys & downloads
       const chunkUrls: string[] = [];
       let chunkIndex = 0;
       for (let offset = 0; offset < apkBytes.length; offset += CHUNK_BYTES) {
@@ -1157,26 +1174,6 @@ async function main() {
         ),
         'utf8'
       );
-
-      const singleJsonPath = path.join(distDownloadsDir, 'lowervibe-v2.json');
-      if (apkBytes.length <= 2 * 1024 * 1024) {
-        fs.writeFileSync(
-          singleJsonPath,
-          JSON.stringify({
-            filename: 'LOWERVIBE-v2.apk',
-            version: '2.3.1',
-            versionCode: 6,
-            packageName: 'app.web.lowervibemusic.app',
-            mimeType: 'application/vnd.android.package-archive',
-            sizeBytes: apkBytes.length,
-            sha256,
-            base64: apkBytes.toString('base64'),
-          }),
-          'utf8'
-        );
-      } else if (fs.existsSync(singleJsonPath)) {
-        fs.unlinkSync(singleJsonPath);
-      }
     }
   }
 
