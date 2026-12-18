@@ -44,6 +44,10 @@ export interface LowervibeAndroidNativeInterface {
   seekNativeTrack?: (positionMs: number) => void;
   requestAndScanDeviceAudio?: () => void;
   requestNotificationPermission?: () => void;
+  hasNotificationPermission?: () => boolean;
+  showNativeNotification?: (payloadJson: string) => void;
+  syncNativeNotifConfig?: (configJson: string) => void;
+  triggerNativeNotifSyncNow?: () => void;
   getAppVersion?: () => string;
   getVersionCode?: () => number;
   startInAppApkUpdate?: (manifestUrl: string, directApkUrl: string) => void;
@@ -61,6 +65,7 @@ declare global {
     __lvOnNativeAudioScanDenied?: (reason?: string) => void;
     __lvOnNativeUpdateState?: (payloadJson: string) => void;
     __lvOnNativeGoogleAuthResult?: (payloadJson: string) => void;
+    __lvOnNativeNetworkOnline?: () => void;
   }
 }
 
@@ -161,6 +166,85 @@ export function requestNativeAndroidNotificationPermission(): void {
   try {
     window.LowervibeAndroid?.requestNotificationPermission?.();
   } catch {}
+}
+
+export function hasNativeAndroidNotificationPermission(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.LowervibeAndroid?.hasNotificationPermission?.());
+  } catch {
+    return false;
+  }
+}
+
+export function showNativeAndroidSystemNotification(payload: {
+  id: string;
+  title: string;
+  body: string;
+  route?: string;
+  imageUrl?: string;
+  type?: string;
+  actionLabel?: string;
+}): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.showNativeNotification;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function syncNativeAndroidNotifConfig(config: {
+  projectId: string;
+  apiKey: string;
+  databaseId: string;
+  userId?: string;
+  userEmail?: string;
+  idToken?: string;
+  refreshToken?: string;
+  isSignedIn?: boolean;
+  productNewsPush?: boolean;
+  newReleasesPush?: boolean;
+  payoutUpdatesPush?: boolean;
+  lastSeenMs?: number;
+  enabled?: boolean;
+}): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.syncNativeNotifConfig;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid, JSON.stringify(config));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function triggerNativeAndroidNotifSyncNow(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.triggerNativeNotifSyncNow;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeNativeAndroidNetworkOnline(handler: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prev = window.__lvOnNativeNetworkOnline;
+  window.__lvOnNativeNetworkOnline = () => {
+    handler();
+    prev?.();
+  };
+  return () => {
+    window.__lvOnNativeNetworkOnline = prev;
+  };
 }
 
 export function syncNativeAndroidTrackState(payload: {

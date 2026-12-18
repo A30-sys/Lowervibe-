@@ -20,6 +20,11 @@ import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const app = initializeApp(firebaseConfig);
+export const FIREBASE_PUBLIC_CONFIG = {
+  projectId: firebaseConfig.projectId,
+  apiKey: firebaseConfig.apiKey,
+  databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
+} as const;
 
 function createFirestoreInstance(): Firestore {
   const databaseId = firebaseConfig.firestoreDatabaseId;
@@ -244,6 +249,11 @@ export function resetFirestoreQuotaCooldown(): void {
  * Syncs Firestore network transport with browser connectivity so offline sessions
  * never hang for 10s waiting on Watch/Get requests and cleanly reconnect on recovery.
  */
+export function ensureFirestoreNetworkOnline(): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  enableNetwork(db).catch(() => {});
+}
+
 if (typeof window !== 'undefined') {
   let wasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (wasOffline) {
@@ -254,10 +264,8 @@ if (typeof window !== 'undefined') {
     disableNetwork(db).catch(() => {});
   });
   window.addEventListener('online', () => {
-    if (wasOffline) {
-      wasOffline = false;
-      enableNetwork(db).catch(() => {});
-    }
+    wasOffline = false;
+    enableNetwork(db).catch(() => {});
   });
 }
 

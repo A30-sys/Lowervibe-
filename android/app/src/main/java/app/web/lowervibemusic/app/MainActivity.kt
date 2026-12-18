@@ -94,9 +94,11 @@ class MainActivity : Activity() {
             offlineBundleMode = false
             offlineReloadAttempts = 0
             retriedOfflineCache = false
+            LowervibeNotificationHelper.triggerImmediateSyncAsync(applicationContext)
             mainHandler.post {
                 if (::webView.isInitialized && isUiAlive && !isFinishing && !isDestroyed) {
                     runCatching { webView.settings.cacheMode = WebSettings.LOAD_DEFAULT }
+                    safeEvalJs("window.__lvOnNativeNetworkOnline && window.__lvOnNativeNetworkOnline();")
                 }
             }
         }
@@ -162,7 +164,7 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.3.1" else stripped
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.3.2" else stripped
     }
 
     private fun resolveExternalBrowserPackage(): String? {
@@ -321,6 +323,13 @@ class MainActivity : Activity() {
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
             REQ_PICK_AUDIO_PERM -> launchAudioFilePicker()
+            REQ_NOTIF_PERM -> {
+                if (granted) {
+                    LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
+                    LowervibeNotificationHelper.scheduleBackgroundSync(applicationContext, immediateOnNetwork = true)
+                    LowervibeNotificationHelper.triggerImmediateSyncAsync(applicationContext)
+                }
+            }
             REQ_SCAN_AUDIO_PERM -> {
                 if (granted) {
                     scanDeviceMediaStoreAudio()
@@ -1148,6 +1157,11 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         isUiAlive = true
         LowervibeUpdateManager.attachActivity(this)
+        LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
+        LowervibeNotificationHelper.scheduleBackgroundSync(applicationContext, immediateOnNetwork = true)
+        if (isNetworkConnected() && LowervibeNotificationHelper.hasNotificationPermission(applicationContext)) {
+            LowervibeNotificationHelper.triggerImmediateSyncAsync(applicationContext)
+        }
 
         if (!isNetworkConnected() && hasBundledOfflineWebAssets()) {
             offlineBundleMode = true

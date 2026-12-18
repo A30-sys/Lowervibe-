@@ -7211,6 +7211,85 @@ async function startServer() {
     res.status(200).json({ ok: true });
   });
 
+  app.post('/api/push/send-broadcast', async (req, res) => {
+    try {
+      const authUser = await verifyFirebaseBearerToken(req);
+      if (
+        !authUser ||
+        authUser.email !== PRIMARY_ADMIN_EMAIL ||
+        !authUser.emailVerified ||
+        !authUser.isGoogleProvider
+      ) {
+        res.status(403).json({ ok: false, error: 'Verified administrator token required.' });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
+      const message = typeof body.message === 'string' ? body.message.trim().slice(0, 600) : '';
+      const rawRoute = typeof body.actionRoute === 'string' ? body.actionRoute.trim() : '/';
+      const actionRoute = rawRoute.startsWith('/') ? rawRoute.slice(0, 200) : '/discover';
+      const artworkUrl =
+        typeof body.artworkUrl === 'string' && body.artworkUrl.startsWith('https://')
+          ? body.artworkUrl.slice(0, 500)
+          : undefined;
+      const notifType = typeof body.type === 'string' ? body.type.trim() : 'platform_announcement';
+
+      if (!title || !message) {
+        res.status(400).json({ ok: false, error: 'Title and message are required.' });
+        return;
+      }
+
+      const payloadJson = JSON.stringify({
+        notification: {
+          title,
+          body: message,
+          icon: '/icons/pwa-192x192.png',
+          ...(artworkUrl ? { image: artworkUrl } : {}),
+        },
+        data: {
+          url: actionRoute,
+          tag: `lv-admin-${Date.now()}`,
+          type: notifType,
+          ...(artworkUrl ? { artworkUrl } : {}),
+        },
+      });
+
+      let sent = 0;
+      let failed = 0;
+      let modified = false;
+      for (const [subId, sub] of pushSubscriptionsMap.entries()) {
+        if (!sub.enabled) continue;
+        try {
+          await webpush.sendNotification(
+            { endpoint: sub.endpoint, keys: sub.keys },
+            payloadJson,
+            { TTL: 24 * 3600 }
+          );
+          sent += 1;
+        } catch (err: any) {
+          failed += 1;
+          const statusCode = Number(err?.statusCode || 0);
+          if (statusCode === 404 || statusCode === 410) {
+            pushSubscriptionsMap.delete(subId);
+            modified = true;
+          }
+        }
+      }
+
+      if (modified) {
+        schedulePushSubscriptionsFlush();
+      }
+
+      res.status(200).json({ ok: true, sent, failed, total: pushSubscriptionsMap.size });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to send Web Push broadcast.',
+      });
+    }
+  });
+
   // 4b. Android Native APK V.2 status & real downloadable binary endpoint
   const resolveBuiltAndroidApk = (): { filePath: string; sizeBytes: number } | null => {
     const candidates = [

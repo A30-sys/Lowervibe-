@@ -5,9 +5,12 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
+  Query,
   query,
   setDoc,
   updateDoc,
@@ -18,12 +21,21 @@ import { isVerifiedAdminGoogleSession } from '../services/authService';
 import {
   auth,
   db,
+  ensureFirestoreNetworkOnline,
+  FIREBASE_PUBLIC_CONFIG,
   handleFirestoreError,
   isFirestoreQuotaCooldownActive,
   isQuotaExceededError,
   markFirestoreQuotaExceeded,
   OperationType,
 } from '../services/firebase';
+import {
+  isRunningInsideNativeAndroidApk,
+  requestNativeAndroidNotificationPermission,
+  subscribeNativeAndroidNetworkOnline,
+  syncNativeAndroidNotifConfig,
+  triggerNativeAndroidNotifSyncNow,
+} from '../services/nativeAndroidBridge';
 import {
   BannerVerificationRecord,
   NotificationCategory,
@@ -137,9 +149,29 @@ const NotificationContext = createContext<NotificationContextType | undefined>(u
 const NOTIF_STORAGE_KEY = 'lowervibe_notifications_v1';
 const BANNERS_STORAGE_KEY = 'lowervibe_platform_banners_v1';
 const LAST_SEEN_TS_PREFIX = 'lowervibe_last_notif_seen_at_';
+const ALERTED_IDS_STORAGE_KEY = 'lowervibe_alerted_notif_ids_v1';
 const DISMISSED_BANNERS_KEY = 'lowervibe_dismissed_banners_v1';
 const PINNED_NOTIFS_PREFIX = 'lowervibe_pinned_notifs_v1_';
 const DISMISSED_NOTIFS_PREFIX = 'lowervibe_dismissed_notifs_v1_';
+
+function loadAlertedNotifIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(ALERTED_IDS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(parsed.filter((x): x is string => typeof x === 'string'));
+      }
+    }
+  } catch {}
+  return new Set();
+}
+
+function saveAlertedNotifIds(ids: Set<string>): void {
+  try {
+    localStorage.setItem(ALERTED_IDS_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-250)));
+  } catch {}
+}
 
 function mapSoundVariantForType(type: NotificationType): NotificationSoundVariant {
   switch (type) {
@@ -545,19 +577,46 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (firstNew) {
         const isEssential =
           firstNew.category === 'essential' || isEssentialNotificationType(firstNew.type);
+        const resolvedRoute =
+          sanitizeNotificationRoute(firstNew.actionRoute) ||
+          getDefaultRouteForNotification(firstNew.type);
+        const safeArtwork = sanitizeNotificationArtwork(firstNew.artworkUrl);
+
         showToast(firstNew.message, isEssential ? 'info' : 'success', {
           title: firstNew.title,
-          artworkUrl: firstNew.artworkUrl,
+          artworkUrl: safeArtwork,
           duration: 5200,
           action: firstNew.actionRoute
             ? {
                 label: firstNew.actionLabel || 'Open',
-                onClick: () => navigateRef.current(firstNew.actionRoute!),
+                onClick: () => navigateRef.current(resolvedRoute),
               }
             : undefined,
         });
         if (soundEnabledRef.current) {
           void playNotificationSound(firstNew.type === 'new_release' ? 'artist' : 'admin');
+        }
+
+        // For guest / signed-out APK users (or instant banner-only broadcasts), also raise OS notification
+        const alertedSet = loadAlertedNotifIds();
+        const bannerAlertKey = `banner:${firstNew.id}`;
+        if (!alertedSet.has(bannerAlertKey) && !auth.currentUser) {
+          alertedSet.add(bannerAlertKey);
+          saveAlertedNotifIds(alertedSet);
+          const prefs = pushPrefsRef.current;
+          const allowPush = isEssential
+            ? prefs.payoutUpdatesPush !== false
+            : prefs.productNewsPush !== false;
+          if (allowPush) {
+            void showDeviceNotification({
+              title: firstNew.title,
+              body: firstNew.message,
+              url: resolvedRoute,
+              image: safeArtwork,
+              tag: `lv-banner-${firstNew.id}`,
+              actionLabel: firstNew.actionLabel || 'Open',
+            });
+          }
         }
       }
     },
@@ -566,7 +625,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const lastBannerFetchAtRef = useRef<number>(0);
   const bannerFetchInFlightRef = useRef<Promise<void> | null>(null);
-  const BANNER_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
+  const BANNER_REFRESH_COOLDOWN_MS = 2 * 60 * 1000;
 
   const refreshBanners = useCallback(
     async (force = false) => {
@@ -608,27 +667,111 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     [applyLoadedBanners]
   );
 
-  // Boot fetch + throttled foreground resume sync (no permanent banners onSnapshot or window focus spam)
+  // Live banner listener + online/resume sync for instant Admin announcements (including offline -> online recovery)
   useEffect(() => {
-    void refreshBanners(false);
+    void refreshBanners(true);
+
+    let unsubBanners = () => {};
+    if (!isFirestoreQuotaCooldownActive()) {
+      unsubBanners = onSnapshot(
+        query(collection(db, 'banners'), limit(25)),
+        (snap) => {
+          const now = Date.now();
+          const loaded = snap.docs
+            .map((d) => ({ ...d.data(), id: d.id } as PlatformBanner))
+            .filter((b) => !b.expiresAt || new Date(b.expiresAt).getTime() > now)
+            .sort(
+              (a, b) =>
+                (b.priority || 0) - (a.priority || 0) ||
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          applyLoadedBanners(loaded);
+        },
+        (err) => {
+          if (isQuotaExceededError(err)) {
+            markFirestoreQuotaExceeded('banners');
+          }
+        }
+      );
+    }
 
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
+        ensureFirestoreNetworkOnline();
         void refreshBanners(false);
       }
     };
     const handleOnline = () => {
-      void refreshBanners(false);
+      ensureFirestoreNetworkOnline();
+      void refreshBanners(true);
     };
 
     document.addEventListener('visibilitychange', handleResume);
     window.addEventListener('online', handleOnline);
+    const unsubNativeOnline = subscribeNativeAndroidNetworkOnline(handleOnline);
 
     return () => {
+      unsubBanners();
+      unsubNativeOnline();
       document.removeEventListener('visibilitychange', handleResume);
       window.removeEventListener('online', handleOnline);
     };
-  }, [refreshBanners]);
+  }, [refreshBanners, applyLoadedBanners]);
+
+  // Sync Firebase credentials & preferences to Android background JobService so offline -> online APK alerts work even when closed
+  useEffect(() => {
+    if (!isRunningInsideNativeAndroidApk()) return;
+
+    const pushNativeSync = async () => {
+      const fbUser = auth.currentUser;
+      let idToken = '';
+      if (fbUser) {
+        try {
+          idToken = await fbUser.getIdToken(false);
+        } catch {}
+      }
+      const userId = currentUser?.id || fbUser?.uid || '';
+      const lastSeenKey = userId ? `${LAST_SEEN_TS_PREFIX}${userId}` : `${LAST_SEEN_TS_PREFIX}guest`;
+      let lastSeenMs = 0;
+      try {
+        lastSeenMs = Number(localStorage.getItem(lastSeenKey) || '0') || 0;
+      } catch {}
+
+      syncNativeAndroidNotifConfig({
+        projectId: FIREBASE_PUBLIC_CONFIG.projectId,
+        apiKey: FIREBASE_PUBLIC_CONFIG.apiKey,
+        databaseId: FIREBASE_PUBLIC_CONFIG.databaseId,
+        userId,
+        userEmail: currentUser?.email || fbUser?.email || '',
+        idToken,
+        refreshToken: fbUser?.refreshToken || '',
+        isSignedIn: Boolean(fbUser),
+        productNewsPush: userSettings.notifications.productNewsPush !== false,
+        newReleasesPush: userSettings.notifications.newReleasesPush !== false,
+        payoutUpdatesPush: userSettings.notifications.payoutUpdatesPush !== false,
+        lastSeenMs,
+        enabled: true,
+      });
+    };
+
+    void pushNativeSync();
+    const timer = window.setInterval(() => {
+      void pushNativeSync();
+    }, 10 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [authReady, firebaseAuthUid, currentUser?.id, currentUser?.email, userSettings.notifications]);
+
+  // Prompt Android 13+ notification permission automatically inside the APK once ready
+  const nativePermPromptedRef = useRef(false);
+  useEffect(() => {
+    if (!isRunningInsideNativeAndroidApk() || nativePermPromptedRef.current) return;
+    nativePermPromptedRef.current = true;
+    const t = window.setTimeout(() => {
+      requestNativeAndroidNotificationPermission();
+      triggerNativeAndroidNotifSyncNow();
+    }, 1600);
+    return () => window.clearTimeout(t);
+  }, []);
 
   // One-time Banner Verification Audit History fetch (verified admin session)
   useEffect(() => {
@@ -758,24 +901,39 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       Boolean(item.userEmail && userEmail && item.userEmail.toLowerCase() === userEmail);
 
     const checkAndAlertLatest = (items: NotificationItem[], isFirstLoad: boolean) => {
-      const latestItem = items.find((item) => {
-        if (!isItemForCurrentUser(item)) return false;
-        const isUnread = !(item.readBy || []).includes(currentUser.id);
-        if (!isUnread) return false;
-        if (!isFirstLoad) return !knownIdsRef.current.has(item.id);
-        if (lastSeenMs > 0) {
-          const createdMs = new Date(item.createdAt).getTime();
-          return createdMs > lastSeenMs && !knownIdsRef.current.has(item.id);
-        }
-        return false;
-      });
+      const alertedIds = loadAlertedNotifIds();
+      const pendingAlerts = items
+        .filter((item) => {
+          if (!isItemForCurrentUser(item)) return false;
+          if (alertedIds.has(item.id)) return false;
+          const isUnread = !(item.readBy || []).includes(currentUser.id);
+          if (!isUnread) return false;
+          if (!isFirstLoad) return !knownIdsRef.current.has(item.id);
+          if (lastSeenMs > 0) {
+            const createdMs = new Date(item.createdAt).getTime();
+            return createdMs > lastSeenMs && !knownIdsRef.current.has(item.id);
+          }
+          return false;
+        })
+        // Deliver chronological oldest -> newest (up to 5 unseen items) after reconnecting from offline
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+        .slice(-5);
 
-      if (latestItem) {
-        triggerAlertForItem(latestItem);
+      if (pendingAlerts.length > 0) {
+        let newestMs = lastSeenMs;
+        for (const alertItem of pendingAlerts) {
+          alertedIds.add(alertItem.id);
+          triggerAlertForItem(alertItem);
+          const itemMs = new Date(alertItem.createdAt).getTime();
+          if (Number.isFinite(itemMs) && itemMs > newestMs) {
+            newestMs = itemMs;
+          }
+        }
+        saveAlertedNotifIds(alertedIds);
         try {
-          const latestMs = Math.max(Date.now(), new Date(latestItem.createdAt).getTime());
-          localStorage.setItem(lastSeenKey, String(latestMs));
-          lastSeenMs = latestMs;
+          const nextSeen = Math.max(Date.now(), newestMs);
+          localStorage.setItem(lastSeenKey, String(nextSeen));
+          lastSeenMs = nextSeen;
         } catch {}
       }
     };
@@ -819,34 +977,22 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       initialLoadRef.current = false;
     };
 
-    if (isFirestoreQuotaCooldownActive() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-      return;
-    }
+    const fetchSupplementalBuckets = () => {
+      if (cancelled || isFirestoreQuotaCooldownActive()) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-    if (isVerifiedAdminGoogleSession(fbUser)) {
-      getDocs(query(collection(db, 'notifications'), limit(80)))
-        .then((snap) => {
-          if (cancelled) return;
-          buckets.adminAll = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
-          mergeAndPublish();
-        })
-        .catch((err) => {
-          if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
-        });
-    } else {
-      // Load broadcast + byEmail via bounded one-time getDocs to minimize daily read quota
-      getDocs(query(collection(db, 'notifications'), where('userId', '==', 'all'), limit(25)))
-        .then((snap) => {
-          if (cancelled) return;
-          buckets.broadcast = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
-          mergeAndPublish();
-        })
-        .catch((err) => {
-          if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
-        });
-
-      if (userEmail) {
-        getDocs(query(collection(db, 'notifications'), where('userEmail', '==', userEmail), limit(25)))
+      if (isVerifiedAdminGoogleSession(fbUser)) {
+        getDocs(query(collection(db, 'notifications'), limit(100)))
+          .then((snap) => {
+            if (cancelled) return;
+            buckets.adminAll = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
+            mergeAndPublish();
+          })
+          .catch((err) => {
+            if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
+          });
+      } else if (userEmail) {
+        getDocs(query(collection(db, 'notifications'), where('userEmail', '==', userEmail), limit(30)))
           .then((snap) => {
             if (cancelled) return;
             buckets.byEmail = snap.docs.map((d) => ({ ...d.data(), id: d.id } as NotificationItem));
@@ -856,28 +1002,114 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('notifications');
           });
       }
+    };
 
-      // Single personal listener for real-time user-targeted alerts
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'notifications'), where('userId', '==', currentUser.id), limit(30)),
+    const subscribeIndexedWithFallback = (
+      primaryQuery: Query<DocumentData>,
+      fallbackQuery: Query<DocumentData>,
+      assignBucket: (items: NotificationItem[]) => void
+    ) => {
+      let activeUnsub: () => void = () => {};
+      let fellBack = false;
+
+      const attach = (q: Query<DocumentData>, isFallback: boolean) => {
+        activeUnsub = onSnapshot(
+          q,
           (snap) => {
-            buckets.personal = snap.docs.map(
-              (d) => ({ ...d.data(), id: d.id } as NotificationItem)
+            if (cancelled) return;
+            assignBucket(
+              snap.docs.map((d) => ({ ...(d.data() as Record<string, unknown>), id: d.id } as NotificationItem))
             );
             mergeAndPublish();
           },
           (err) => {
+            if (cancelled) return;
+            const code = String((err as { code?: string })?.code || '').toLowerCase();
+            if (!isFallback && !fellBack && code === 'failed-precondition') {
+              fellBack = true;
+              try {
+                activeUnsub();
+              } catch {}
+              attach(fallbackQuery, true);
+              return;
+            }
             if (isQuotaExceededError(err)) {
               markFirestoreQuotaExceeded('notifications');
             }
           }
-        )
-      );
+        );
+      };
+
+      attach(primaryQuery, false);
+      unsubs.push(() => {
+        try {
+          activeUnsub();
+        } catch {}
+      });
+    };
+
+    if (!isFirestoreQuotaCooldownActive()) {
+      if (isVerifiedAdminGoogleSession(fbUser)) {
+        subscribeIndexedWithFallback(
+          query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(80)),
+          query(collection(db, 'notifications'), limit(120)),
+          (items) => {
+            buckets.adminAll = items;
+          }
+        );
+      } else {
+        // Real-time live listener for all-user Admin broadcasts (instant delivery online + automatic catch-up on reconnect)
+        subscribeIndexedWithFallback(
+          query(
+            collection(db, 'notifications'),
+            where('userId', '==', 'all'),
+            orderBy('createdAt', 'desc'),
+            limit(30)
+          ),
+          query(collection(db, 'notifications'), where('userId', '==', 'all'), limit(150)),
+          (items) => {
+            buckets.broadcast = items;
+          }
+        );
+
+        // Real-time live listener for personal targeted alerts
+        subscribeIndexedWithFallback(
+          query(
+            collection(db, 'notifications'),
+            where('userId', '==', currentUser.id),
+            orderBy('createdAt', 'desc'),
+            limit(30)
+          ),
+          query(collection(db, 'notifications'), where('userId', '==', currentUser.id), limit(100)),
+          (items) => {
+            buckets.personal = items;
+          }
+        );
+
+        fetchSupplementalBuckets();
+      }
     }
+
+    const handleNetworkRecover = () => {
+      ensureFirestoreNetworkOnline();
+      fetchSupplementalBuckets();
+    };
+    const handleVisibilityRecover = () => {
+      if (document.visibilityState === 'visible') {
+        ensureFirestoreNetworkOnline();
+        fetchSupplementalBuckets();
+      }
+    };
+
+    window.addEventListener('online', handleNetworkRecover);
+    document.addEventListener('visibilitychange', handleVisibilityRecover);
+    const unsubNativeOnline = subscribeNativeAndroidNetworkOnline(handleNetworkRecover);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleNetworkRecover);
+      document.removeEventListener('visibilitychange', handleVisibilityRecover);
+      unsubNativeOnline();
       unsubs.forEach((u) => u());
     };
   }, [authReady, firebaseAuthUid, currentUser?.id, currentUser?.email, showToast, pushTransientBanner]);

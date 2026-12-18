@@ -1,5 +1,9 @@
 import { hasUserActivated } from './haptics';
 import { normalizeAppAssetUrl } from './artworkFallback';
+import {
+  isRunningInsideNativeAndroidApk,
+  showNativeAndroidSystemNotification,
+} from '../services/nativeAndroidBridge';
 
 export type NotificationSoundVariant =
   | 'artist'
@@ -383,6 +387,20 @@ export async function showDeviceNotification(options: DeviceNotificationOptions)
   if (typeof window === 'undefined') return;
   const safeUrl = sanitizeNotificationRoute(options.url) || '/';
   const safeImage = sanitizeNotificationArtwork(options.image);
+
+  // Inside the compiled LOWERVIBE Android APK, post directly to Android NotificationManager
+  // with high-importance sound, lock-screen visibility, artwork, and deep-link PendingIntent.
+  if (isRunningInsideNativeAndroidApk()) {
+    const dispatched = showNativeAndroidSystemNotification({
+      id: options.tag || `lv-${Date.now()}`,
+      title: options.title,
+      body: options.body,
+      route: safeUrl,
+      imageUrl: safeImage,
+      actionLabel: options.actionLabel || 'Listen',
+    });
+    if (dispatched) return;
+  }
 
   try {
     const cap = (

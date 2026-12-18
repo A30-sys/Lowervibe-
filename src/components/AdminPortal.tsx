@@ -988,6 +988,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           : 'admin',
         { bypassCooldown: true }
       );
+
+      // Best-effort instant Web Push fan-out for subscribed PWA/web clients when Express push backend is active
+      void (async () => {
+        try {
+          const token = await auth.currentUser?.getIdToken(false);
+          if (!token) return;
+          const ctrl = new AbortController();
+          const tid = window.setTimeout(() => ctrl.abort(), 3500);
+          await fetch('/api/push/send-broadcast', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              title: broadcastTitle.trim(),
+              message: broadcastMessage.trim(),
+              type: broadcastType,
+              actionRoute: safeRoute,
+              artworkUrl: safeArt || '',
+            }),
+            signal: ctrl.signal,
+          }).catch(() => {});
+          window.clearTimeout(tid);
+        } catch {}
+      })();
+
       setBroadcastTitle('');
       setBroadcastMessage('');
       setBroadcastArtworkUrl('');

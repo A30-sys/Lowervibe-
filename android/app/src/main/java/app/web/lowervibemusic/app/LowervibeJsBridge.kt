@@ -8,10 +8,10 @@ import android.webkit.JavascriptInterface
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
-    fun getAppVersion(): String = "2.3.1"
+    fun getAppVersion(): String = "2.3.2"
 
     @JavascriptInterface
-    fun getVersionCode(): Int = 6
+    fun getVersionCode(): Int = 7
 
     private fun dispatchServiceIntent(intent: Intent) {
         runCatching {
@@ -62,6 +62,27 @@ class LowervibeJsBridge(private val context: Context) {
     @JavascriptInterface
     fun requestNotificationPermission() {
         (context as? MainActivity)?.requestNotificationPermissionIfNeeded()
+    }
+
+    @JavascriptInterface
+    fun hasNotificationPermission(): Boolean {
+        return LowervibeNotificationHelper.hasNotificationPermission(context)
+    }
+
+    @JavascriptInterface
+    fun showNativeNotification(payloadJson: String) {
+        LowervibeNotificationHelper.showNotificationFromJs(context, payloadJson)
+    }
+
+    @JavascriptInterface
+    fun syncNativeNotifConfig(configJson: String) {
+        LowervibeNotificationHelper.saveSyncConfig(context, configJson)
+    }
+
+    @JavascriptInterface
+    fun triggerNativeNotifSyncNow() {
+        LowervibeNotificationHelper.scheduleBackgroundSync(context, immediateOnNetwork = true)
+        LowervibeNotificationHelper.triggerImmediateSyncAsync(context)
     }
 
     @JavascriptInterface

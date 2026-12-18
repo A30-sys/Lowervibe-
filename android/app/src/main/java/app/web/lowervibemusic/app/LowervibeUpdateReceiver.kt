@@ -79,5 +79,11 @@ class LowervibeUpdateReceiver : BroadcastReceiver() {
                 .build()
             nm.notify(2010, notif)
         }
+
+        // Re-arm periodic + network-recovery Admin notification sync after app upgrade
+        runCatching {
+            LowervibeNotificationHelper.ensureAlertsChannel(context.applicationContext)
+            LowervibeNotificationHelper.scheduleBackgroundSync(context.applicationContext, immediateOnNetwork = true)
+        }
     }
 }
