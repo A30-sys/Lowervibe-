@@ -1,6 +1,8 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
+  ExternalLink,
   Loader2,
   RefreshCw,
   ShieldCheck,
@@ -51,7 +53,7 @@ export const AppUpdateModal: React.FC = () => {
 
   const isNativeApk = isRunningInsideNativeAndroidApk();
   const installedVersionCode = getInstalledNativeAppVersionCode();
-  const installedVersionName = getInstalledNativeAppVersionName() || '2.0.0';
+  const installedVersionName = getInstalledNativeAppVersionName() || '2.3.1';
 
   const [isOpen, setIsOpen] = useState(false);
   const [remoteInfo, setRemoteInfo] = useState<RemoteApkManifest | null>(null);
@@ -118,8 +120,8 @@ export const AppUpdateModal: React.FC = () => {
             if (!resolvedManifest && statusJson.available) {
               resolvedManifest = {
                 fileName: 'LOWERVIBE-v2.apk',
-                versionName: statusJson.version || '2.3.0',
-                versionCode: typeof statusJson.versionCode === 'number' ? statusJson.versionCode : 5,
+                versionName: statusJson.version || '2.3.1',
+                versionCode: typeof statusJson.versionCode === 'number' ? statusJson.versionCode : 6,
                 sizeBytes: typeof statusJson.sizeBytes === 'number' ? statusJson.sizeBytes : undefined,
                 releaseNotes: statusJson.releaseNotes,
               };
@@ -204,7 +206,11 @@ export const AppUpdateModal: React.FC = () => {
     if (!isNativeApk) return;
     return subscribeNativeUpdateState((next) => {
       setProgressState(next);
-      if (next.stage === 'installing' || next.stage === 'permission_needed') {
+      if (
+        next.stage === 'installing' ||
+        next.stage === 'permission_needed' ||
+        next.stage === 'signature_conflict'
+      ) {
         setIsOpen(true);
       }
     });
@@ -290,8 +296,8 @@ export const AppUpdateModal: React.FC = () => {
       type: 'download',
       channel: 'apk_update',
       targetType: 'app',
-      targetId: `v${remoteInfo?.versionName || '2.3.0'}`,
-      targetTitle: `LOWERVIBE v${remoteInfo?.versionName || '2.3.0'} Update`,
+      targetId: `v${remoteInfo?.versionName || '2.3.1'}`,
+      targetTitle: `LOWERVIBE v${remoteInfo?.versionName || '2.3.1'} Update`,
       url: directUrl,
     });
 
@@ -385,10 +391,10 @@ export const AppUpdateModal: React.FC = () => {
                 <span>{isNy ? 'Zosintha Zatsopano' : 'Update Ready'}</span>
               </div>
               <h2 className="text-lg font-extrabold font-heading leading-tight text-white truncate">
-                LOWERVIBE v{remoteInfo.versionName || '2.3.0'}
+                LOWERVIBE v{remoteInfo.versionName || '2.3.1'}
               </h2>
               <p className="text-xs text-[#9EA89E] font-mono mt-0.5">
-                v{installedVersionName} → v{remoteInfo.versionName || '2.3.0'} · {sizeMb}
+                v{installedVersionName} → v{remoteInfo.versionName || '2.3.1'} · {sizeMb}
               </p>
             </div>
           </div>
@@ -407,7 +413,7 @@ export const AppUpdateModal: React.FC = () => {
         <div className="rounded-2xl bg-[#141814] border border-[#222822] p-4 space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Sparkles className="w-3.5 h-3.5 text-[#C6FF3D] shrink-0" />
-            <span>{isNy ? `Zomwe zasintha mu v${remoteInfo.versionName || '2.3.0'}` : "What's new in this update"}</span>
+            <span>{isNy ? `Zomwe zasintha mu v${remoteInfo.versionName || '2.3.1'}` : "What's new in this update"}</span>
           </div>
           <ul className="space-y-1.5 text-xs text-[#C6D0C6] leading-relaxed">
             {releaseNotes.map((note, idx) => (
@@ -419,45 +425,78 @@ export const AppUpdateModal: React.FC = () => {
           </ul>
         </div>
 
-        {/* Live Background Download / Verification / Installing Progress */}
-        {progressState.stage !== 'idle' && (
-          <div className="rounded-2xl bg-[#121712] border border-[#263026] p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-white flex items-center gap-2 min-w-0">
-                {progressState.stage === 'error' ? (
-                  <RefreshCw className="w-4 h-4 text-rose-400 shrink-0" />
-                ) : progressState.stage === 'installing' || progressState.stage === 'permission_needed' ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#C6FF3D] shrink-0" />
-                ) : (
-                  <Loader2 className="w-4 h-4 text-[#C6FF3D] animate-spin shrink-0" />
-                )}
-                <span className="truncate">
-                  {progressState.message ||
-                    (progressState.stage === 'downloading'
-                      ? 'Downloading update in background...'
-                      : progressState.stage === 'verifying'
-                      ? 'Verifying signature...'
-                      : progressState.stage === 'installing'
-                      ? 'Closing app to install update...'
-                      : 'Ready')}
-                </span>
+        {/* Live Background Download / Verification / Signature Check / Installing Progress */}
+        {progressState.stage === 'signature_conflict' ? (
+          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/40 p-4 space-y-2.5 text-xs">
+            <div className="flex items-start gap-2 text-amber-300 font-bold">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                {isNy
+                  ? 'Chonde chotsani LOWERVIBE yakale kamodzi yokha'
+                  : 'Previous Test Build Signature Detected'}
               </span>
-              {progressState.stage !== 'error' && (
-                <span className="font-mono font-bold text-[#C6FF3D] tabular-nums shrink-0">
-                  {progressState.percent}%
+            </div>
+            <p className="text-[11px] text-[#E6DFC5] leading-relaxed">
+              {progressState.message ||
+                (isNy
+                  ? 'Pulogalamu yakale pa foni yanu inasainidwa ndi key yakale. Android simalola kuikanso pamwamba pake pokhapokha mutachotsa LOWERVIBE yakaleyo kamodzi. Akaunti yanu ndi playlists zidzakhalabe mu cloud.'
+                  : 'Your current phone build was signed with an earlier key, so Android will show "package conflicts with an existing package" if installed on top. Uninstall this old LOWERVIBE once, then open Chrome to install the new signed APK. Your account and playlists remain safely saved in the cloud.')}
+            </p>
+            <ol className="list-decimal pl-4 space-y-1 text-[11px] text-[#D7D2BA]">
+              <li>{isNy ? 'Tsegulani https://lowervibemusic.web.app/download mu Chrome.' : 'Open https://lowervibemusic.web.app/download in Chrome.'}</li>
+              <li>{isNy ? 'Chotsani (Uninstall) LOWERVIBE yakaleyo pa foni yanu.' : 'Uninstall the older LOWERVIBE app icon once from your phone.'}</li>
+              <li>{isNy ? 'Tsitsani ndi kuika LOWERVIBE-v2.apk yatsopanoyo.' : 'Download and install the new LOWERVIBE-v2.apk cleanly.'}</li>
+            </ol>
+            <a
+              href="https://lowervibemusic.web.app/download"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 text-[#0A0B0A] text-[11px] font-extrabold hover:brightness-95 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{isNy ? 'Tsegulani Tsamba la APK mu Chrome' : 'Open APK Page in Chrome'}</span>
+            </a>
+          </div>
+        ) : (
+          progressState.stage !== 'idle' && (
+            <div className="rounded-2xl bg-[#121712] border border-[#263026] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-white flex items-center gap-2 min-w-0">
+                  {progressState.stage === 'error' ? (
+                    <RefreshCw className="w-4 h-4 text-rose-400 shrink-0" />
+                  ) : progressState.stage === 'installing' || progressState.stage === 'permission_needed' ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#C6FF3D] shrink-0" />
+                  ) : (
+                    <Loader2 className="w-4 h-4 text-[#C6FF3D] animate-spin shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {progressState.message ||
+                      (progressState.stage === 'downloading'
+                        ? 'Downloading update in background...'
+                        : progressState.stage === 'verifying'
+                        ? 'Verifying signature...'
+                        : progressState.stage === 'installing'
+                        ? 'Closing app to install update...'
+                        : 'Ready')}
+                  </span>
                 </span>
+                {progressState.stage !== 'error' && (
+                  <span className="font-mono font-bold text-[#C6FF3D] tabular-nums shrink-0">
+                    {progressState.percent}%
+                  </span>
+                )}
+              </div>
+
+              {progressState.stage !== 'error' && (
+                <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#C6FF3D] to-[#9be312] rounded-full transition-[width] duration-200"
+                    style={{ width: `${Math.max(4, Math.min(100, progressState.percent))}%` }}
+                  />
+                </div>
               )}
             </div>
-
-            {progressState.stage !== 'error' && (
-              <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-[#C6FF3D] to-[#9be312] rounded-full transition-[width] duration-200"
-                  style={{ width: `${Math.max(4, Math.min(100, progressState.percent))}%` }}
-                />
-              </div>
-            )}
-          </div>
+          )
         )}
 
         <p className="text-[11px] text-[#9EA89E] leading-relaxed">

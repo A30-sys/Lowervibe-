@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -82,9 +85,9 @@ object LowervibeUpdateManager {
 
         val appCtx = context.applicationContext
         executor.execute {
+            val targetFile = LowervibeUpdateProvider.getUpdateFile(appCtx)
+            val tempFile = File(targetFile.parentFile, "LOWERVIBE-update.apk.part")
             try {
-                val targetFile = LowervibeUpdateProvider.getUpdateFile(appCtx)
-                val tempFile = File(targetFile.parentFile, "LOWERVIBE-update.apk.part")
                 if (tempFile.exists()) tempFile.delete()
 
                 var downloaded = false
@@ -97,6 +100,7 @@ object LowervibeUpdateManager {
 
                 // 2. Fallback seamlessly to Firebase Spark chunked JSON manifest
                 if (!downloaded && !cancelled.get()) {
+                    if (tempFile.exists()) tempFile.delete()
                     expectedSha256 = downloadViaChunkedManifest(appCtx, manifestUrl, tempFile)
                     downloaded = tempFile.exists() && tempFile.length() > 1024L
                 }
@@ -121,6 +125,20 @@ object LowervibeUpdateManager {
                     }
                 }
 
+                val compatResult = verifyDownloadedApkCompatibility(appCtx, tempFile)
+                if (!compatResult.first) {
+                    tempFile.delete()
+                    isBusy.set(false)
+                    clearNotification(appCtx)
+                    emitState(
+                        "signature_conflict",
+                        100,
+                        compatResult.second
+                            ?: "Installed app has an older test signature. Uninstall old LOWERVIBE once, then install LOWERVIBE-v2.apk from Chrome."
+                    )
+                    return@execute
+                }
+
                 if (targetFile.exists()) targetFile.delete()
                 if (!tempFile.renameTo(targetFile)) {
                     tempFile.copyTo(targetFile, overwrite = true)
@@ -130,6 +148,7 @@ object LowervibeUpdateManager {
                 isBusy.set(false)
                 triggerInstallOrAskPermission(appCtx)
             } catch (e: Exception) {
+                runCatching { if (tempFile.exists()) tempFile.delete() }
                 isBusy.set(false)
                 clearNotification(appCtx)
                 if (!cancelled.get()) {
@@ -140,6 +159,66 @@ object LowervibeUpdateManager {
                     )
                 }
             }
+        }
+    }
+
+    private fun extractSignatureSha256Set(pkgInfo: PackageInfo?): Set<String> {
+        if (pkgInfo == null) return emptySet()
+        @Suppress("DEPRECATION")
+        val rawSigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            if (signingInfo != null) {
+                if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+                else signingInfo.signingCertificateHistory
+            } else {
+                pkgInfo.signatures
+            }
+        } else {
+            pkgInfo.signatures
+        }
+        if (rawSigs == null || rawSigs.isEmpty()) return emptySet()
+        val out = HashSet<String>(rawSigs.size)
+        val md = MessageDigest.getInstance("SHA-256")
+        for (sig in rawSigs) {
+            val digest = md.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) }
+            out.add(digest)
+            md.reset()
+        }
+        return out
+    }
+
+    private fun verifyDownloadedApkCompatibility(appCtx: Context, apkFile: File): Pair<Boolean, String?> {
+        return runCatching {
+            val pm = appCtx.packageManager
+            @Suppress("DEPRECATION")
+            val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, archiveFlags)
+                ?: return Pair(false, "Downloaded package could not be verified. Please retry or download from Chrome.")
+            if (!archiveInfo.packageName.equals(appCtx.packageName, ignoreCase = false)) {
+                return Pair(false, "Update package ID mismatch (${archiveInfo.packageName}).")
+            }
+
+            @Suppress("DEPRECATION")
+            val installedInfo = pm.getPackageInfo(appCtx.packageName, archiveFlags)
+            val archiveCerts = extractSignatureSha256Set(archiveInfo)
+            val installedCerts = extractSignatureSha256Set(installedInfo)
+            if (archiveCerts.isNotEmpty() && installedCerts.isNotEmpty()) {
+                val sharesSigningKey = archiveCerts.any { installedCerts.contains(it) }
+                if (!sharesSigningKey) {
+                    return Pair(
+                        false,
+                        "Package conflicts with your existing LOWERVIBE test build signature. Uninstall old LOWERVIBE once, then install the latest LOWERVIBE-v2.apk from Chrome."
+                    )
+                }
+            }
+            Pair(true, null)
+        }.getOrElse {
+            Pair(true, null)
         }
     }
 
@@ -243,45 +322,55 @@ object LowervibeUpdateManager {
         destFile: File
     ): Boolean {
         var conn: HttpURLConnection? = null
-        return runCatching {
-            conn = (URL(directApkUrl).openConnection() as HttpURLConnection).apply {
+        return try {
+            val connection = (URL(directApkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 20000
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/vnd.android.package-archive")
             }
-            val code = conn!!.responseCode
-            val contentType = (conn!!.contentType ?: "").lowercase()
+            conn = connection
+            val code = connection.responseCode
+            val contentType = (connection.contentType ?: "").lowercase()
             if (code !in 200..299 || !contentType.contains("android.package-archive")) {
-                return false
-            }
-            val totalBytes = conn!!.contentLengthLong.coerceAtLeast(0L)
-            if (totalBytes in 1..1024) return false
-
-            conn!!.inputStream.use { input ->
-                FileOutputStream(destFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    var readTotal = 0L
-                    var lastPct = -1
-                    while (true) {
-                        if (cancelled.get()) return false
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        output.write(buf, 0, n)
-                        readTotal += n.toLong()
-                        if (totalBytes > 0L) {
-                            val pct = ((readTotal * 92L) / totalBytes).toInt().coerceIn(3, 92)
-                            if (pct != lastPct) {
-                                lastPct = pct
-                                emitState("downloading", pct, "Downloading update in background ($pct%)...")
-                                postProgressNotification(appCtx, "Downloading LOWERVIBE update ($pct%)", pct)
+                false
+            } else {
+                val totalBytes = connection.contentLengthLong.coerceAtLeast(0L)
+                if (totalBytes in 1..1024) {
+                    false
+                } else {
+                    var aborted = false
+                    connection.inputStream.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            var readTotal = 0L
+                            var lastPct = -1
+                            while (true) {
+                                if (cancelled.get()) {
+                                    aborted = true
+                                    break
+                                }
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                                readTotal += n.toLong()
+                                if (totalBytes > 0L) {
+                                    val pct = ((readTotal * 92L) / totalBytes).toInt().coerceIn(3, 92)
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        emitState("downloading", pct, "Downloading update in background ($pct%)...")
+                                        postProgressNotification(appCtx, "Downloading LOWERVIBE update ($pct%)", pct)
+                                    }
+                                }
                             }
                         }
                     }
+                    !aborted && destFile.length() > 100 * 1024L
                 }
             }
-            destFile.length() > 100 * 1024L
-        }.getOrDefault(false).also {
+        } catch (_: Exception) {
+            false
+        } finally {
             runCatching { conn?.disconnect() }
         }
     }
@@ -325,28 +414,39 @@ object LowervibeUpdateManager {
     }
 
     private fun fetchText(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 25000
-            instanceFollowRedirects = true
-        }
-        try {
-            if (conn.responseCode !in 200..299) {
-                throw IllegalStateException("Server returned HTTP ${conn.responseCode}")
-            }
-            val baos = ByteArrayOutputStream()
-            conn.inputStream.use { input ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    baos.write(buf, 0, n)
+        var lastErr: Exception? = null
+        for (attempt in 1..2) {
+            var conn: HttpURLConnection? = null
+            try {
+                val connection = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 25000
+                    instanceFollowRedirects = true
                 }
+                conn = connection
+                if (connection.responseCode !in 200..299) {
+                    throw IllegalStateException("Server returned HTTP ${connection.responseCode}")
+                }
+                val baos = ByteArrayOutputStream()
+                connection.inputStream.use { input ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        baos.write(buf, 0, n)
+                    }
+                }
+                return baos.toString("UTF-8")
+            } catch (e: Exception) {
+                lastErr = e
+                if (attempt == 1 && !cancelled.get()) {
+                    runCatching { Thread.sleep(600L) }
+                }
+            } finally {
+                runCatching { conn?.disconnect() }
             }
-            return baos.toString("UTF-8")
-        } finally {
-            conn.disconnect()
         }
+        throw (lastErr ?: IllegalStateException("Network request failed"))
     }
 
     private fun computeSha256(file: File): String {

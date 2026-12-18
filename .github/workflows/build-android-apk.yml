@@ -109,9 +109,9 @@ jobs:
           name: LOWERVIBE-v2-apk
           path: public/downloads/lowervibe-v2.apk
 
-      - name: Attach APK to GitHub Release v2.0.0
+      - name: Attach APK to GitHub Release latest
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: LOWERVIBE V.2 Android APK
+          tag_name: latest
+          name: LOWERVIBE V.2 Android APK (Latest)
           files: public/downloads/lowervibe-v2.apk

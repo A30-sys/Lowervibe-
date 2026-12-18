@@ -1,7 +1,9 @@
 import {
+  AlertTriangle,
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   Headphones,
@@ -68,7 +70,7 @@ export const PwaInstallPrompt: React.FC = () => {
     downloadUrl: null,
     mode: 'none',
     sizeBytes: null,
-    versionLabel: 'v2.3.0',
+    versionLabel: 'v2.3.1',
   });
   const [apkBlobUrl, setApkBlobUrl] = useState<string | null>(null);
   const [apkPreparing, setApkPreparing] = useState(false);
@@ -76,8 +78,16 @@ export const PwaInstallPrompt: React.FC = () => {
   const [apkPrepError, setApkPrepError] = useState<string | null>(null);
   const [shareOptionsOpen, setShareOptionsOpen] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [showConflictHelp, setShowConflictHelp] = useState(false);
   const isNativeApk = isRunningInsideNativeAndroidApk();
   const officialDownloadShareUrl = getAppDownloadShareUrl();
+
+  const isSocialInAppBrowser =
+    !isNativeApk &&
+    typeof navigator !== 'undefined' &&
+    /(FBAN|FBAV|Instagram|WhatsApp|TikTok|BytedanceWebview|ByteLocale|Snapchat|Line\/|MicroMessenger|\bwv\b)/i.test(
+      navigator.userAgent || ''
+    );
 
   const probeApkAvailability = useCallback(async (signal?: { active: boolean }) => {
     const stillActive = () => !signal || signal.active;
@@ -98,7 +108,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: data.downloadUrl,
             mode: 'direct',
             sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
-            versionLabel: 'v2.3.0',
+            versionLabel: 'v2.3.1',
           });
           return;
         }
@@ -118,7 +128,7 @@ export const PwaInstallPrompt: React.FC = () => {
           downloadUrl: '/downloads/lowervibe-v2.apk',
           mode: 'direct',
           sizeBytes: Number(head.headers.get('content-length') || 0) || null,
-          versionLabel: 'v2.3.0',
+          versionLabel: 'v2.3.1',
         });
         return;
       }
@@ -137,7 +147,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: '/downloads/lowervibe-v2.manifest.json',
             mode: 'chunked-manifest',
             sizeBytes: typeof manifest.sizeBytes === 'number' ? manifest.sizeBytes : null,
-            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.3.0',
+            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.3.1',
             manifest,
           });
           return;
@@ -158,7 +168,7 @@ export const PwaInstallPrompt: React.FC = () => {
           sizeBytes: Number(jsonHead.headers.get('content-length') || 0)
             ? Math.round(Number(jsonHead.headers.get('content-length') || 0) * 0.74)
             : null,
-          versionLabel: 'v2.3.0',
+          versionLabel: 'v2.3.1',
         });
         return;
       }
@@ -171,7 +181,7 @@ export const PwaInstallPrompt: React.FC = () => {
       downloadUrl: null,
       mode: 'none',
       sizeBytes: null,
-      versionLabel: 'v2.3.0',
+      versionLabel: 'v2.3.1',
     });
   }, []);
 
@@ -229,15 +239,21 @@ export const PwaInstallPrompt: React.FC = () => {
       }
 
       if (blobParts.length === 0) return null;
-      const blob = new Blob(blobParts, { type: 'application/vnd.android.package-archive' });
-      const objectUrl = URL.createObjectURL(blob);
+      const rawBlob = new Blob(blobParts, { type: 'application/vnd.android.package-archive' });
+      const apkFile =
+        typeof File === 'function'
+          ? new File([rawBlob], 'LOWERVIBE-v2.apk', {
+              type: 'application/vnd.android.package-archive',
+            })
+          : rawBlob;
+      const objectUrl = URL.createObjectURL(apkFile);
       setApkBlobUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return objectUrl;
       });
       setApkInfo((prev) => ({
         ...prev,
-        sizeBytes: reportedSize || blob.size || prev.sizeBytes,
+        sizeBytes: reportedSize || rawBlob.size || prev.sizeBytes,
       }));
       setApkPrepPercent(100);
 
@@ -272,7 +288,7 @@ export const PwaInstallPrompt: React.FC = () => {
     } finally {
       setApkPreparing(false);
     }
-  }, [apkBlobUrl, apkInfo]);
+  }, [apkBlobUrl, apkInfo, isNy, officialDownloadShareUrl, showToast]);
 
   useEffect(() => {
     if (
@@ -666,6 +682,20 @@ export const PwaInstallPrompt: React.FC = () => {
               </div>
             )}
 
+            {isSocialInAppBrowser && (
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200 leading-relaxed space-y-1.5">
+                <div className="font-bold flex items-center gap-1.5 text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isNy ? 'Tsegulani mu Google Chrome' : 'Open in Chrome to download'}</span>
+                </div>
+                <p>
+                  {isNy
+                    ? 'Ma browser a mkati mwa WhatsApp, Facebook kapena Instagram amakaniza kutsitsa mafayilo a .apk. Dinani madontho atatu (⋮) pamwamba ndikusankha "Open in Chrome" kapena koperani ulalo pansipa.'
+                    : 'In-app browsers (WhatsApp, Facebook, Instagram, TikTok) block APK downloads. Tap the menu (⋮) and choose "Open in Chrome" or copy the official link below.'}
+                </p>
+              </div>
+            )}
+
             <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--accent)]/40 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-[var(--accent-text)] flex items-center gap-1.5">
@@ -722,6 +752,42 @@ export const PwaInstallPrompt: React.FC = () => {
                     : 'Tap Install (if prompted once, allow installs from this source) and launch LOWERVIBE.'}
                 </li>
               </ol>
+
+              <div className="pt-1 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setShowConflictHelp((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 text-left text-[11px] font-semibold text-amber-400 hover:underline cursor-pointer py-1"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {isNy
+                        ? 'Mukulandira uthenga wakuti "Package conflicts"?'
+                        : 'Seeing "App not installed / package conflicts"?'}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                      showConflictHelp ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {showConflictHelp && (
+                  <div className="mt-1.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-[var(--text-muted)] leading-relaxed space-y-1">
+                    <p className="text-[var(--text)] font-semibold">
+                      {isNy
+                        ? 'Chifukwa chake: Muli ndi LOWERVIBE yakale yomwe inasainidwa ndi key yakale.'
+                        : 'Why this happens: An earlier test build on your phone used a different signing key.'}
+                    </p>
+                    <p>
+                      {isNy
+                        ? 'Chotsani (Uninstall) LOWERVIBE yakaleyo kamodzi yokha pa foni yanu, kenako tsegulaninso LOWERVIBE-v2.apk mu Downloads. Akaunti yanu ndi playlists zidzakhalabe mosatayika.'
+                        : 'Fix in 10 seconds: Uninstall the older LOWERVIBE icon once, then tap LOWERVIBE-v2.apk again in Chrome Downloads. Your cloud account, likes, and playlists remain safe.'}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Official Shareable Download Link + Social Share Options */}

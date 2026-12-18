@@ -21,7 +21,14 @@ export interface NativeScannedAudioItem {
 }
 
 export interface NativeUpdateProgress {
-  stage: 'idle' | 'downloading' | 'verifying' | 'permission_needed' | 'installing' | 'error';
+  stage:
+    | 'idle'
+    | 'downloading'
+    | 'verifying'
+    | 'permission_needed'
+    | 'signature_conflict'
+    | 'installing'
+    | 'error';
   percent: number;
   message: string;
 }

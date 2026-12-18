@@ -162,7 +162,7 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.3" else stripped
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.3.1" else stripped
     }
 
     private fun resolveExternalBrowserPackage(): String? {
@@ -456,7 +456,6 @@ class MainActivity : Activity() {
             headers["Accept-Ranges"] = "bytes"
             headers["Access-Control-Allow-Origin"] = "https://${url.host}"
 
-            var startOffset = 0L
             var contentLength = totalLength
 
             if (!rangeHeader.isNullOrBlank() && rangeHeader.startsWith("bytes=") && totalLength > 0L) {
@@ -464,7 +463,7 @@ class MainActivity : Activity() {
                 val parts = spec.split("-", limit = 2)
                 val parsedStart = parts.getOrNull(0)?.toLongOrNull() ?: 0L
                 val parsedEnd = parts.getOrNull(1)?.toLongOrNull()
-                startOffset = parsedStart.coerceIn(0L, totalLength - 1L)
+                val startOffset = parsedStart.coerceIn(0L, totalLength - 1L)
                 val endOffset = (parsedEnd ?: (totalLength - 1L)).coerceIn(startOffset, totalLength - 1L)
                 contentLength = (endOffset - startOffset) + 1L
 

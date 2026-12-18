@@ -333,7 +333,11 @@ class LowervibeMediaService : Service() {
                 cachedArtworkUrl = ""
                 cachedArtworkBitmap = null
             }
-            if (audioUrl.isNotBlank()) currentAudioUrl = audioUrl
+            if (audioUrl.isNotBlank()) {
+                currentAudioUrl = audioUrl
+            } else if (trackChanged) {
+                currentAudioUrl = ""
+            }
             if (durMs > 0L) {
                 currentDurationMs = durMs
             } else if (trackChanged) {

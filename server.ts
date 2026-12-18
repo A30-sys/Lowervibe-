@@ -2141,6 +2141,7 @@ type PublicSeoRouteKey =
   | 'artists'
   | 'search'
   | 'studio'
+  | 'download'
   | 'terms'
   | 'privacy'
   | 'copyright';
@@ -2201,6 +2202,15 @@ function injectGeneralRouteSeoHtml(
         'Upload lossless tracks and albums, monitor real-time song earnings and play analytics, manage monetization, and request payouts in LOWERVIBE Studio.',
       keywords:
         'LOWERVIBE Studio, upload music Malawi, African artist monetization, stream payouts, upload album online',
+    },
+    download: {
+      path: '/download',
+      label: 'Download Android APK',
+      title: 'Download LOWERVIBE V.2 Android APK — Offline Music Player',
+      description:
+        'Get the official standalone LOWERVIBE V.2 Android APK with offline music playback, lock-screen lyrics, Like & Repeat controls, and seamless Google Sign-In.',
+      keywords:
+        'Download LOWERVIBE APK, LOWERVIBE V.2 Android, African music app, Malawi music APK, offline music player',
     },
     terms: {
       path: '/terms',
@@ -7231,15 +7241,15 @@ async function startServer() {
       downloadUrl: builtApk ? '/downloads/lowervibe-v2.apk' : hasExternal ? externalUrl : null,
       manifestUrl: '/downloads/lowervibe-v2.manifest.json',
       filename: 'LOWERVIBE-v2.apk',
-      version: '2.3.0',
-      versionCode: 5,
+      version: '2.3.1',
+      versionCode: 6,
       packageName: 'app.web.lowervibemusic.app',
       sizeBytes: builtApk ? builtApk.sizeBytes : null,
       releaseNotes: [
-        'Compact notification player panel packed with ❤️ 🔁 ⏯️ ⏭️ controls.',
-        'Synced device & in-app duration progress bars with responsive scrubbing.',
-        'Device-imported local songs stay strictly inside the Offline Playing panel.',
-        'Offline web bundle & renderer crash protection eliminate Chrome offline errors.',
+        'Pre-install certificate compatibility guard prevents failed OS conflict prompts.',
+        'Dual-signed v1 + v2 + v3 Android installer for broader device & package scanner trust.',
+        'Notification panel packed with ❤️ 🔁 ⏯️ ⏭️ controls & synced live duration bar.',
+        'Device-imported local songs stay strictly inside Library → Offline Playing.',
       ],
       source: builtApk ? 'local' : hasExternal ? 'external' : 'unbuilt',
       buildWorkflowPath: '.github/workflows/build-android-apk.yml',
@@ -7292,8 +7302,8 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.status(200).json({
       filename: 'LOWERVIBE-v2.apk',
-      version: '2.3.0',
-      versionCode: 5,
+      version: '2.3.1',
+      versionCode: 6,
       packageName: 'app.web.lowervibemusic.app',
       mimeType: 'application/vnd.android.package-archive',
       sizeBytes: apkBytes.length,
@@ -7479,6 +7489,7 @@ async function startServer() {
       ['/artists', 'artists'],
       ['/search', 'search'],
       [['/artistcreator', '/studio'], 'studio'],
+      [['/download', '/get-app', '/app'], 'download'],
       ['/terms', 'terms'],
       ['/privacy', 'privacy'],
       ['/copyright', 'copyright'],
@@ -7642,6 +7653,7 @@ async function startServer() {
         ['/artists', 'artists'],
         ['/search', 'search'],
         [['/artistcreator', '/studio'], 'studio'],
+        [['/download', '/get-app', '/app'], 'download'],
         ['/terms', 'terms'],
         ['/privacy', 'privacy'],
         ['/copyright', 'copyright'],

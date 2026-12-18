@@ -2596,8 +2596,8 @@ export const AccountView: React.FC = () => {
                 <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
                   {isNy
-                    ? `Fufuzani Zosintha za APK (v${getInstalledNativeAppVersionName() || '2.1.0'})`
-                    : `Check for App Update (v${getInstalledNativeAppVersionName() || '2.1.0'})`}
+                    ? `Fufuzani Zosintha za APK (v${getInstalledNativeAppVersionName() || '2.3.1'})`
+                    : `Check for App Update (v${getInstalledNativeAppVersionName() || '2.3.1'})`}
                 </span>
                 <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
               </button>
