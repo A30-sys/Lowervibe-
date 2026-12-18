@@ -29,9 +29,11 @@ import { Artist } from '../../types';
 import {
   formatNumber,
   formatTime,
+  formatTotalDuration,
   getTrackDurationSeconds,
   getTrackLikeCount,
   isTrackLikedByUser,
+  sumTracksDurationSeconds,
 } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
@@ -930,7 +932,7 @@ export const ArtistPublicPageView: React.FC = () => {
                             {album.releaseDate ? ` · ${album.releaseDate.slice(0, 4)}` : ''}
                             {' · '}
                             <span className="tabular-nums">
-                              {resolvedTracks.length} {resolvedTracks.length === 1 ? t('song_singular', 'song') : t('song_plural', 'songs')}
+                              {formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))}
                             </span>
                           </p>
                           <div className="flex items-center gap-2 pt-1 flex-wrap">
@@ -1133,7 +1135,7 @@ export const ArtistPublicPageView: React.FC = () => {
                       <p className="text-xs text-[var(--text-muted)]">
                         {translateGenreCategory(album.genre || 'Music', language)} ·{' '}
                         <span className="tabular-nums">
-                          {resolvedTracks.length} {resolvedTracks.length === 1 ? t('song_singular', 'song') : t('song_plural', 'songs')}
+                          {formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))}
                         </span>
                       </p>
                       <button

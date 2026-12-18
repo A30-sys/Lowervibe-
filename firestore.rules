@@ -35,6 +35,80 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
+    function isGoogleVerifiedUser() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && 'firebase' in request.auth.token
+        && 'sign_in_provider' in request.auth.token.firebase
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function assistantEmailKey() {
+      return request.auth.token.email.lower().replace('@', '_at_').replace('\\.', '_dot_').replace('[^a-z0-9_\\-]', '_');
+    }
+
+    function isAssistantWithPermission(perm) {
+      return isGoogleVerifiedUser()
+        && exists(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey()))
+        && get(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey())).data.active == true
+        && get(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey())).data.status != 'revoked'
+        && perm in get(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey())).data.permissions;
+    }
+
+    function isAnyStaffOrAdmin() {
+      return isAdmin() || (
+        isGoogleVerifiedUser()
+        && exists(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey()))
+        && get(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey())).data.active == true
+        && get(/databases/$(database)/documents/assistant_admins/$(assistantEmailKey())).data.status != 'revoked'
+      );
+    }
+
+    function isValidAssistantAdminWrite(data, assistantId) {
+      return data.keys().hasAll(['id', 'email', 'permissions', 'active', 'status', 'invitedBy', 'invitedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'email',
+          'displayName',
+          'roleTitle',
+          'permissions',
+          'active',
+          'status',
+          'invitedBy',
+          'invitedAt',
+          'acceptedAt',
+          'updatedAt'
+        ])
+        && data.id == assistantId
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.invitedBy == 'odulamw@gmail.com'
+        && data.active is bool
+        && data.status in ['invited', 'active', 'revoked']
+        && data.permissions is list && data.permissions.size() >= 1 && data.permissions.size() <= 12
+        && data.permissions[0] is string
+        && data.permissions.hasOnly([
+          'overview',
+          'users',
+          'applications',
+          'catalog',
+          'banners',
+          'royalties',
+          'engagement',
+          'reports',
+          'support',
+          'bookings',
+          'audit',
+          'settings'
+        ])
+        && data.invitedAt is string && data.invitedAt.size() >= 10 && data.invitedAt.size() <= 40
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('roleTitle' in data) || (data.roleTitle is string && data.roleTitle.size() <= 80))
+        && (!('acceptedAt' in data) || (data.acceptedAt is string && data.acceptedAt.size() <= 40))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -925,8 +999,8 @@ service cloud.firestore {
 
     // Users Collection: strictly owner or admin get; list restricted strictly to admin
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isAssistantWithPermission('users'));
+      allow list: if isAdmin() || isAssistantWithPermission('users');
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserCreate(incoming(), userId);
@@ -1047,7 +1121,7 @@ service cloud.firestore {
         )
         || (isSignedIn() && isValidTrackInteractionUpdate(incoming(), existing()))
         || (
-          isAdmin()
+          (isAdmin() || isAssistantWithPermission('catalog'))
           && isValidTrackAdminUpdate(incoming(), existing())
         )
       );
@@ -1232,11 +1306,12 @@ service cloud.firestore {
 
     // Artist Applications
     match /applications/{appId} {
-      allow get: if isValidId(appId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(appId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin() || isAssistantWithPermission('applications'));
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin() || isAssistantWithPermission('applications');
       allow create: if isValidId(appId) && isSignedIn() && isValidApplicationCreate(incoming(), appId, request.auth.uid);
       allow update: if isValidId(appId) && (
         isAdmin()
+        || isAssistantWithPermission('applications')
         || (isSignedIn() && isValidApplicationFiveHourAutoApproveUpdate(incoming(), existing(), appId, request.auth.uid))
       );
       allow delete: if isValidId(appId) && isAdmin();
@@ -1244,25 +1319,27 @@ service cloud.firestore {
 
     // Artist Claims
     match /claims/{claimId} {
-      allow get: if isValidId(claimId) && ((isSignedIn() && existing().applicantUserId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().applicantUserId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(claimId) && ((isSignedIn() && existing().applicantUserId == request.auth.uid) || isAdmin() || isAssistantWithPermission('applications'));
+      allow list: if (isSignedIn() && existing().applicantUserId == request.auth.uid) || isAdmin() || isAssistantWithPermission('applications');
       allow create: if isValidId(claimId) && isSignedIn() && isValidClaimCreate(incoming(), claimId, request.auth.uid);
       allow update, delete: if isValidId(claimId) && isAdmin();
     }
 
     // Reports & Support Tickets
     match /reports/{reportId} {
-      allow get: if isValidId(reportId) && ((isSignedIn() && existing().reporterUserId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().reporterUserId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(reportId) && ((isSignedIn() && existing().reporterUserId == request.auth.uid) || isAdmin() || isAssistantWithPermission('reports'));
+      allow list: if (isSignedIn() && existing().reporterUserId == request.auth.uid) || isAdmin() || isAssistantWithPermission('reports');
       allow create: if isValidId(reportId) && isSignedIn() && isValidReportCreate(incoming(), reportId, request.auth.uid);
-      allow update, delete: if isValidId(reportId) && isAdmin();
+      allow update: if isValidId(reportId) && (isAdmin() || isAssistantWithPermission('reports'));
+      allow delete: if isValidId(reportId) && isAdmin();
     }
 
     match /tickets/{ticketId} {
-      allow get: if isValidId(ticketId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(ticketId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin() || isAssistantWithPermission('support'));
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin() || isAssistantWithPermission('support');
       allow create: if isValidId(ticketId) && isSignedIn() && isValidTicketCreate(incoming(), ticketId, request.auth.uid);
-      allow update, delete: if isValidId(ticketId) && isAdmin();
+      allow update: if isValidId(ticketId) && (isAdmin() || isAssistantWithPermission('support'));
+      allow delete: if isValidId(ticketId) && isAdmin();
     }
 
     // Public reference collections & Admin Config
@@ -1315,9 +1392,9 @@ service cloud.firestore {
     }
 
     match /audit_logs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(logId) && isAdmin();
+      allow get: if isValidId(logId) && (isAdmin() || isAssistantWithPermission('audit'));
+      allow list: if isAdmin() || isAssistantWithPermission('audit');
+      allow create: if isValidId(logId) && isAnyStaffOrAdmin();
       allow update, delete: if false;
     }
 
@@ -1326,9 +1403,21 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
 
+    // Assistant Administrators: ONLY Head Admin (odulamw@gmail.com) manages invites/permissions;
+    // an invited Google-verified user may read ONLY their own invite document to verify access.
+    match /assistant_admins/{assistantId} {
+      allow get: if isValidId(assistantId) && (
+        isAdmin()
+        || (isGoogleVerifiedUser() && request.auth.token.email.lower() == existing().email.lower())
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidId(assistantId) && isAdmin() && isValidAssistantAdminWrite(incoming(), assistantId);
+      allow delete: if isValidId(assistantId) && isAdmin();
+    }
+
     match /banners/{bannerId} {
       allow read: if true;
-      allow create, update, delete: if isValidId(bannerId) && isAdmin();
+      allow create, update, delete: if isValidId(bannerId) && (isAdmin() || isAssistantWithPermission('banners'));
     }
 
     function isValidBannerVerificationCreate(data, verificationId) {
@@ -1547,9 +1636,10 @@ service cloud.firestore {
 
     match /bookings/{bookingId} {
       allow create: if isValidId(bookingId) && isValidFounderBookingCreate(incoming(), bookingId);
-      allow get: if isValidId(bookingId) && (isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid);
-      allow update, delete: if isValidId(bookingId) && isAdmin();
+      allow get: if isValidId(bookingId) && (isAdmin() || isAssistantWithPermission('bookings') || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || isAssistantWithPermission('bookings') || (isSignedIn() && 'userId' in existing() && existing().userId == request.auth.uid);
+      allow update: if isValidId(bookingId) && (isAdmin() || isAssistantWithPermission('bookings'));
+      allow delete: if isValidId(bookingId) && isAdmin();
     }
 
     // Tracked Download & Share Events (Write-validated ledger, Admin-only read)
@@ -1609,8 +1699,8 @@ service cloud.firestore {
     }
 
     match /platformEvents/{eventId} {
-      allow get: if isValidId(eventId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidId(eventId) && (isAdmin() || isAssistantWithPermission('engagement'));
+      allow list: if isAdmin() || isAssistantWithPermission('engagement');
       allow create: if isValidId(eventId) && isValidPlatformEventCreate(incoming(), eventId);
       allow update, delete: if false;
     }

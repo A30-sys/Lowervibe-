@@ -171,7 +171,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
     },
     {
       name: 'Email',
-      href: 'mailto:odulamw@gmail.com?subject=LOWERVIBE%20Music',
+      href: 'mailto:lowervibe@gmail.com?subject=LOWERVIBE%20Music',
       title: isNy ? 'Tumizani Imelo' : 'Email LOWERVIBE',
       svg: <Mail className="w-4 h-4" />,
     },
@@ -441,10 +441,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               </div>
               <div>
                 <a
-                  href="mailto:odulamw@gmail.com"
+                  href="mailto:lowervibe@gmail.com"
                   className="hover:text-[var(--accent-text)] underline"
                 >
-                  odulamw@gmail.com
+                  lowervibe@gmail.com
                 </a>
               </div>
             </address>

@@ -92,6 +92,7 @@ import {
   isRunningInsideNativeAndroidApk,
 } from '../../services/nativeAndroidBridge';
 import { triggerAppUpdateCheckModal } from '../AppUpdateModal';
+import { triggerPostUpdateGuideModal } from '../../utils/apkUpdateState';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 import { SafeImage } from '../SafeImage';
@@ -2591,7 +2592,7 @@ export const AccountView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => triggerAppUpdateCheckModal()}
-                className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between sm:col-span-2"
+                className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between"
               >
                 <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
@@ -2605,7 +2606,7 @@ export const AccountView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openPwaInstallPrompt('main')}
-                className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between sm:col-span-2"
+                className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between"
               >
                 <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
@@ -2616,6 +2617,17 @@ export const AccountView: React.FC = () => {
                 <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => triggerPostUpdateGuideModal()}
+              className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between"
+            >
+              <span className="text-xs font-semibold text-[var(--text)]">
+                {isNy ? 'Malangizo a Zosintha Zatsopano' : "What's New Guide"}
+              </span>
+              <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+            </button>
           </div>
 
           <div className="pt-2 text-center text-xs text-[var(--text-muted)]">

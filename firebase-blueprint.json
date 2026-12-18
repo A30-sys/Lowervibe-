@@ -681,6 +681,25 @@
         "createdAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["id", "type", "channel", "targetType", "createdAt"]
+    },
+    "AssistantAdminInvite": {
+      "title": "AssistantAdminInvite",
+      "description": "Scoped assistant administrator invitation managed strictly by Head Admin (odulamw@gmail.com)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "roleTitle": { "type": "string", "maxLength": 80 },
+        "permissions": { "type": "array" },
+        "active": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["invited", "active", "revoked"] },
+        "invitedBy": { "type": "string", "maxLength": 160 },
+        "invitedAt": { "type": "string", "maxLength": 40 },
+        "acceptedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "email", "permissions", "active", "status", "invitedBy", "invitedAt"]
     }
   },
   "firestore": {
@@ -706,6 +725,7 @@
     "/admin_config/{configId}": { "schema": "AdminSetupConfig", "description": "Administrator configuration and switches" },
     "/audit_logs/{logId}": { "schema": "AuditLogRecord", "description": "Immutable admin audit log" },
     "/admins/{adminId}": { "schema": "AdminAccount", "description": "Verified administrator accounts" },
+    "/assistant_admins/{assistantId}": { "schema": "AssistantAdminInvite", "description": "Head-admin managed assistant administrator invites with scoped section permissions" },
     "/banners/{bannerId}": { "schema": "PlatformBanner", "description": "Platform banners and maintenance announcements" },
     "/bannerVerifications/{verificationId}": { "schema": "BannerVerification", "description": "Immutable banner verification checkup audit history" },
     "/mediaAssets/{assetId}": { "schema": "MediaAsset", "description": "Uploaded audio and artwork metadata manifests" },

@@ -25,7 +25,12 @@ import { useToast } from '../../context/ToastContext';
 import { Album, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
+import {
+  formatTime,
+  formatTotalDuration,
+  isLocalOfflineTrack,
+  sumTracksDurationSeconds,
+} from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
 import { SafeImage } from '../SafeImage';
 import { ContributingArtworkStrip, PlaylistArtworkCollage } from './PlaylistArtworkCollage';
@@ -271,19 +276,10 @@ export const CollectionDetailModal: React.FC<CollectionDetailModalProps> = ({
                   </span>
                 )}
                 <span>·</span>
-                <span className="font-mono tabular-nums">
-                  {target.tracks.length}{' '}
-                  {target.tracks.length === 1 ? t('song_singular', 'song') : t('song_plural', 'songs')}
+                <span className="font-mono inline-flex items-center gap-1 tabular-nums">
+                  <Clock className="w-3 h-3" />
+                  {formatTotalDuration(analysis.totalDurationSeconds || sumTracksDurationSeconds(target.tracks))}
                 </span>
-                {analysis.totalDurationSeconds > 0 && (
-                  <>
-                    <span>·</span>
-                    <span className="font-mono inline-flex items-center gap-1 tabular-nums">
-                      <Clock className="w-3 h-3" />
-                      {Math.max(1, Math.round(analysis.totalDurationSeconds / 60))} min
-                    </span>
-                  </>
-                )}
               </div>
 
               {target.tracks.length > 0 && (
@@ -399,8 +395,8 @@ export const CollectionDetailModal: React.FC<CollectionDetailModalProps> = ({
                 target.tracks.forEach((tr) => addToQueue(tr));
                 showToast(
                   isNy
-                    ? `Nyimbo ${target.tracks.length} zaikidwa mu queue`
-                    : `Added ${target.tracks.length} songs to queue`
+                    ? `${formatTotalDuration(sumTracksDurationSeconds(target.tracks))} zaikidwa mu queue`
+                    : `Added ${formatTotalDuration(sumTracksDurationSeconds(target.tracks))} to queue`
                 );
               }}
               className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-[var(--surface-2)] hover:border-[var(--border-strong)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer disabled:opacity-50"

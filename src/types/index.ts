@@ -907,3 +907,51 @@ export interface StoragePoolConfig {
   updatedAt?: string;
 }
 
+export type AdminSectionPermission =
+  | 'overview'
+  | 'users'
+  | 'applications'
+  | 'catalog'
+  | 'banners'
+  | 'royalties'
+  | 'engagement'
+  | 'reports'
+  | 'support'
+  | 'bookings'
+  | 'audit'
+  | 'settings';
+
+export interface AdminSectionDefinition {
+  id: AdminSectionPermission;
+  label: string;
+  description: string;
+}
+
+export const ADMIN_SECTION_DEFINITIONS: ReadonlyArray<AdminSectionDefinition> = [
+  { id: 'overview', label: 'Overview', description: 'Summary listening time, pending queues, and quick actions' },
+  { id: 'users', label: 'Users', description: 'View registered listener and creator accounts' },
+  { id: 'applications', label: 'Artist Requests', description: 'Approve or reject creator studio applications' },
+  { id: 'catalog', label: 'Catalog & Moderation', description: 'Review songs, albums, and metadata (shows duration)' },
+  { id: 'banners', label: 'Banners & Alerts', description: 'Publish platform banners and notifications' },
+  { id: 'royalties', label: 'Monetization & Payouts', description: 'Manage artist verification and payout queue' },
+  { id: 'engagement', label: 'Downloads & Shares', description: 'View app downloads and share activity' },
+  { id: 'reports', label: 'Reports', description: 'Handle copyright and content moderation reports' },
+  { id: 'support', label: 'Support Desk', description: 'Respond to user support tickets' },
+  { id: 'bookings', label: 'Bookings', description: 'Review project and event booking inquiries' },
+  { id: 'audit', label: 'Activity Log', description: 'Inspect staff moderation history' },
+  { id: 'settings', label: 'Settings & Socials', description: 'Edit platform configuration and official links' },
+];
+
+export interface AssistantAdminInvite {
+  id: string;
+  email: string;
+  displayName?: string;
+  roleTitle?: string;
+  permissions: AdminSectionPermission[];
+  active: boolean;
+  status: 'invited' | 'active' | 'revoked';
+  invitedBy: string;
+  invitedAt: string;
+  acceptedAt?: string;
+  updatedAt?: string;
+}

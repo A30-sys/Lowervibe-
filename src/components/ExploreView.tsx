@@ -21,6 +21,7 @@ import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { Track } from '../types';
+import { formatTotalDuration, sumTracksDurationSeconds } from '../utils/formatters';
 
 export interface ExploreViewProps {
   selectedCategory?: string;
@@ -402,7 +403,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
 
           <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400">
-            {filteredTracks.length} tracks available
+            {formatTotalDuration(sumTracksDurationSeconds(filteredTracks))} of music
           </span>
         </div>
 

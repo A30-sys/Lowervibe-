@@ -44,6 +44,10 @@
         android:theme="@style/Theme.Lowervibe"
         android:usesCleartextTraffic="false">
 
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

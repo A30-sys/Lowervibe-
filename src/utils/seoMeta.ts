@@ -696,7 +696,7 @@ function buildFounderAndCompanyGraph(
       height: 512,
     },
     image: bannerUrl || logoUrl,
-    email: 'odulamw@gmail.com',
+    email: 'lowervibe@gmail.com',
     foundingDate: '2025',
     founder: { '@id': personId },
     foundingLocation: {
@@ -712,7 +712,7 @@ function buildFounderAndCompanyGraph(
     },
     contactPoint: {
       '@type': 'ContactPoint',
-      email: 'odulamw@gmail.com',
+      email: 'lowervibe@gmail.com',
       contactType: 'Bookings, Press & Creator Support',
       areaServed: ['MW', 'AF', 'Worldwide'],
       availableLanguage: ['English', 'Chichewa'],
@@ -754,7 +754,7 @@ function buildFounderAndCompanyGraph(
       name: 'Chekerere Community Day Secondary School',
     },
     jobTitle: 'Founder, Owner & Lead Developer',
-    email: 'mailto:odulamw@gmail.com',
+    email: 'mailto:lowervibe@gmail.com',
     url: `${origin}/brownjnr`,
     image: photoUrl,
     description: bioText,
@@ -1235,9 +1235,9 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
       description: 'Verify your Google Account to return signed in to LOWERVIBE.',
     },
     download: {
-      title: 'Download LOWERVIBE V.2 Android APK — Stream African Music Offline',
+      title: 'Download LOWERVIBE V.2 APK — Offline African Music App',
       description:
-        'Get the official standalone LOWERVIBE V.2 Android APK with offline songs, lock-screen lyrics, Like & Repeat controls, and device song scanner.',
+        'Download the official LOWERVIBE V.2 Android APK for free. Stream Malawian and African music offline with synced lyrics and lock-screen controls.',
     },
     admin_dashboard: {
       title: 'LOWERVIBE — Administration Portal',
@@ -1339,7 +1339,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
           name: 'LOWERVIBE Media House',
           alternateName: 'LOWERVIBE',
           url: `${origin}/`,
-          email: 'odulamw@gmail.com',
+          email: 'lowervibe@gmail.com',
           founder: {
             '@type': 'Person',
             '@id': `${origin}/brownjnr#person`,
@@ -1408,6 +1408,76 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
                 ],
               },
             ]),
+      ],
+    });
+  } else if (route === 'download') {
+    setStructuredData({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'SoftwareApplication',
+          '@id': `${origin}/download#software`,
+          name: 'LOWERVIBE V.2',
+          alternateName: 'LOWERVIBE Android App',
+          operatingSystem: 'Android 7.0+',
+          applicationCategory: 'MusicApplication',
+          applicationSubCategory: 'Music Streaming & Offline Audio Player',
+          url: `${origin}/download`,
+          downloadUrl: `${origin}/download`,
+          installUrl: `${origin}/download`,
+          softwareVersion: '2.3.1',
+          fileFormat: 'application/vnd.android.package-archive',
+          description: meta.description,
+          image: defaultImage,
+          publisher: {
+            '@type': 'Organization',
+            name: 'LOWERVIBE Media House',
+            url: `${origin}/`,
+            email: 'lowervibe@gmail.com',
+          },
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'USD',
+            availability: 'https://schema.org/InStock',
+          },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${origin}/` },
+            { '@type': 'ListItem', position: 2, name: 'Download Android APK', item: `${origin}/download` },
+          ],
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: [
+            {
+              '@type': 'Question',
+              name: 'Is the LOWERVIBE V.2 Android APK free and official?',
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: 'Yes. LOWERVIBE V.2 is free to download directly from lowervibemusic.web.app and published by LOWERVIBE Media House in Nsanje, Malawi.',
+              },
+            },
+            {
+              '@type': 'Question',
+              name: 'Can I play music offline with the LOWERVIBE Android app?',
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: 'Yes. You can save songs for offline listening and scan audio files stored on your device inside Offline Playing.',
+              },
+            },
+            {
+              '@type': 'Question',
+              name: 'What should I do if Android shows a package conflict when updating?',
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: 'Uninstall your older test LOWERVIBE app once before installing LOWERVIBE-v2.apk. Your account and playlists stay safe.',
+              },
+            },
+          ],
+        },
       ],
     });
   } else {

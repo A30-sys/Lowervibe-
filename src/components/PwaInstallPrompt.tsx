@@ -25,6 +25,15 @@ import { useToast } from '../context/ToastContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { recordPlatformEvent } from '../services/engagementTrackingService';
 import { isRunningInsideNativeAndroidApk } from '../services/nativeAndroidBridge';
+import {
+  CURRENT_WEB_RELEASE_VERSION_CODE,
+  CURRENT_WEB_RELEASE_VERSION_NAME,
+  detectInstalledAndroidApkViaBrowser,
+  getKnownInstalledAppInfo,
+  openAppUpdateExperience,
+  recordAppInstalledOrDownloaded,
+  UPDATE_STATE_EVENT,
+} from '../utils/apkUpdateState';
 import { triggerHaptic } from '../utils/haptics';
 import { getAppDownloadShareUrl } from '../utils/shareLinks';
 
@@ -59,18 +68,24 @@ export const PwaInstallPrompt: React.FC = () => {
   const { showToast } = useToast();
   const isNy = language === 'ny';
 
-  const { isIOS, swUpdateReady, applyUpdate } = usePWAInstall();
+  const { isIOS, isInstalled, swUpdateReady, applyUpdate } = usePWAInstall();
 
   const [showTopBar, setShowTopBar] = useState(false);
   const [showDownloadSheet, setShowDownloadSheet] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [apkInstalledOnDevice, setApkInstalledOnDevice] = useState<boolean>(() => {
+    return isRunningInsideNativeAndroidApk() || getKnownInstalledAppInfo().hasLocalRecord;
+  });
+  const [knownInstalledCode, setKnownInstalledCode] = useState<number>(() => {
+    return getKnownInstalledAppInfo().knownVersionCode;
+  });
   const [apkInfo, setApkInfo] = useState<ApkAvailabilityState>({
     checked: false,
     available: false,
     downloadUrl: null,
     mode: 'none',
     sizeBytes: null,
-    versionLabel: 'v2.3.1',
+    versionLabel: `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
   });
   const [apkBlobUrl, setApkBlobUrl] = useState<string | null>(null);
   const [apkPreparing, setApkPreparing] = useState(false);
@@ -99,6 +114,8 @@ export const PwaInstallPrompt: React.FC = () => {
           available?: boolean;
           downloadUrl?: string | null;
           sizeBytes?: number | null;
+          version?: string;
+          versionCode?: number;
         };
         if (!stillActive()) return;
         if (data.available && data.downloadUrl) {
@@ -108,7 +125,15 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: data.downloadUrl,
             mode: 'direct',
             sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : null,
-            versionLabel: 'v2.3.1',
+            versionLabel: data.version ? `v${data.version}` : `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
+            manifest: {
+              versionName: data.version || CURRENT_WEB_RELEASE_VERSION_NAME,
+              versionCode:
+                typeof data.versionCode === 'number'
+                  ? data.versionCode
+                  : CURRENT_WEB_RELEASE_VERSION_CODE,
+              sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : undefined,
+            },
           });
           return;
         }
@@ -188,10 +213,25 @@ export const PwaInstallPrompt: React.FC = () => {
   useEffect(() => {
     const signal = { active: true };
     void probeApkAvailability(signal);
+    const syncInstalledState = () => {
+      void detectInstalledAndroidApkViaBrowser().then((found) => {
+        if (!signal.active) return;
+        const info = getKnownInstalledAppInfo();
+        setApkInstalledOnDevice(found || info.hasLocalRecord || isInstalled);
+        setKnownInstalledCode(info.knownVersionCode);
+      });
+    };
+    syncInstalledState();
+    window.addEventListener(UPDATE_STATE_EVENT, syncInstalledState);
+    window.addEventListener('lowervibe:pwa-installed', syncInstalledState);
+    document.addEventListener('visibilitychange', syncInstalledState);
     return () => {
       signal.active = false;
+      window.removeEventListener(UPDATE_STATE_EVENT, syncInstalledState);
+      window.removeEventListener('lowervibe:pwa-installed', syncInstalledState);
+      document.removeEventListener('visibilitychange', syncInstalledState);
     };
-  }, [probeApkAvailability]);
+  }, [probeApkAvailability, isInstalled]);
 
   const assembleApkBlob = useCallback(async (triggerDownload = false): Promise<string | null> => {
     if (apkBlobUrl) return apkBlobUrl;
@@ -264,6 +304,11 @@ export const PwaInstallPrompt: React.FC = () => {
         document.body.appendChild(a);
         a.click();
         a.remove();
+        const dlCode = Number(apkInfo.manifest?.versionCode || CURRENT_WEB_RELEASE_VERSION_CODE);
+        const dlName = apkInfo.manifest?.versionName || CURRENT_WEB_RELEASE_VERSION_NAME;
+        recordAppInstalledOrDownloaded(dlCode, dlName);
+        setApkInstalledOnDevice(true);
+        setKnownInstalledCode(dlCode);
         void recordPlatformEvent({
           type: 'download',
           channel: 'apk_download',
@@ -390,6 +435,11 @@ export const PwaInstallPrompt: React.FC = () => {
 
   const handleDownloadStartNotice = () => {
     triggerHaptic('confirm');
+    const dlCode = Number(apkInfo.manifest?.versionCode || CURRENT_WEB_RELEASE_VERSION_CODE);
+    const dlName = apkInfo.manifest?.versionName || CURRENT_WEB_RELEASE_VERSION_NAME;
+    recordAppInstalledOrDownloaded(dlCode, dlName);
+    setApkInstalledOnDevice(true);
+    setKnownInstalledCode(dlCode);
     void requestDeviceAlertsIfSupported();
     void recordPlatformEvent({
       type: 'download',
@@ -475,50 +525,76 @@ export const PwaInstallPrompt: React.FC = () => {
     }
   };
 
+  const remoteVersionCode = Number(
+    apkInfo.manifest?.versionCode || CURRENT_WEB_RELEASE_VERSION_CODE
+  );
+  const remoteVersionName =
+    apkInfo.manifest?.versionName || CURRENT_WEB_RELEASE_VERSION_NAME;
+  const userAlreadyHasApp = Boolean(apkInstalledOnDevice || isInstalled);
+  const hasNewerApkForInstalledUser =
+    userAlreadyHasApp &&
+    ((knownInstalledCode > 0 && remoteVersionCode > knownInstalledCode) || swUpdateReady);
+
   // Never show auto browser install banner inside native Android APK unless explicitly opened on /download
   if (isNativeApk && !showDownloadSheet) return null;
 
-  // Live SW update bar when a web asset release updates
-  if (!isNativeApk && swUpdateReady && !updateDismissed && !showDownloadSheet) {
+  // When user already has the app installed on their device and an update is released -> show UPDATE banner at top of Chrome instead of DOWNLOAD!
+  if (!isNativeApk && hasNewerApkForInstalledUser && !updateDismissed && !showDownloadSheet) {
     return (
       <div
-        className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[520px] z-[65] lv-top-pop-down"
+        className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
         role="region"
-        aria-label={isNy ? 'Zosintha za pulogalamu' : 'App update available'}
+        aria-label={isNy ? 'Zosintha za pulogalamu ya LOWERVIBE' : 'LOWERVIBE app update available'}
       >
-        <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[var(--surface)]/98 backdrop-blur-md border border-[var(--accent)]/50 shadow-[0_14px_38px_rgba(0,0,0,0.42)]">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[var(--surface)]/98 backdrop-blur-md border border-[var(--accent)]/60 shadow-[0_18px_46px_rgba(0,0,0,0.48)]">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              openAppUpdateExperience({ source: 'chrome_banner', forceOpen: true });
+            }}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+          >
             <img
               src={APP_ICON_SRC}
-              alt="LOWERVIBE"
-              className="w-9 h-9 rounded-xl object-cover border border-[var(--border)] shrink-0"
+              alt="LOWERVIBE Update"
+              className="w-10 h-10 rounded-xl object-cover border border-[var(--accent)]/60 shrink-0"
             />
             <div className="min-w-0">
-              <div className="text-xs font-extrabold text-[var(--text)] truncate">
-                {isNy ? 'LOWERVIBE V.2 yakonzedwa' : 'LOWERVIBE V.2 update ready'}
+              <div className="text-xs sm:text-[13px] font-extrabold text-[var(--text)] font-heading truncate">
+                {isNy
+                  ? `Zosintha za LOWERVIBE v${remoteVersionName} zafika`
+                  : `LOWERVIBE v${remoteVersionName} update ready`}
               </div>
               <div className="text-[11px] text-[var(--text-muted)] truncate">
-                {isNy ? 'Dinani kuti mubwezeretse mawonekedwe atsopano' : 'Tap to refresh the latest player & speed fixes'}
+                {isNy
+                  ? 'Muli ndi pulogalamu kale · Dinani kuti muwone & kuika zosintha'
+                  : 'App installed · Tap to preview & install the latest update'}
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('confirm');
-                applyUpdate();
+                if (swUpdateReady && !(knownInstalledCode > 0 && remoteVersionCode > knownInstalledCode)) {
+                  applyUpdate();
+                } else {
+                  openAppUpdateExperience({ source: 'chrome_banner', forceOpen: true });
+                }
               }}
-              className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 active:scale-95 transition"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>{isNy ? 'Konza' : 'Update'}</span>
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span>{isNy ? 'Sinthani App' : 'Update App'}</span>
             </button>
             <button
               type="button"
               onClick={() => setUpdateDismissed(true)}
               aria-label={t('close', 'Close')}
-              className="min-w-[44px] min-h-[44px] rounded-xl text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] flex items-center justify-center cursor-pointer"
+              className="min-w-[44px] min-h-[44px] rounded-xl text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -527,6 +603,9 @@ export const PwaInstallPrompt: React.FC = () => {
       </div>
     );
   }
+
+  // If user already has the app installed and there is NO newer update released yet, keep Chrome quiet unless manually opened
+  if (userAlreadyHasApp && !showDownloadSheet) return null;
 
   if (!showTopBar && !showDownloadSheet) return null;
 
@@ -542,7 +621,7 @@ export const PwaInstallPrompt: React.FC = () => {
 
   return (
     <>
-      {/* Top-Anchored APK-Only Download Banner */}
+      {/* Top-Anchored APK-Only Download Banner (shown only when user does NOT yet have the app installed) */}
       {showTopBar && !showDownloadSheet && (
         <div
           className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
@@ -587,7 +666,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   triggerHaptic('tap');
                   setShowDownloadSheet(true);
                 }}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs hover:brightness-95 active:scale-95 transition"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs hover:brightness-95 active:scale-95 transition"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{isNy ? 'Tengani APK' : 'Download APK'}</span>

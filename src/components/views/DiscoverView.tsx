@@ -32,7 +32,14 @@ import { MACRO_REGIONS, matchesLocationFilter, WORLD_REGIONS } from '../../data/
 import { getTrendingGenres, subscribeToFirestoreGenres } from '../../services/genresService';
 import { FirestoreGenre, GenreSortMode, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { formatTime, getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser } from '../../utils/formatters';
+import {
+  formatTime,
+  formatTotalDuration,
+  getTrackLikeCount,
+  isLocalOfflineTrack,
+  isTrackLikedByUser,
+  sumTracksDurationSeconds,
+} from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { bumpVisitMixSeed, getVisitMixSeed, mixTracksForVisit, pickFeaturedTrackForVisit } from '../../utils/mixEngine';
 import { getTrackSubTags, trackMatchesTag } from '../../utils/tags';
@@ -346,8 +353,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         <div>
           <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold">
             {isNy
-              ? `Fufuzani · Nyimbo ${publicTracks.length}`
-              : `Discover · ${publicTracks.length} songs`}
+              ? `Fufuzani · ${formatTotalDuration(sumTracksDurationSeconds(publicTracks))}`
+              : `Discover · ${formatTotalDuration(sumTracksDurationSeconds(publicTracks))}`}
           </span>
           <h1 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-[var(--text)] mt-1">
             {t('discover_title')}
@@ -697,7 +704,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <Compass className="w-3.5 h-3.5" />
               <span>{t('all_genres')}</span>
               <span className="text-[11px] font-mono opacity-75 tabular-nums">
-                · {publicTracks.length}
+                · {formatTotalDuration(sumTracksDurationSeconds(publicTracks), true)}
               </span>
             </button>
 
@@ -738,8 +745,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <Tag className="w-4 h-4 text-[var(--accent-text)]" />
                 <span className="font-bold text-[var(--text)]">#{selectedTag}</span>
                 <span className="text-[var(--text-muted)]">
-                  ({sortedAndFilteredTracks.length}{' '}
-                  {sortedAndFilteredTracks.length === 1 ? 'song' : 'songs'})
+                  ({formatTotalDuration(sumTracksDurationSeconds(sortedAndFilteredTracks))})
                 </span>
               </div>
               <button

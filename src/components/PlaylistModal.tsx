@@ -4,11 +4,12 @@ import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
+import { formatTotalDuration, sumTracksDurationSeconds } from '../utils/formatters';
 import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
 import { RegionSelect } from './common/RegionSelect';
 
 export const PlaylistModal: React.FC = () => {
-  const { isPlaylistModalOpen, closePlaylistModal, playlistModalTrack, selectedCountry, upsertGenre } = useAudio();
+  const { isPlaylistModalOpen, closePlaylistModal, playlistModalTrack, selectedCountry, upsertGenre, tracks } = useAudio();
   const { currentUser, createPlaylist, addTrackToPlaylist } = useAuth();
   const { language, t } = useLanguage();
   const isNy = language === 'ny';
@@ -158,9 +159,18 @@ export const PlaylistModal: React.FC = () => {
                         <div className="min-w-0">
                           <h5 className="text-xs font-semibold text-[var(--text)] truncate">{pl.name}</h5>
                           <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                            {isNy
-                              ? `nyimbo ${pl.trackIds.length} · ${pl.isPublic ? 'Poyera' : 'Yachinsinsi'}`
-                              : `${pl.trackIds.length} songs · ${pl.isPublic ? 'Public' : 'Private'}`}
+                            {(() => {
+                              const dur = formatTotalDuration(
+                                sumTracksDurationSeconds(
+                                  (pl.trackIds || [])
+                                    .map((id) => tracks.find((tr) => tr.id === id))
+                                    .filter(Boolean)
+                                )
+                              );
+                              return isNy
+                                ? `${dur} · ${pl.isPublic ? 'Poyera' : 'Yachinsinsi'}`
+                                : `${dur} · ${pl.isPublic ? 'Public' : 'Private'}`;
+                            })()}
                           </span>
                         </div>
 

@@ -39,8 +39,8 @@ export const AdminAccessDeniedView: React.FC = () => {
             Admin Google Auth Required
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-            Only <span className="font-mono text-[var(--text)] font-semibold">{PRIMARY_ADMIN_EMAIL}</span> signed in via{' '}
-            <strong className="text-[var(--text)]">Google Login Auth</strong> can access this page.
+            Only Head Admin (<span className="font-mono text-[var(--text)] font-semibold">{PRIMARY_ADMIN_EMAIL}</span>) or an active invited{' '}
+            <strong className="text-[var(--text)]">Assistant Administrator</strong> via Google Login Auth can open this page.
           </p>
           {currentUser && (
             <p className="text-[11px] text-[var(--text-muted)]">

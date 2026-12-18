@@ -33,7 +33,13 @@ import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatNumber, formatTime, isLocalOfflineTrack } from '../../utils/formatters';
+import {
+  formatNumber,
+  formatTime,
+  formatTotalDuration,
+  isLocalOfflineTrack,
+  sumTracksDurationSeconds,
+} from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import {
@@ -458,8 +464,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       triggerHaptic('confirm');
       showToast(
         language === 'ny'
-          ? `Pulatifomu yakonzedwa · nyimbo ${result.trackCount} zilipo`
-          : `Platform warmed · ${result.trackCount} songs synced`,
+          ? `Pulatifomu yakonzedwa`
+          : `Platform refreshed`,
         'success'
       );
     } else {
@@ -974,14 +980,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
               )}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenStudio}
-            className="px-6 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[48px]"
-          >
-            <Upload className="w-4 h-4" />
-            <span>{t('upload_a_song', 'Upload a song')}</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={handlePlatformRefresh}
+              disabled={isSyncing}
+              className="px-6 py-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-bold text-sm inline-flex items-center gap-2 hover:border-[var(--border-strong)] active:scale-95 transition cursor-pointer min-h-[48px] disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{t('try_again', 'Refresh catalog')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenStudio}
+              className="px-6 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[48px]"
+            >
+              <Upload className="w-4 h-4" />
+              <span>{t('upload_a_song', 'Upload a song')}</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1346,12 +1363,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
                 <div className="min-w-0 space-y-1.5 flex-1">
                   <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-text)]">
-                    <AnimatedReminderIcon
-                      variant="wave"
-                      active
-                      isPlaying={isSelectedTrackPlaying || isSessionPlaying}
-                      size="sm"
-                    />
                     <span className="truncate">{flowMeta.kicker}</span>
                     {sessionLen > 1 && (
                       <>
@@ -1718,11 +1729,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         {formatNumber(artist.followersCount || 0)}{' '}
                         {(artist.followersCount || 0) === 1
                           ? t('follower_singular', 'follower')
-                          : t('follower_plural', 'followers')}{' '}
-                        · {songCount}{' '}
-                        {songCount === 1
-                          ? t('song_singular', 'song')
-                          : t('song_plural', 'songs')}
+                          : t('follower_plural', 'followers')}
+                        {songCount > 0 ? ` · ${formatTotalDuration(sumTracksDurationSeconds(publicTracks.filter((tr) => tr.artistId === artist.id)), true)}` : ''}
                       </p>
                     </div>
                   </div>
@@ -1882,8 +1890,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             resolvedTracks.forEach((tr) => addToQueue(tr));
                             showToast(
                               isNy
-                                ? `Nyimbo ${resolvedTracks.length} zaikidwa mu queue`
-                                : `Added ${resolvedTracks.length} songs to queue`
+                                ? `${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} zaikidwa mu queue`
+                                : `Added ${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} to queue`
                             );
                           }}
                           onToggleOffline={
@@ -1925,10 +1933,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)] text-xs font-mono text-[var(--text-muted)]">
                     <span>{typeLabel}</span>
                     <span className="tabular-nums">
-                      {resolvedTracks.length}{' '}
-                      {resolvedTracks.length === 1
-                        ? t('song_singular', 'song')
-                        : t('song_plural', 'songs')}
+                      {formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))}
                     </span>
                   </div>
                 </LongPressDiv>
@@ -2026,11 +2031,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
                             <ContributingArtworkStrip tracks={resolvedTracks} max={4} />
                             <p className="text-xs text-[var(--text-muted)] truncate">
-                              {resolvedTracks.length}{' '}
-                              {resolvedTracks.length === 1
-                                ? t('song_singular', 'song')
-                                : t('song_plural', 'songs')}{' '}
-                              · {playlist.creatorName || t('listener', 'Listener')}
+                              {formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} ·{' '}
+                              {playlist.creatorName || t('listener', 'Listener')}
                             </p>
                           </div>
                         </div>
@@ -2059,8 +2061,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             resolvedTracks.forEach((tr) => addToQueue(tr));
                             showToast(
                               isNy
-                                ? `Nyimbo ${resolvedTracks.length} zaikidwa mu queue`
-                                : `Added ${resolvedTracks.length} songs to queue`
+                                ? `${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} zaikidwa mu queue`
+                                : `Added ${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} to queue`
                             );
                           }}
                           onToggleLike={() => toggleLikePlaylist(playlist.id)}

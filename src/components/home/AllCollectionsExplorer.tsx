@@ -17,7 +17,13 @@ import { useToast } from '../../context/ToastContext';
 import { Album, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatNumber, formatTime, isLocalOfflineTrack } from '../../utils/formatters';
+import {
+  formatNumber,
+  formatTime,
+  formatTotalDuration,
+  isLocalOfflineTrack,
+  sumTracksDurationSeconds,
+} from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import { SafeImage } from '../SafeImage';
@@ -142,7 +148,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         title: pl.name,
         subtitle: pl.creatorName
           ? `${isNy ? 'Wopanga' : 'By'} ${pl.creatorName}`
-          : analysis.topGenres[0] || `${resolved.length} ${t('song_plural', 'songs')}`,
+          : analysis.topGenres[0] || formatTotalDuration(sumTracksDurationSeconds(resolved)),
         reasonPreview: analysis.primaryReason,
         tracks: resolved,
         fallbackCover: pl.coverArt,
@@ -205,7 +211,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         id: 'mix-night-session',
         kind: 'mix',
         title,
-        subtitle: analysis.topGenres.join(' · ') || `${nightTracks.length} ${t('song_plural', 'songs')}`,
+        subtitle: analysis.topGenres.join(' · ') || formatTotalDuration(sumTracksDurationSeconds(nightTracks)),
         reasonPreview: analysis.primaryReason,
         tracks: nightTracks,
         mixFocus: 'night_session',
@@ -224,7 +230,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         id: 'mix-morning-freshup',
         kind: 'mix',
         title,
-        subtitle: analysis.topGenres.join(' · ') || `${morningTracks.length} ${t('song_plural', 'songs')}`,
+        subtitle: analysis.topGenres.join(' · ') || formatTotalDuration(sumTracksDurationSeconds(morningTracks)),
         reasonPreview: analysis.primaryReason,
         tracks: morningTracks,
         mixFocus: 'morning_freshup',
@@ -260,7 +266,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
           id: `mix-genre-${genreName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
           kind: 'mix',
           title,
-          subtitle: `${analysis.artistNames.length || 1} ${isNy ? 'oimba' : 'artists'} · ${sorted.length} ${t('song_plural', 'songs')}`,
+          subtitle: `${analysis.artistNames.length || 1} ${isNy ? 'oimba' : 'artists'} · ${formatTotalDuration(sumTracksDurationSeconds(sorted))}`,
           reasonPreview: analysis.primaryReason,
           tracks: sorted,
           mixFocus: 'genre',
@@ -446,8 +452,8 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                         col.tracks.forEach((tr) => addToQueue(tr));
                         showToast(
                           isNy
-                            ? `Nyimbo ${col.tracks.length} zaikidwa mu queue`
-                            : `Added ${col.tracks.length} songs to queue`
+                            ? `${formatTotalDuration(sumTracksDurationSeconds(col.tracks))} zaikidwa mu queue`
+                            : `Added ${formatTotalDuration(sumTracksDurationSeconds(col.tracks))} to queue`
                         );
                       }}
                       onToggleLike={
@@ -496,10 +502,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                     <div className="flex items-center gap-1.5 min-w-0">
                       <ContributingArtworkStrip tracks={col.tracks} max={4} />
                       <span className="text-[10px] font-mono text-[var(--text-muted)] truncate tabular-nums">
-                        {col.tracks.length}{' '}
-                        {col.tracks.length === 1
-                          ? t('song_singular', 'song')
-                          : t('song_plural', 'songs')}
+                        {formatTotalDuration(sumTracksDurationSeconds(col.tracks))}
                       </span>
                     </div>
                     {col.accentIcon === 'moon' ? (

@@ -25,7 +25,13 @@ import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
-import { getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser } from '../../utils/formatters';
+import {
+  formatTotalDuration,
+  getTrackLikeCount,
+  isLocalOfflineTrack,
+  isTrackLikedByUser,
+  sumTracksDurationSeconds,
+} from '../../utils/formatters';
 import { groupTracksByCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { exportReleasePromoCard } from '../../utils/promoBannerExport';
 import { applyChartsSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
@@ -262,7 +268,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
       options?.subtitle ||
       (topItem
         ? `#1: "${topItem.title}" by ${topItem.artistName} · ${(topItem.plays || 0).toLocaleString()} plays`
-        : `${publicTracks.length} verified tracks streaming free`);
+        : `${formatTotalDuration(sumTracksDurationSeconds(publicTracks))} streaming free`);
 
     const eyebrow =
       options?.eyebrow ||
@@ -400,7 +406,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
               </span>
               <span>·</span>
               <span className="font-mono tabular-nums">
-                {publicTracks.length} {isNy ? 'nyimbo' : 'tracks ranked'}
+                {formatTotalDuration(sumTracksDurationSeconds(publicTracks))}
               </span>
               <span>·</span>
               <span className="font-mono tabular-nums">
@@ -739,7 +745,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                             {translateGenreCategory(group.category, language)}
                           </button>
                           <p className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5">
-                            {group.tracks.length} {isNy ? 'nyimbo' : 'tracks'} ·{' '}
+                            {formatTotalDuration(sumTracksDurationSeconds(group.tracks))} ·{' '}
                             {group.totalPlays.toLocaleString()} {isNy ? 'masewera' : 'plays'}
                           </p>
                           {leadTrack && (
@@ -776,7 +782,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                               title: `Top ${translateGenreCategory(group.category, language)} on LOWERVIBE`,
                               subtitle: leadTrack
                                 ? `#1: "${leadTrack.title}" by ${leadTrack.artistName} · ${group.totalPlays.toLocaleString()} genre plays`
-                                : `${group.tracks.length} tracks streaming free`,
+                                : `${formatTotalDuration(sumTracksDurationSeconds(group.tracks))} streaming free`,
                               eyebrow: `${translateGenreCategory(group.category, language)} Chart`,
                               artworkUrl: leadTrack?.coverArt,
                             })
@@ -856,7 +862,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                 : 'Top 25 Most Played Songs'}
             </h2>
             <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
-              {displayedList.length} {isNy ? 'nyimbo' : 'tracks'}
+              {formatTotalDuration(sumTracksDurationSeconds(displayedList))}
             </span>
           </div>
 
@@ -1073,8 +1079,14 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
               >
                 <div className="text-xs font-bold text-[var(--text)] truncate">{item.region}</div>
                 <div className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
-                  {item.tracksCount} {isNy ? 'nyimbo' : 'tracks'} · {item.totalPlays.toLocaleString()}{' '}
-                  {isNy ? 'masewera' : 'plays'}
+                  {formatTotalDuration(
+                    sumTracksDurationSeconds(
+                      publicTracks.filter(
+                        (tr) => (tr.region || '').toLowerCase() === item.region.toLowerCase()
+                      )
+                    )
+                  )}{' '}
+                  · {item.totalPlays.toLocaleString()} {isNy ? 'masewera' : 'plays'}
                 </div>
               </button>
             ))}

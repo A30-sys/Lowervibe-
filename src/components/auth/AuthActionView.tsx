@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   applyActionCode,
+  checkActionCode,
   confirmPasswordReset,
   verifyPasswordResetCode,
 } from 'firebase/auth';
@@ -18,6 +19,24 @@ export const AuthActionView: React.FC = () => {
 
   const mode = (searchParams.get('mode') || '').trim();
   const oobCode = (searchParams.get('oobCode') || '').trim();
+  const rawContinueUrl = (searchParams.get('continueUrl') || '').trim();
+
+  const safeContinuePath = (() => {
+    if (!rawContinueUrl) return '/login';
+    if (rawContinueUrl.startsWith('/') && !rawContinueUrl.startsWith('//')) {
+      return rawContinueUrl;
+    }
+    try {
+      const parsed = new URL(rawContinueUrl);
+      if (
+        typeof window !== 'undefined' &&
+        parsed.origin === window.location.origin
+      ) {
+        return `${parsed.pathname}${parsed.search}${parsed.hash}` || '/login';
+      }
+    } catch {}
+    return '/login';
+  })();
 
   const [status, setStatus] = useState<'loading' | 'ready_reset' | 'done' | 'error'>('loading');
   const [targetEmail, setTargetEmail] = useState('');
@@ -64,8 +83,49 @@ export const AuthActionView: React.FC = () => {
           setStatus('done');
           return;
         }
+        if (mode === 'verifyAndChangeEmail') {
+          const info = await checkActionCode(auth, oobCode);
+          const updatedEmail = info.data?.email || '';
+          await applyActionCode(auth, oobCode);
+          if (auth.currentUser) {
+            await auth.currentUser.reload().catch(() => {});
+            if (updatedEmail) {
+              await updateUserProfileFields(auth.currentUser.uid, {
+                email: updatedEmail,
+                emailVerified: true,
+              }).catch(() => {});
+            }
+          }
+          if (!active) return;
+          setTargetEmail(updatedEmail);
+          setMessage(
+            isNy
+              ? `Imelo yanu yasintha bwino${updatedEmail ? ` kukhala ${updatedEmail}` : ''}.`
+              : `Your account email has been updated${updatedEmail ? ` to ${updatedEmail}` : ''}.`
+          );
+          setStatus('done');
+          return;
+        }
+        if (mode === 'recoverEmail') {
+          const info = await checkActionCode(auth, oobCode);
+          const restoredEmail = info.data?.email || '';
+          await applyActionCode(auth, oobCode);
+          if (!active) return;
+          setTargetEmail(restoredEmail);
+          setMessage(
+            isNy
+              ? `Imelo yanu yakale${restoredEmail ? ` (${restoredEmail})` : ''} yabwezeretsedwa. Tikukulimbikitsani kusintha mawu achinsinsi anu nthawi yomweyo.`
+              : `Your previous email address${restoredEmail ? ` (${restoredEmail})` : ''} has been restored. For safety, reset your password right away.`
+          );
+          setStatus('done');
+          return;
+        }
         setStatus('error');
-        setError('Unsupported account action.');
+        setError(
+          isNy
+            ? 'Ntchito iyi ya akaunti siyikuthandizidwa.'
+            : 'Unsupported account action link.'
+        );
       } catch (err) {
         if (!active) return;
         setStatus('error');
@@ -208,16 +268,38 @@ export const AuthActionView: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <h1 className="text-lg font-extrabold text-[var(--text)]">
-                  {mode === 'verifyEmail' ? (isNy ? 'Imelo Yatsimikizika' : 'Email Verified') : (isNy ? 'Zasintha Bwino' : 'Password Updated')}
+                  {mode === 'verifyEmail'
+                    ? isNy
+                      ? 'Imelo Yatsimikizika'
+                      : 'Email Verified'
+                    : mode === 'verifyAndChangeEmail'
+                    ? isNy
+                      ? 'Imelo Yatsopano Yavomerezedwa'
+                      : 'Email Address Updated'
+                    : mode === 'recoverEmail'
+                    ? isNy
+                      ? 'Imelo Yabwezeretsedwa'
+                      : 'Email Address Restored'
+                    : isNy
+                    ? 'Zasintha Bwino'
+                    : 'Password Updated'}
                 </h1>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">{message}</p>
               </div>
               <button
                 type="button"
-                onClick={() => navigate('/login')}
+                onClick={() =>
+                  navigate(mode === 'recoverEmail' ? '/forgot-password' : safeContinuePath)
+                }
                 className="w-full h-12 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer"
               >
-                {isNy ? 'Pitani ku Kulowa' : 'Continue to Sign In'}
+                {mode === 'recoverEmail'
+                  ? isNy
+                    ? 'Sinthani Mawu Achinsinsi'
+                    : 'Reset Password Now'
+                  : isNy
+                  ? 'Pitani ku LOWERVIBE'
+                  : 'Continue to Sign In'}
               </button>
             </div>
           )}

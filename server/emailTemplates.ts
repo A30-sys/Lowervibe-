@@ -338,10 +338,17 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
             ? '%EMAIL%'
             : input.recipientEmail || (isNy ? 'Womvera' : 'LOWERVIBE Member'),
         });
-        metaRows.push({
-          label: isNy ? 'Nthawi Yokhala' : 'Code Lifetime',
-          value: isNy ? `Mphindi ${mins}` : `${mins} minutes`,
-        });
+        if (input.firebasePlaceholderMode) {
+          metaRows.push({
+            label: isNy ? 'Pulatifomu' : 'Platform',
+            value: '%APP_NAME%',
+          });
+        } else {
+          metaRows.push({
+            label: isNy ? 'Nthawi Yokhala' : 'Code Lifetime',
+            value: isNy ? `Mphindi ${mins}` : `${mins} minutes`,
+          });
+        }
       }
       ctaLabel =
         ctaLabel ||
@@ -433,7 +440,13 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
             : input.recipientEmail || name,
         });
         metaRows.push({
-          label: isNy ? 'Nthawi' : 'Requested',
+          label: input.firebasePlaceholderMode
+            ? isNy
+              ? 'Pulatifomu'
+              : 'Platform'
+            : isNy
+            ? 'Nthawi'
+            : 'Requested',
           value: input.firebasePlaceholderMode ? '%APP_NAME%' : new Date().toUTCString().replace(' GMT', ' UTC'),
         });
       }
@@ -812,7 +825,13 @@ function resolveDefaults(input: LowervibeEmailTemplateInput) {
       : sanitizeEmailActionUrl(secondaryCtaUrl, origin);
   const safeArtwork = sanitizeOptionalArtworkUrl(input.artworkUrl, origin);
 
-  const applyTokens = (str: string): string => (str ? str.replace(/\{name\}/g, name) : '');
+  const applyTokens = (str: string): string => {
+    if (!str) return '';
+    if (input.firebasePlaceholderMode) {
+      return str.replace(/\{name\}/g, isNy ? 'Womvera' : 'Listener');
+    }
+    return str.replace(/\{name\}/g, name);
+  };
 
   return {
     isNy,
@@ -904,7 +923,7 @@ export function renderLowervibeEmail(input: LowervibeEmailTemplateInput): Render
     : '';
 
   const securityHtml = data.securityNote
-    ? `<div style="margin:20px 0 0;padding:13px 15px;background:#F7F9F6;border:1px solid #E3E8E0;border-left:3px solid ${data.accentHex};border-radius:10px;font-size:12px;line-height:1.6;color:#4B554C;">
+    ? `<div style="margin:20px 0 0;padding:13px 15px;background:#F7F9F6;border:1px solid #DCE2D8;border-radius:10px;font-size:12px;line-height:1.6;color:#4B554C;">
         ${escapeEmailHtml(data.securityNote)}
       </div>`
     : '';

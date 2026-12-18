@@ -41,7 +41,7 @@ import { LEGAL_CONFIG } from '../config/legalConfig';
 import { auth, db, formatFirebaseError, googleAuthProvider } from './firebase';
 import { fetchPublicEmailStatus, sendPasswordResetNoticeEmail } from './emailService';
 import { durableSetDoc, durableUpdateDoc } from './reliableSync';
-import { ActiveSessionRecord, AdminConfig, ArtistApplication, User, UserRole } from '../types';
+import { ActiveSessionRecord, AdminConfig, AdminSectionPermission, ArtistApplication, AssistantAdminInvite, User, UserRole } from '../types';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
 import {
   ARTIST_AUTO_APPROVAL_DELAY_MS,
@@ -367,7 +367,26 @@ export async function registerUserAccount(
     try {
       const emailStatus = await fetchPublicEmailStatus();
       if (!emailStatus.smtpConfigured) {
-        await sendEmailVerification(fbUser);
+        const origin =
+          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+            ? window.location.origin
+            : 'https://lowervibemusic.web.app';
+        try {
+          await sendEmailVerification(fbUser, {
+            url: `${origin}/auth/action`,
+            handleCodeInApp: false,
+          });
+        } catch (actionErr: any) {
+          if (
+            actionErr?.code === 'auth/unauthorized-continue-uri' ||
+            actionErr?.code === 'auth/invalid-continue-uri' ||
+            actionErr?.code === 'auth/missing-continue-uri'
+          ) {
+            await sendEmailVerification(fbUser);
+          } else {
+            throw actionErr;
+          }
+        }
       }
     } catch (verifyErr) {
       console.warn('Verification email note:', verifyErr);
@@ -646,7 +665,26 @@ export async function resendVerificationEmail(): Promise<{
       recordFailedAttempt(`resend:${auth.currentUser.uid}`, 3, 60_000);
       return { success: true, customSmtpHandled: true };
     }
-    await sendEmailVerification(auth.currentUser);
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+        ? window.location.origin
+        : 'https://lowervibemusic.web.app';
+    try {
+      await sendEmailVerification(auth.currentUser, {
+        url: `${origin}/auth/action`,
+        handleCodeInApp: false,
+      });
+    } catch (actionErr: any) {
+      if (
+        actionErr?.code === 'auth/unauthorized-continue-uri' ||
+        actionErr?.code === 'auth/invalid-continue-uri' ||
+        actionErr?.code === 'auth/missing-continue-uri'
+      ) {
+        await sendEmailVerification(auth.currentUser);
+      } else {
+        throw actionErr;
+      }
+    }
     recordFailedAttempt(`resend:${auth.currentUser.uid}`, 3, 60_000);
     return { success: true };
   } catch (err) {
@@ -689,7 +727,26 @@ export async function sendPasswordReset(
   if (rateError) return { success: false, message: rateError };
 
   try {
-    await sendPasswordResetEmail(auth, cleanEmail);
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+        ? window.location.origin
+        : 'https://lowervibemusic.web.app';
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail, {
+        url: `${origin}/auth/action`,
+        handleCodeInApp: false,
+      });
+    } catch (actionErr: any) {
+      if (
+        actionErr?.code === 'auth/unauthorized-continue-uri' ||
+        actionErr?.code === 'auth/invalid-continue-uri' ||
+        actionErr?.code === 'auth/missing-continue-uri'
+      ) {
+        await sendPasswordResetEmail(auth, cleanEmail);
+      } else {
+        throw actionErr;
+      }
+    }
     void sendPasswordResetNoticeEmail({ email: cleanEmail, language });
   } catch (err: any) {
     // Log warning but never expose whether an account exists, except rate-limit/network
@@ -845,6 +902,132 @@ export async function verifyAdminCredentials(
 ): Promise<{ success: boolean; error?: string; errorCode?: string; user?: User }> {
   return {
     success: false,
-    error: `Administration sign-in requires Google Login Auth with ${PRIMARY_ADMIN_EMAIL}.`,
+    error: `Administration sign-in requires Google Login Auth with ${PRIMARY_ADMIN_EMAIL} or an invited Assistant Admin Google account.`,
   };
 }
+
+/**
+ * ASSISTANT ADMINISTRATOR INVITES & SCOPED PERMISSIONS
+ * Only Head Admin (odulamw@gmail.com) may invite, update, list, or revoke assistants.
+ */
+export const ASSISTANT_ADMINS_COLLECTION = 'assistant_admins';
+
+export function emailToAssistantId(email: string): string {
+  return email
+    .trim()
+    .toLowerCase()
+    .replace(/@/g, '_at_')
+    .replace(/\./g, '_dot_')
+    .replace(/[^a-z0-9_-]/g, '_');
+}
+
+export function isVerifiedGoogleSession(fbUser = auth.currentUser): boolean {
+  if (!fbUser) return false;
+  const hasEmail = Boolean((fbUser.email || '').trim());
+  const verified = Boolean(fbUser.emailVerified);
+  const viaGoogle = fbUser.providerData.some((p) => p.providerId === 'google.com');
+  return hasEmail && verified && viaGoogle;
+}
+
+export async function fetchMyAssistantAdminRecord(
+  fbUser = auth.currentUser
+): Promise<AssistantAdminInvite | null> {
+  if (!fbUser || !fbUser.email || !isVerifiedGoogleSession(fbUser)) return null;
+  const normalizedEmail = fbUser.email.trim().toLowerCase();
+  if (normalizedEmail === PRIMARY_ADMIN_EMAIL) return null;
+  const docId = emailToAssistantId(normalizedEmail);
+  try {
+    const snap = await getDoc(doc(db, ASSISTANT_ADMINS_COLLECTION, docId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as AssistantAdminInvite;
+    if (!data.active || data.status === 'revoked') return null;
+    return {
+      ...data,
+      id: snap.id,
+      permissions: Array.isArray(data.permissions) ? data.permissions : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function listAssistantAdmins(): Promise<AssistantAdminInvite[]> {
+  if (!isVerifiedAdminGoogleSession()) return [];
+  const snap = await getDocs(query(collection(db, ASSISTANT_ADMINS_COLLECTION), limit(50)));
+  return snap.docs
+    .map((d) => ({ ...(d.data() as AssistantAdminInvite), id: d.id }))
+    .sort((a, b) => new Date(b.invitedAt || 0).getTime() - new Date(a.invitedAt || 0).getTime());
+}
+
+export async function inviteAssistantAdmin(input: {
+  email: string;
+  displayName?: string;
+  roleTitle?: string;
+  permissions: AdminSectionPermission[];
+}): Promise<{ success: boolean; invite?: AssistantAdminInvite; error?: string }> {
+  if (!isVerifiedAdminGoogleSession()) {
+    return { success: false, error: `Only Head Admin (${PRIMARY_ADMIN_EMAIL}) can invite assistant administrators.` };
+  }
+  const normalizedEmail = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return { success: false, error: 'Enter a valid email address.' };
+  }
+  if (normalizedEmail === PRIMARY_ADMIN_EMAIL) {
+    return { success: false, error: 'Head Admin already has full access to every section.' };
+  }
+  const cleanPerms = Array.from(new Set(input.permissions)).slice(0, 12);
+  if (cleanPerms.length === 0) {
+    return { success: false, error: 'Choose at least one administration section for this assistant.' };
+  }
+  const id = emailToAssistantId(normalizedEmail);
+  const now = new Date().toISOString();
+  const payload: AssistantAdminInvite = {
+    id,
+    email: normalizedEmail,
+    displayName: (input.displayName || '').trim().slice(0, 100) || normalizedEmail.split('@')[0],
+    roleTitle: (input.roleTitle || 'Assistant Administrator').trim().slice(0, 80),
+    permissions: cleanPerms,
+    active: true,
+    status: 'invited',
+    invitedBy: PRIMARY_ADMIN_EMAIL,
+    invitedAt: now,
+    updatedAt: now,
+  };
+  try {
+    await setDoc(doc(db, ASSISTANT_ADMINS_COLLECTION, id), payload);
+    return { success: true, invite: payload };
+  } catch (err) {
+    return { success: false, error: formatFirebaseError(err, 'Could not save assistant invite') };
+  }
+}
+
+export async function updateAssistantAdmin(
+  assistantId: string,
+  updates: Partial<Pick<AssistantAdminInvite, 'displayName' | 'roleTitle' | 'permissions' | 'active' | 'status'>>
+): Promise<{ success: boolean; error?: string }> {
+  if (!isVerifiedAdminGoogleSession()) {
+    return { success: false, error: 'Only Head Admin can update assistant permissions.' };
+  }
+  try {
+    await updateDoc(doc(db, ASSISTANT_ADMINS_COLLECTION, assistantId), {
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    });
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: formatFirebaseError(err, 'Could not update assistant') };
+  }
+}
+
+export async function removeAssistantAdmin(assistantId: string): Promise<{ success: boolean; error?: string }> {
+  if (!isVerifiedAdminGoogleSession()) {
+    return { success: false, error: 'Only Head Admin can revoke assistant administrators.' };
+  }
+  try {
+    await deleteDoc(doc(db, ASSISTANT_ADMINS_COLLECTION, assistantId));
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: formatFirebaseError(err, 'Could not remove assistant') };
+  }
+}
+

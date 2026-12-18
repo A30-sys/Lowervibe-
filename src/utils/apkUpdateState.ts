@@ -1,0 +1,176 @@
+/**
+ * Shared state helper for LOWERVIBE APK installation detection,
+ * Chrome "Update" vs "Download" banner switching, one-time interactive update preview trial,
+ * mandatory update enforcement after previewing once, and post-update walkthrough guide.
+ */
+
+import { getInstalledNativeAppVersionCode, isRunningInsideNativeAndroidApk } from '../services/nativeAndroidBridge';
+
+const APK_INSTALLED_HINT_KEY = 'lowervibe_apk_installed_hint_v1';
+const APK_KNOWN_VERSION_CODE_KEY = 'lowervibe_apk_known_version_code_v1';
+const APK_KNOWN_VERSION_NAME_KEY = 'lowervibe_apk_known_version_name_v1';
+const UPDATE_TRIAL_USED_PREFIX = 'lowervibe_update_trial_used_v1_';
+const UPDATE_MANDATORY_PREFIX = 'lowervibe_update_mandatory_v1_';
+const POST_UPDATE_GUIDE_SEEN_KEY = 'lowervibe_post_update_guide_seen_code_v1';
+
+export const CURRENT_WEB_RELEASE_VERSION_CODE = 6;
+export const CURRENT_WEB_RELEASE_VERSION_NAME = '2.3.1';
+
+export const UPDATE_STATE_EVENT = 'lowervibe:update-state-changed';
+
+function safeGet(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+function emitUpdateStateChanged(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(UPDATE_STATE_EVENT));
+}
+
+export function recordAppInstalledOrDownloaded(
+  versionCode: number = CURRENT_WEB_RELEASE_VERSION_CODE,
+  versionName: string = CURRENT_WEB_RELEASE_VERSION_NAME
+): void {
+  safeSet(APK_INSTALLED_HINT_KEY, 'true');
+  const existing = Number(safeGet(APK_KNOWN_VERSION_CODE_KEY) || '0');
+  if (versionCode > 0 && versionCode >= existing) {
+    safeSet(APK_KNOWN_VERSION_CODE_KEY, String(versionCode));
+    safeSet(APK_KNOWN_VERSION_NAME_KEY, versionName);
+  }
+  emitUpdateStateChanged();
+}
+
+export function getKnownInstalledAppInfo(): {
+  hasLocalRecord: boolean;
+  knownVersionCode: number;
+  knownVersionName: string;
+} {
+  const nativeCode = isRunningInsideNativeAndroidApk() ? getInstalledNativeAppVersionCode() || 0 : 0;
+  const storedHint = safeGet(APK_INSTALLED_HINT_KEY) === 'true';
+  const storedCode = Number(safeGet(APK_KNOWN_VERSION_CODE_KEY) || '0');
+  const storedName = safeGet(APK_KNOWN_VERSION_NAME_KEY) || CURRENT_WEB_RELEASE_VERSION_NAME;
+
+  if (nativeCode > 0) {
+    return {
+      hasLocalRecord: true,
+      knownVersionCode: nativeCode,
+      knownVersionName: storedName,
+    };
+  }
+
+  return {
+    hasLocalRecord: storedHint || storedCode > 0,
+    knownVersionCode: storedCode,
+    knownVersionName: storedName,
+  };
+}
+
+export async function detectInstalledAndroidApkViaBrowser(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (isRunningInsideNativeAndroidApk()) {
+    const nativeCode = getInstalledNativeAppVersionCode() || CURRENT_WEB_RELEASE_VERSION_CODE;
+    recordAppInstalledOrDownloaded(nativeCode, CURRENT_WEB_RELEASE_VERSION_NAME);
+    return true;
+  }
+
+  try {
+    const navWithRelated = window.navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
+    };
+    if (typeof navWithRelated.getInstalledRelatedApps === 'function') {
+      const apps = await navWithRelated.getInstalledRelatedApps();
+      if (Array.isArray(apps) && apps.length > 0) {
+        const hasApk = apps.some(
+          (app) =>
+            app.id === 'app.web.lowervibemusic.app' ||
+            app.platform === 'play' ||
+            (typeof app.url === 'string' &&
+              (app.url.includes('lowervibemusic.web.app') || app.url.includes('manifest.json')))
+        );
+        if (hasApk) {
+          safeSet(APK_INSTALLED_HINT_KEY, 'true');
+          return true;
+        }
+      }
+    }
+  } catch {}
+
+  return safeGet(APK_INSTALLED_HINT_KEY) === 'true';
+}
+
+export function hasUsedUpdateTrial(versionCode: number): boolean {
+  if (!versionCode || versionCode <= 0) return false;
+  return safeGet(`${UPDATE_TRIAL_USED_PREFIX}${versionCode}`) === 'true';
+}
+
+export function markUpdateTrialUsed(versionCode: number): void {
+  if (!versionCode || versionCode <= 0) return;
+  safeSet(`${UPDATE_TRIAL_USED_PREFIX}${versionCode}`, 'true');
+  safeSet(`${UPDATE_MANDATORY_PREFIX}${versionCode}`, 'true');
+  emitUpdateStateChanged();
+}
+
+export function isUpdateMandatoryForVersion(versionCode: number): boolean {
+  if (!versionCode || versionCode <= 0) return false;
+  return safeGet(`${UPDATE_MANDATORY_PREFIX}${versionCode}`) === 'true';
+}
+
+export function shouldShowPostUpdateGuide(currentVersionCode: number): boolean {
+  if (!currentVersionCode || currentVersionCode <= 0) return false;
+  const lastSeen = Number(safeGet(POST_UPDATE_GUIDE_SEEN_KEY) || '0');
+  if (lastSeen === 0) {
+    // First visit on this version: only auto-show if native APK just updated or user upgraded from an older stored version
+    const storedKnown = Number(safeGet(APK_KNOWN_VERSION_CODE_KEY) || '0');
+    return storedKnown > 0 && currentVersionCode > storedKnown;
+  }
+  return currentVersionCode > lastSeen;
+}
+
+export function getLastSeenPostUpdateGuideVersion(): number {
+  return Number(safeGet(POST_UPDATE_GUIDE_SEEN_KEY) || '0');
+}
+
+export function markPostUpdateGuideSeen(versionCode: number): void {
+  if (!versionCode || versionCode <= 0) return;
+  safeSet(POST_UPDATE_GUIDE_SEEN_KEY, String(versionCode));
+  safeSet(APK_KNOWN_VERSION_CODE_KEY, String(versionCode));
+  emitUpdateStateChanged();
+}
+
+export function openAppUpdateExperience(options?: {
+  source?: 'auto' | 'chrome_banner' | 'manual' | 'account';
+  forceOpen?: boolean;
+}): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent('lowervibe:check-app-update', {
+      detail: {
+        source: options?.source || 'manual',
+        forceOpen: Boolean(options?.forceOpen),
+      },
+    })
+  );
+}
+
+export function triggerPostUpdateGuideModal(versionName?: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent('lowervibe:open-post-update-guide', {
+      detail: {
+        versionName: versionName || CURRENT_WEB_RELEASE_VERSION_NAME,
+      },
+    })
+  );
+}

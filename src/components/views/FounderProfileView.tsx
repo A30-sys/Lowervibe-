@@ -1,31 +1,23 @@
 import {
   ArrowLeft,
-  ArrowRight,
+  ArrowUpRight,
   Award,
-  Briefcase,
-  Building2,
-  Calendar,
   Camera,
   Check,
   CheckCircle2,
-  Code2,
-  Compass,
   Cpu,
-  Disc3,
-  GraduationCap,
   Image as ImageIcon,
   Layers,
   Loader2,
   Mail,
   MapPin,
-  Music2,
   Pencil,
   Send,
   Share2,
   ShieldCheck,
-  UserCheck,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { LEGAL_CONFIG } from '../../config/legalConfig';
@@ -49,13 +41,14 @@ import {
   FounderProfile,
   FounderSocialLinks,
 } from '../../types';
-import { DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
+import { formatTotalDuration, sumTracksDurationSeconds } from '../../utils/formatters';
 import { applyFounderSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
 import { getTrustedShareOrigin } from '../../utils/shareLinks';
 import { FOUNDER_SOCIAL_FIELDS, sanitizeFounderSocialLinks } from '../../utils/socialLinks';
-import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 import { SocialBrandIcon } from '../common/SocialBrandIcons';
 import { SafeImage } from '../SafeImage';
+
+type StudioTab = 'about' | 'work' | 'book';
 
 const DEFAULT_FOUNDER_PROFILE: FounderProfile = {
   id: 'founderProfile',
@@ -66,35 +59,115 @@ const DEFAULT_FOUNDER_PROFILE: FounderProfile = {
   secondarySchool: 'Chekerere Community Day Secondary School',
   companyName: 'LOWERVIBE Media House',
   roleTitle: 'Founder, Owner & Lead Developer',
-  bio:
-    'John Innocent George, widely known as brownjnr, is an 18-year-old Malawian software developer and digital media entrepreneur born on February 8, 2008 in Nsanje Boma, Traditional Authority Ngabu. An alumnus of Chekerere Community Day Secondary School, he founded LOWERVIBE Media House to give independent artists in Malawi and across Africa a fast, transparent, offline-ready music streaming home.',
+  bio: 'Malawian software developer and founder of LOWERVIBE Media House. Building fast, offline-first music streaming and creator tools from Nsanje Boma for independent artists across Africa.',
   personalMission:
-    'My personal mission is to engineer fast, offline-ready streaming and digital tools from Nsanje Boma that place independent Malawian and African artists in full, transparent control of their music, listeners, and earnings.',
+    'Engineer dependable, offline-ready digital platforms from Malawi that keep independent artists in full control of their music, audience, and earnings.',
   skills: {
     technical: [
       'React 19',
       'TypeScript',
       'Tailwind CSS',
-      'Vite',
       'Firebase Auth & Firestore',
       'Node.js & Express',
-      'Progressive Web Apps (PWA)',
+      'PWA & Service Workers',
       'IndexedDB Offline Sync',
-      'Web Audio & LRC Lyrics Sync',
-      'Technical SEO & Schema.org',
+      'Web Audio & LRC Sync',
+      'Technical SEO & Schema',
     ],
     professional: [
       'Full-Stack Architecture',
-      'Mobile-First Product Design',
-      'Music Streaming Platform Ops',
-      'Artist Rights & Monetization',
-      'Independent Release Campaigns',
-      'Digital Media Entrepreneurship',
+      'Mobile-First UI Craft',
+      'Streaming Platform Ops',
+      'Creator Rights & Payouts',
+      'Release Campaigns',
     ],
   },
   email: LEGAL_CONFIG.supportEmail,
   socials: {},
 };
+
+const SERVICE_OPTIONS: Array<{
+  value: BookingServiceType;
+  labelEn: string;
+  labelNy: string;
+}> = [
+  {
+    value: 'web_app_development',
+    labelEn: 'Web & App Development',
+    labelNy: 'Kupanga Webusaiti ndi App',
+  },
+  {
+    value: 'music_platform_partnership',
+    labelEn: 'Music Platform Partnership',
+    labelNy: 'Mgwirizano wa LOWERVIBE',
+  },
+  {
+    value: 'artist_promotion_event',
+    labelEn: 'Artist Promotion & Events',
+    labelNy: 'Kutsatsa Oimba & Zochitika',
+  },
+  {
+    value: 'brand_collaboration',
+    labelEn: 'Brand Collaboration',
+    labelNy: 'Mgwirizano wa Makampani',
+  },
+  {
+    value: 'other',
+    labelEn: 'General Inquiry',
+    labelNy: 'Mafunso Ena',
+  },
+];
+
+const WORK_HIGHLIGHTS = [
+  {
+    index: '01',
+    icon: Cpu,
+    titleEn: 'Offline-First Streaming',
+    titleNy: 'Nyimbo Popanda Intaneti',
+    bodyEn:
+      'Engineered in React, TypeScript, and Firebase with IndexedDB audio caching so playback runs smoothly even on slow 2G/3G networks.',
+    bodyNy:
+      'Yopangidwa ndi React, TypeScript, ndi Firebase yokhala ndi kusunga nyimbo mufoni popanda intaneti.',
+  },
+  {
+    index: '02',
+    icon: Layers,
+    titleEn: 'Live Audio & LRC Lyrics Engine',
+    titleNy: 'Audio & Mawu Ogwirizana',
+    bodyEn:
+      'Frame-synced lyrics, gapless queue control, background Android notification playback, and persistent session restore.',
+    bodyNy:
+      'Mawu a nyimbo ogwirizana ndi nthawi, mndandanda wabwino, ndi kusewera kumbuyo pa foni.',
+  },
+  {
+    index: '03',
+    icon: Award,
+    titleEn: 'Transparent Artist Ownership',
+    titleNy: 'Ufulu & Malipiro a Oimba',
+    bodyEn:
+      '100% master ownership with verified play tracking, assistant admin moderation, and local mobile-money payout flows.',
+    bodyNy:
+      'Oimba amasunga ufulu wawo 100%, masewera enieni, ndi njira zoyera za malipiro.',
+  },
+];
+
+const TIMELINE_ITEMS = [
+  {
+    year: '2008',
+    labelEn: 'Born in Nsanje Boma, TA Ngabu, Malawi',
+    labelNy: 'Kubadwa ku Nsanje Boma, TA Ngabu, Malawi',
+  },
+  {
+    year: 'CDSS',
+    labelEn: 'Chekerere Community Day Secondary School — self-taught web engineering',
+    labelNy: 'Chekerere CDSS — kuphunzira ukadaulo wa mapulogalamu',
+  },
+  {
+    year: '2025–26',
+    labelEn: 'Founded LOWERVIBE Media House & shipped Android V.2 APK',
+    labelNy: 'Kuyambitsa LOWERVIBE Media House ndi Android V.2 APK',
+  },
+];
 
 function sanitizeSkillList(input: unknown, fallback: string[]): string[] {
   if (!Array.isArray(input)) return fallback;
@@ -114,141 +187,6 @@ function parseSkillsInput(raw: string): string[] {
     )
   ).slice(0, 20);
 }
-
-const SERVICE_OPTIONS: Array<{
-  value: BookingServiceType;
-  labelEn: string;
-  labelNy: string;
-  summaryEn: string;
-  summaryNy: string;
-}> = [
-  {
-    value: 'web_app_development',
-    labelEn: 'Web & App Development',
-    labelNy: 'Kupanga Webusaiti ndi App',
-    summaryEn: 'Full-stack React, Firebase, Progressive Web Apps, and streaming architecture.',
-    summaryNy: 'Mapulogalamu a zamakono a React, Firebase, ndi PWA.',
-  },
-  {
-    value: 'music_platform_partnership',
-    labelEn: 'Music Platform Partnership',
-    labelNy: 'Mgwirizano wa LOWERVIBE',
-    summaryEn: 'Catalog onboarding, distributor collaboration, and regional label partnerships.',
-    summaryNy: 'Mgwirizano wa nyimbo ndi ma studio akuluakulu.',
-  },
-  {
-    value: 'artist_promotion_event',
-    labelEn: 'Artist Promotion & Events',
-    labelNy: 'Kutsatsa Oimba & Zochitika',
-    summaryEn: 'Release rollouts, digital campaigns across Malawi & Africa, and live show features.',
-    summaryNy: 'Kutsatsa nyimbo zatsopano ndi zochitika za oimba.',
-  },
-  {
-    value: 'brand_collaboration',
-    labelEn: 'Brand Collaboration',
-    labelNy: 'Mgwirizano wa Makampani',
-    summaryEn: 'Sponsorships, creator challenges, and youth digital empowerment initiatives.',
-    summaryNy: 'Ntchito zothandiza achinyamata ndi makampani.',
-  },
-  {
-    value: 'other',
-    labelEn: 'General Inquiry',
-    labelNy: 'Mafunso Ena',
-    summaryEn: 'Press interviews, speaking invitations, and general business inquiries.',
-    summaryNy: 'Mafunso, zofalitsa, ndi mauthenga ena.',
-  },
-];
-
-const ENGINEERING_PILLARS = [
-  {
-    num: '01',
-    icon: Cpu,
-    titleEn: 'Mobile-First Architecture',
-    titleNy: 'Ukadaulo wa pa Foni',
-    bodyEn:
-      'Engineered in React, TypeScript, and Firebase to stream rapidly even on 2G/3G mobile networks across Malawi and Southern Africa.',
-    bodyNy:
-      'Yopangidwa ndi React, TypeScript, ndi Firebase kuti nyimbo zizisewera mwachangu ngakhale pa intaneti yochepa ku Malawi ndi mu Africa.',
-  },
-  {
-    num: '02',
-    icon: Layers,
-    titleEn: 'Offline Sync & LRC Lyrics',
-    titleNy: 'Nyimbo Popanda Intaneti & Mawu',
-    bodyEn:
-      'Local IndexedDB caching, battery-saver playback telemetry, and frame-synchronized time-coded LRC lyrics inside the fullscreen player.',
-    bodyNy:
-      'Kusunga nyimbo mufoni popanda intaneti, kusunga mphamvu ya batire, komanso mawu a nyimbo ogwirizana ndi nthawi.',
-  },
-  {
-    num: '03',
-    icon: Award,
-    titleEn: 'Creator Rights & Payouts',
-    titleNy: 'Ufulu wa Oimba & Malipiro',
-    bodyEn:
-      '100% master ownership for independent artists paired with verified real-play counting and transparent Airtel Money / TNM Mpamba payout workflows.',
-    bodyNy:
-      'Oimba amasunga ufulu wawo 100%, chiwerengero chenicheni cha omvera, ndi malipiro a Airtel Money ndi TNM Mpamba.',
-  },
-  {
-    num: '04',
-    icon: GraduationCap,
-    titleEn: 'Youth Tech Leadership',
-    titleNy: 'Utsogoleri wa Achinyamata',
-    bodyEn:
-      'Rooted in Nsanje Boma, TA Ngabu and Chekerere Community Day Secondary School — proving world-class software engineering can originate anywhere in Malawi.',
-    bodyNy:
-      'Kuchokera ku Nsanje Boma, TA Ngabu ndi Chekerere CDSS — kuwonetsa kuti ukadaulo wapamwamba ungachokere kulikonse ku Malawi.',
-  },
-];
-
-const FOUNDER_TIMELINE = [
-  {
-    year: '2008',
-    titleEn: 'Born in Nsanje Boma, TA Ngabu',
-    titleNy: 'Kubadwa ku Nsanje Boma, TA Ngabu',
-    detailEn: '8 February 2008 — Raised along the Shire Valley corridor in southern Malawi.',
-    detailNy: '8 February 2008 — Kukula ku Nsanje Boma m\'chigwa cha Shire ku Malawi.',
-  },
-  {
-    year: 'CDSS',
-    titleEn: 'Chekerere Community Day Secondary School',
-    titleNy: 'Chekerere Community Day Secondary School',
-    detailEn: 'Self-taught web systems, JavaScript/TypeScript, and mobile-first UI craft alongside secondary education.',
-    detailNy: 'Kuphunzira kupanga mapulogalamu a pa intaneti ndi ukadaulo pamene amaphunzira ku Chekerere CDSS.',
-  },
-  {
-    year: '2025–2026',
-    titleEn: 'LOWERVIBE Media House',
-    titleNy: 'LOWERVIBE Media House',
-    detailEn: 'Founded Malawi’s independent audio streaming house, PWA Studio, offline player, and creator payouts.',
-    detailNy: 'Kuyambitsa LOWERVIBE Media House — nsanja ya nyimbo, Situdiyo ya oimba, ndi kusunga nyimbo popanda intaneti.',
-  },
-];
-
-const BOOKING_STEPS = [
-  {
-    step: '01',
-    titleEn: 'Select Service & Share Brief',
-    titleNy: 'Sankhani Ntchito & Perekani Zambiri',
-    descEn: 'Choose engineering, platform partnership, or artist campaign and send your scope.',
-    descNy: 'Sankhani mtundu wa ntchito kapena mgwirizano ndikutumiza zofunikira.',
-  },
-  {
-    step: '02',
-    titleEn: 'Direct Scope Review',
-    titleNy: 'Kukambirana Mwachindunji',
-    descEn: 'John Innocent George (brownjnr) reviews your brief and replies via email or WhatsApp.',
-    descNy: 'John Innocent George (brownjnr) amaunika pempho lanu ndikuyankha kudzera pa imelo kapena WhatsApp.',
-  },
-  {
-    step: '03',
-    titleEn: 'Build, Launch & Support',
-    titleNy: 'Kupanga & Kukhazikitsa',
-    descEn: 'Clear milestones, production-grade delivery, and post-launch maintenance.',
-    descNy: 'Ntchito ikuyenda mwatsatanetsatane mpaka kutha bwino ndi thandizo lapadera.',
-  },
-];
 
 function computeCurrentAge(isoDob: string): number {
   const parts = isoDob.split('-').map((n) => Number.parseInt(n, 10));
@@ -271,6 +209,7 @@ export const FounderProfileView: React.FC = () => {
   const { showToast } = useToast();
   const isNy = language === 'ny';
 
+  const [activeTab, setActiveTab] = useState<StudioTab>('about');
   const [founderData, setFounderData] = useState<FounderProfile>(DEFAULT_FOUNDER_PROFILE);
   const [isAdminOwner, setIsAdminOwner] = useState<boolean>(false);
   const [localPhotoPreview, setLocalPhotoPreview] = useState<string>('');
@@ -288,7 +227,6 @@ export const FounderProfileView: React.FC = () => {
   const [isEditingSocials, setIsEditingSocials] = useState<boolean>(false);
   const [socialsDraft, setSocialsDraft] = useState<FounderSocialLinks>({});
   const [isSavingSocials, setIsSavingSocials] = useState<boolean>(false);
-  const [skillFilter, setSkillFilter] = useState<'all' | 'technical' | 'professional'>('all');
   const [isEditingSkills, setIsEditingSkills] = useState<boolean>(false);
   const [technicalSkillsDraft, setTechnicalSkillsDraft] = useState<string>(
     (DEFAULT_FOUNDER_PROFILE.skills?.technical || []).join(', ')
@@ -299,7 +237,7 @@ export const FounderProfileView: React.FC = () => {
   const [isSavingSkills, setIsSavingSkills] = useState<boolean>(false);
   const [copiedPageUrl, setCopiedPageUrl] = useState<boolean>(false);
 
-  // Booking Form State
+  // Booking form state
   const [serviceType, setServiceType] = useState<BookingServiceType>('web_app_development');
   const [clientName, setClientName] = useState<string>(() => currentUser?.name || '');
   const [contact, setContact] = useState<string>(() => currentUser?.email || '');
@@ -313,57 +251,51 @@ export const FounderProfileView: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
-  const bookingSectionRef = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (isFirestoreQuotaCooldownActive()) return;
     let cancelled = false;
     getDoc(doc(db, 'config', 'founderProfile'))
       .then((snap) => {
-        if (cancelled) return;
-        if (snap.exists()) {
-          const remote = snap.data() as Partial<FounderProfile>;
-          const mergedSocials = sanitizeFounderSocialLinks(remote.socials);
-          const mergedTechnical = sanitizeSkillList(
-            remote.skills?.technical,
-            DEFAULT_FOUNDER_PROFILE.skills?.technical || []
-          );
-          const mergedProfessional = sanitizeSkillList(
-            remote.skills?.professional,
-            DEFAULT_FOUNDER_PROFILE.skills?.professional || []
-          );
-          setFounderData({
-            ...DEFAULT_FOUNDER_PROFILE,
-            ...remote,
-            id: 'founderProfile',
-            fullName: 'John Innocent George',
-            alias: 'brownjnr',
-            dateOfBirth: '2008-02-08',
-            hometown: 'Nsanje Boma, TA Ngabu, Malawi',
-            secondarySchool: 'Chekerere Community Day Secondary School',
-            companyName: 'LOWERVIBE Media House',
-            skills: {
-              technical: mergedTechnical,
-              professional: mergedProfessional,
-            },
-            socials: mergedSocials,
-          });
-          setSocialsDraft(mergedSocials);
-          setTechnicalSkillsDraft(mergedTechnical.join(', '));
-          setProfessionalSkillsDraft(mergedProfessional.join(', '));
-          if (typeof remote.bio === 'string' && remote.bio.trim()) {
-            setBioDraft(remote.bio);
-          }
-          if (typeof remote.personalMission === 'string' && remote.personalMission.trim()) {
-            setMissionDraft(remote.personalMission);
-          }
+        if (cancelled || !snap.exists()) return;
+        const remote = snap.data() as Partial<FounderProfile>;
+        const mergedSocials = sanitizeFounderSocialLinks(remote.socials);
+        const mergedTechnical = sanitizeSkillList(
+          remote.skills?.technical,
+          DEFAULT_FOUNDER_PROFILE.skills?.technical || []
+        );
+        const mergedProfessional = sanitizeSkillList(
+          remote.skills?.professional,
+          DEFAULT_FOUNDER_PROFILE.skills?.professional || []
+        );
+        setFounderData({
+          ...DEFAULT_FOUNDER_PROFILE,
+          ...remote,
+          id: 'founderProfile',
+          fullName: 'John Innocent George',
+          alias: 'brownjnr',
+          dateOfBirth: '2008-02-08',
+          hometown: 'Nsanje Boma, TA Ngabu, Malawi',
+          secondarySchool: 'Chekerere Community Day Secondary School',
+          companyName: 'LOWERVIBE Media House',
+          email: LEGAL_CONFIG.supportEmail,
+          skills: { technical: mergedTechnical, professional: mergedProfessional },
+          socials: mergedSocials,
+        });
+        setSocialsDraft(mergedSocials);
+        setTechnicalSkillsDraft(mergedTechnical.join(', '));
+        setProfessionalSkillsDraft(mergedProfessional.join(', '));
+        if (typeof remote.bio === 'string' && remote.bio.trim()) setBioDraft(remote.bio);
+        if (typeof remote.personalMission === 'string' && remote.personalMission.trim()) {
+          setMissionDraft(remote.personalMission);
         }
       })
       .catch((err) => {
         if (isQuotaExceededError(err)) {
           markFirestoreQuotaExceeded('founderProfile');
         } else {
-          console.warn('[FounderProfileView] config/founderProfile read notice:', formatFirebaseError(err));
+          console.warn('[FounderProfileView]', formatFirebaseError(err));
         }
       });
     return () => {
@@ -387,7 +319,7 @@ export const FounderProfileView: React.FC = () => {
     if (currentUser?.email && !contact) setContact(currentUser.email);
   }, [currentUser?.name, currentUser?.email]);
 
-  const publishedTracksCount = useMemo(
+  const publishedTracks = useMemo(
     () =>
       tracks.filter(
         (item) =>
@@ -395,8 +327,13 @@ export const FounderProfileView: React.FC = () => {
           (!item.moderationStatus ||
             item.moderationStatus === 'approved' ||
             item.moderationStatus === 'published')
-      ).length,
+      ),
     [tracks]
+  );
+
+  const totalCatalogDurationLabel = useMemo(
+    () => formatTotalDuration(sumTracksDurationSeconds(publishedTracks)),
+    [publishedTracks]
   );
 
   const publishedAlbumsCount = useMemo(
@@ -404,13 +341,13 @@ export const FounderProfileView: React.FC = () => {
     [albums]
   );
 
-  const activeArtistsCount = artists.length;
   const ageYears = computeCurrentAge(founderData.dateOfBirth);
   const shareUrl = `${getTrustedShareOrigin()}/brownjnr`;
   const displayedPhoto = localPhotoPreview || founderData.photoUrl || '';
   const displayedBanner = localBannerPreview || founderData.bannerUrl || '';
   const isOwnerEmailSignedInOnly =
-    Boolean(currentUser?.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()) && !isAdminOwner;
+    Boolean(currentUser?.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase()) &&
+    !isAdminOwner;
 
   const configuredSocialEntries = useMemo(() => {
     const clean = sanitizeFounderSocialLinks(founderData.socials);
@@ -424,16 +361,10 @@ export const FounderProfileView: React.FC = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-
     if (!isVerifiedAdminGoogleSession() || !currentUser?.id) {
-      showToast(
-        isNy
-          ? `Lowani ndi Google (${PRIMARY_ADMIN_EMAIL}) kuti musinthe chithunzi.`
-          : `Verified Google sign-in (${PRIMARY_ADMIN_EMAIL}) is required to update the photo.`
-      );
+      showToast(`Verified Google sign-in (${PRIMARY_ADMIN_EMAIL}) is required.`);
       return;
     }
-
     setIsUploadingPhoto(true);
     setUploadPercent(10);
     try {
@@ -444,18 +375,16 @@ export const FounderProfileView: React.FC = () => {
         onPreviewReady: (preview) => setLocalPhotoPreview(preview),
         onProgress: (snap) => setUploadPercent(snap.percent),
       });
-
-      const updatedPayload: FounderProfile = {
+      const updated: FounderProfile = {
         ...founderData,
         photoUrl: uploaded.downloadUrl,
         storagePhotoPath: uploaded.storagePath,
         updatedAt: new Date().toISOString(),
       };
-
-      await setDoc(doc(db, 'config', 'founderProfile'), updatedPayload, { merge: true });
-      setFounderData(updatedPayload);
+      await setDoc(doc(db, 'config', 'founderProfile'), updated, { merge: true });
+      setFounderData(updated);
       setLocalPhotoPreview('');
-      showToast(t('founder_photo_saved', 'Founder profile photo updated.'));
+      showToast(t('founder_photo_saved', 'Profile photo updated.'));
     } catch (err) {
       setLocalPhotoPreview('');
       showToast(err instanceof Error ? err.message : 'Could not upload profile photo.');
@@ -469,16 +398,10 @@ export const FounderProfileView: React.FC = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-
     if (!isVerifiedAdminGoogleSession() || !currentUser?.id) {
-      showToast(
-        isNy
-          ? `Lowani ndi Google (${PRIMARY_ADMIN_EMAIL}) kuti musinthe chithunzi cha kumbuyo.`
-          : `Verified Google sign-in (${PRIMARY_ADMIN_EMAIL}) is required to update the banner.`
-      );
+      showToast(`Verified Google sign-in (${PRIMARY_ADMIN_EMAIL}) is required.`);
       return;
     }
-
     setIsUploadingBanner(true);
     setBannerUploadPercent(10);
     try {
@@ -489,18 +412,16 @@ export const FounderProfileView: React.FC = () => {
         onPreviewReady: (preview) => setLocalBannerPreview(preview),
         onProgress: (snap) => setBannerUploadPercent(snap.percent),
       });
-
-      const updatedPayload: FounderProfile = {
+      const updated: FounderProfile = {
         ...founderData,
         bannerUrl: uploaded.downloadUrl,
         storageBannerPath: uploaded.storagePath,
         updatedAt: new Date().toISOString(),
       };
-
-      await setDoc(doc(db, 'config', 'founderProfile'), updatedPayload, { merge: true });
-      setFounderData(updatedPayload);
+      await setDoc(doc(db, 'config', 'founderProfile'), updated, { merge: true });
+      setFounderData(updated);
       setLocalBannerPreview('');
-      showToast(isNy ? 'Chithunzi cha pamwamba pa tsamba chasungidwa.' : 'Founder cover banner updated.');
+      showToast('Cover banner updated.');
     } catch (err) {
       setLocalBannerPreview('');
       showToast(err instanceof Error ? err.message : 'Could not upload cover banner.');
@@ -515,16 +436,8 @@ export const FounderProfileView: React.FC = () => {
     if (!isVerifiedAdminGoogleSession()) return;
     const cleanBio = bioDraft.trim().slice(0, 1200);
     const cleanMission = missionDraft.trim().slice(0, 800);
-    if (cleanBio.length < 20) {
-      showToast(isNy ? 'Lembani mbiri yokwanira.' : 'Bio must be at least 20 characters.');
-      return;
-    }
-    if (cleanMission.length < 20) {
-      showToast(
-        isNy
-          ? 'Lembani cholinga chanu chokwanira (osachepera malembo 20).'
-          : 'Personal mission must be at least 20 characters.'
-      );
+    if (cleanBio.length < 20 || cleanMission.length < 20) {
+      showToast('Bio and mission must each be at least 20 characters.');
       return;
     }
     setIsSavingBio(true);
@@ -538,7 +451,7 @@ export const FounderProfileView: React.FC = () => {
       await setDoc(doc(db, 'config', 'founderProfile'), payload, { merge: true });
       setFounderData(payload);
       setIsEditingBio(false);
-      showToast(isNy ? 'Mbiri ndi cholinga zasungidwa.' : 'Founder biography & mission updated.');
+      showToast('Biography updated.');
     } catch (err) {
       showToast(formatFirebaseError(err));
     } finally {
@@ -561,9 +474,7 @@ export const FounderProfileView: React.FC = () => {
       setFounderData(payload);
       setSocialsDraft(sanitized);
       setIsEditingSocials(false);
-      showToast(
-        isNy ? 'Maulalo a social media asungidwa.' : 'Founder social profile links saved.'
-      );
+      showToast('Social links saved.');
     } catch (err) {
       showToast(formatFirebaseError(err));
     } finally {
@@ -577,11 +488,7 @@ export const FounderProfileView: React.FC = () => {
     const technical = parseSkillsInput(technicalSkillsDraft);
     const professional = parseSkillsInput(professionalSkillsDraft);
     if (technical.length === 0 || professional.length === 0) {
-      showToast(
-        isNy
-          ? 'Lembani maluso osachepera limodzi m\'gulu lililonse.'
-          : 'Please include at least one technical and one professional skill.'
-      );
+      showToast('Include at least one technical and one professional skill.');
       return;
     }
     setIsSavingSkills(true);
@@ -593,10 +500,8 @@ export const FounderProfileView: React.FC = () => {
       };
       await setDoc(doc(db, 'config', 'founderProfile'), payload, { merge: true });
       setFounderData(payload);
-      setTechnicalSkillsDraft(technical.join(', '));
-      setProfessionalSkillsDraft(professional.join(', '));
       setIsEditingSkills(false);
-      showToast(isNy ? 'Maluso anu asungidwa.' : 'Skills & expertise updated.');
+      showToast('Skills updated.');
     } catch (err) {
       showToast(formatFirebaseError(err));
     } finally {
@@ -609,33 +514,30 @@ export const FounderProfileView: React.FC = () => {
       try {
         await navigator.share({
           title: 'John Innocent George (brownjnr) — LOWERVIBE',
-          text: 'Founder, Owner & Developer of LOWERVIBE Media House',
+          text: 'Founder & Lead Developer of LOWERVIBE Media House',
           url: shareUrl,
         });
         return;
-      } catch {
-        // Fallback to clipboard copy
-      }
+      } catch {}
     }
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedPageUrl(true);
-      showToast(t('link_copied', 'Link copied!'));
-      window.setTimeout(() => setCopiedPageUrl(false), 2200);
+      showToast(t('link_copied', 'Link copied'));
+      window.setTimeout(() => setCopiedPageUrl(false), 2000);
     } catch {
       showToast(shareUrl);
     }
   };
 
-  const scrollToBooking = (presetService?: BookingServiceType) => {
-    if (presetService) setServiceType(presetService);
-    bookingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const openBookTab = () => {
+    setActiveTab('book');
+    cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
-
     const cleanName = clientName.trim().slice(0, 100);
     const cleanContact = contact.trim().slice(0, 120);
     const cleanOrg = organization.trim().slice(0, 120);
@@ -644,25 +546,15 @@ export const FounderProfileView: React.FC = () => {
     const cleanMessage = message.trim().slice(0, 2000);
 
     if (cleanName.length < 2) {
-      setFormError(
-        isNy ? 'Chonde lembani dzina lanu lonse.' : 'Please enter your name (at least 2 characters).'
-      );
+      setFormError(isNy ? 'Lembani dzina lanu.' : 'Enter your name (at least 2 characters).');
       return;
     }
     if (cleanContact.length < 4) {
-      setFormError(
-        isNy
-          ? 'Chonde lembani imelo kapena nambala yanu ya WhatsApp.'
-          : 'Please enter a valid email address or phone/WhatsApp number.'
-      );
+      setFormError(isNy ? 'Lembani imelo kapena WhatsApp.' : 'Enter an email or WhatsApp number.');
       return;
     }
     if (cleanMessage.length < 10) {
-      setFormError(
-        isNy
-          ? 'Fotokozani mwachidule za ntchito kapena mgwirizano (osachepera malembo 10).'
-          : 'Please share brief project or event details (at least 10 characters).'
-      );
+      setFormError(isNy ? 'Fotokozani mwachidule (malembo 10+).' : 'Add a brief project note (10+ characters).');
       return;
     }
 
@@ -670,8 +562,7 @@ export const FounderProfileView: React.FC = () => {
     try {
       const bookingId = `booking-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const createdAt = new Date().toISOString();
-
-      const firestorePayload: Record<string, unknown> = {
+      const payload: Record<string, unknown> = {
         id: bookingId,
         clientName: cleanName,
         contact: cleanContact,
@@ -680,14 +571,13 @@ export const FounderProfileView: React.FC = () => {
         status: 'new',
         createdAt,
       };
-      if (cleanOrg) firestorePayload.organization = cleanOrg;
-      if (cleanDate) firestorePayload.preferredDate = cleanDate;
-      if (cleanBudget) firestorePayload.budget = cleanBudget;
-      if (currentUser?.id) firestorePayload.userId = currentUser.id;
+      if (cleanOrg) payload.organization = cleanOrg;
+      if (cleanDate) payload.preferredDate = cleanDate;
+      if (cleanBudget) payload.budget = cleanBudget;
+      if (currentUser?.id) payload.userId = currentUser.id;
 
-      await setDoc(doc(db, 'bookings', bookingId), firestorePayload);
-
-      const savedRecord: FounderBooking = {
+      await setDoc(doc(db, 'bookings', bookingId), payload);
+      setSubmittedBooking({
         id: bookingId,
         clientName: cleanName,
         contact: cleanContact,
@@ -699,13 +589,11 @@ export const FounderProfileView: React.FC = () => {
         status: 'new',
         userId: currentUser?.id || null,
         createdAt,
-      };
-
-      setSubmittedBooking(savedRecord);
+      });
       setMessage('');
       setPreferredDate('');
       setBudget('');
-      showToast(t('booking_success_title', 'Booking request received'));
+      showToast(t('booking_success_title', 'Request received'));
     } catch (err) {
       setFormError(formatFirebaseError(err));
     } finally {
@@ -713,1182 +601,748 @@ export const FounderProfileView: React.FC = () => {
     }
   };
 
-  const selectedServiceInfo =
-    SERVICE_OPTIONS.find((opt) => opt.value === serviceType) || SERVICE_OPTIONS[0];
+  const tabs: Array<{ id: StudioTab; label: string }> = [
+    { id: 'about', label: isNy ? 'Mbiri & Maluso' : 'About' },
+    { id: 'work', label: isNy ? 'Zopangidwa' : 'Work' },
+    { id: 'book', label: isNy ? 'Kugwira Ntchito' : 'Inquire' },
+  ];
 
   return (
-    <div className="lv-founder-theme max-w-5xl mx-auto space-y-8 pb-16">
-      {/* Top Bar Navigation & Quick Actions */}
-      <div className="lv-stagger-in flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={goBack}
-          className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface)] hover:bg-[var(--founder-surface-2)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-text)] inline-flex items-center gap-2 cursor-pointer"
+    <div
+      className="-mx-3 -mt-3 sm:-mx-6 sm:-mt-6 px-4 sm:px-8 py-6 sm:py-10 min-h-[calc(100vh-5rem)] rounded-none sm:rounded-[28px] transition-colors"
+      style={{
+        backgroundColor: '#F5F1E8',
+        color: '#181613',
+        backgroundImage:
+          'radial-gradient(circle at 12% 0%, rgba(200, 75, 36, 0.08), transparent 45%), radial-gradient(circle at 90% 100%, rgba(24, 22, 19, 0.04), transparent 42%)',
+      }}
+    >
+      <div className="max-w-3xl mx-auto space-y-5">
+        {/* Compact Top Bar */}
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="flex items-center justify-between gap-3"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t('back', 'Back')}</span>
-        </button>
-
-        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleCopyOrShare}
-            className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface)] hover:bg-[var(--founder-surface-2)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-text)] inline-flex items-center gap-2 cursor-pointer"
+            onClick={goBack}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5E584E] hover:text-[#181613] transition cursor-pointer min-h-[40px]"
           >
-            {copiedPageUrl ? (
-              <Check className="w-4 h-4 text-[var(--founder-gold)]" />
-            ) : (
-              <Share2 className="w-4 h-4 text-[var(--founder-gold)]" />
-            )}
-            <span>{copiedPageUrl ? t('link_copied', 'Copied') : t('share', 'Share')}</span>
+            <ArrowLeft className="w-4 h-4" />
+            <span>{t('back', 'Back')}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => scrollToBooking()}
-            className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-gold)] hover:brightness-95 text-[var(--founder-gold-ink)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
-          >
-            <span>{t('founder_book_cta', 'Book John')}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
 
-      {/* 1. Editorial Monograph Hero with Dedicated Cover Banner + Anchored Portrait */}
-      <section className="lv-stagger-in rounded-[28px] bg-[var(--founder-surface)] border border-[var(--founder-border)] overflow-hidden shadow-xl">
-        {/* Full-Width Cover Banner positioned cleanly at top edge */}
-        <div className="relative h-48 sm:h-60 lg:h-68 w-full bg-[var(--founder-bg)] border-b border-[var(--founder-border)] overflow-hidden group">
-          {displayedBanner ? (
-            <SafeImage
-              src={displayedBanner}
-              alt={`${founderData.fullName} cover banner`}
-              fallbackSrc={DEFAULT_BANNER_SVG}
-              containerClassName="w-full h-full"
-              className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.02]"
-            />
-          ) : (
-            <div
-              aria-hidden="true"
-              className="w-full h-full relative"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 18% 28%, rgba(56,201,154,0.24), transparent 56%), radial-gradient(ellipse at 82% 72%, rgba(242,185,73,0.20), transparent 54%), linear-gradient(135deg, #07100E 0%, #0E1916 52%, #131B16 100%)',
-              }}
-            >
-              <div className="absolute inset-0 opacity-25 bg-[linear-gradient(to_right,rgba(56,201,154,0.14)_1px,transparent_1px),linear-gradient(to_bottom,rgba(242,185,73,0.12)_1px,transparent_1px)] bg-[size:40px_40px]" />
-              <div className="absolute bottom-6 left-6 sm:left-8 right-6 flex items-end justify-between gap-4">
-                <div className="space-y-1">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-[#38C99A]">
-                    FOUNDER MONOGRAPH · NSANJE BOMA · MALAWI
-                  </span>
-                  <p className="font-editorial italic text-xl sm:text-2xl text-[#F3F2ED]/95">
-                    LOWERVIBE Media House
-                  </p>
-                </div>
-                <span className="hidden sm:inline font-mono text-[11px] text-[#F2B949]/90">
-                  16°55′S 35°16′E · Est. Malawi
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Subtle bottom readability scrim blending smoothly into card surface */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/25 to-transparent"
-          />
-
-          {/* Top-right owner banner upload action (cleanly out of portrait/text path) */}
-          <input
-            ref={bannerInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/avif"
-            onChange={handleBannerFileChange}
-            className="hidden"
-            aria-label={isNy ? 'Kwezani chithunzi cha pamwamba' : 'Upload cover banner'}
-          />
-
-          {isAdminOwner && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={isUploadingBanner}
-              onClick={() => bannerInputRef.current?.click()}
-              className="absolute top-3.5 right-3.5 z-20 min-h-[44px] px-3.5 rounded-xl bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/25 text-xs font-semibold text-white inline-flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-60"
+              onClick={handleCopyOrShare}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-[#DDD6C7] bg-[#FFFDF9] text-xs font-semibold text-[#181613] hover:border-[#181613]/40 transition cursor-pointer min-h-[38px]"
             >
-              {isUploadingBanner ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38C99A]" />
+              {copiedPageUrl ? (
+                <Check className="w-3.5 h-3.5 text-[#C84B24]" />
               ) : (
-                <ImageIcon className="w-3.5 h-3.5 text-[#F2B949]" />
+                <Share2 className="w-3.5 h-3.5 text-[#5E584E]" />
               )}
-              <span>
-                {isUploadingBanner
-                  ? `${bannerUploadPercent}%`
-                  : displayedBanner
-                  ? isNy
-                    ? 'Sinthani Banner'
-                    : 'Change banner'
-                  : isNy
-                  ? 'Kwezani Banner'
-                  : 'Upload banner'}
-              </span>
+              <span>{copiedPageUrl ? (isNy ? 'Yakopedwa' : 'Copied') : isNy ? 'Gawani' : 'Share'}</span>
             </button>
-          )}
-        </div>
 
-        {/* Clean Straddling Portrait & Editorial Identity Strip (Zero Overlap Collisions) */}
-        <div className="px-5 sm:px-8 lg:px-10 pb-8 sm:pb-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 -mt-14 sm:-mt-18 relative z-20 pb-6 border-b border-[var(--founder-border)]">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-5">
-              {/* Anchored Studio Portrait */}
-              <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden bg-[var(--founder-surface-2)] border-4 border-[var(--founder-surface)] ring-1 ring-[var(--founder-border-strong)] shadow-2xl shrink-0">
+            <button
+              type="button"
+              onClick={openBookTab}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#181613] text-[#F5F1E8] text-xs font-semibold hover:bg-[#C84B24] transition-colors cursor-pointer min-h-[38px]"
+            >
+              <span>{isNy ? 'Tumizani uthenga' : 'Book'}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </motion.div>
+
+        {/* Owner Sign-in Hint (only if signed into head email without Google verified session) */}
+        {isOwnerEmailSignedInOnly && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl border border-[#C84B24]/30 bg-[#FFF5F1] text-xs text-[#5E584E]">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#C84B24] shrink-0" />
+              Verify with Google to edit profile photo or bio.
+            </span>
+            <button
+              type="button"
+              onClick={() => signInAdminWithGoogle()}
+              className="font-semibold text-[#C84B24] hover:underline cursor-pointer"
+            >
+              Verify Google
+            </button>
+          </div>
+        )}
+
+        {/* Editorial Hero Card */}
+        <motion.section
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="rounded-3xl border border-[#E2DBCC] bg-[#FFFDF9] overflow-hidden shadow-[0_18px_48px_-30px_rgba(24,22,19,0.22)]"
+        >
+          {/* Optional thin editorial banner strip */}
+          <div
+            className={`relative w-full overflow-hidden ${displayedBanner ? 'h-28 sm:h-36' : 'h-14'}`}
+            style={{
+              background: displayedBanner
+                ? '#181613'
+                : 'linear-gradient(120deg, #181613 0%, #2D261F 55%, #C84B24 140%)',
+            }}
+          >
+            {displayedBanner && (
+              <SafeImage
+                src={displayedBanner}
+                alt="John Innocent George studio banner"
+                className="w-full h-full object-cover opacity-90"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent pointer-events-none" />
+
+            <div className="absolute top-3 left-5 right-4 flex items-center justify-between">
+              <span
+                className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#F5F1E8]/85"
+                style={{ fontFamily: "'JetBrains Mono', monospace" }}
+              >
+                LOWERVIBE · Builder Dossier
+              </span>
+
+              {isAdminOwner && (
+                <>
+                  <input
+                    ref={bannerInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleBannerFileChange}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => bannerInputRef.current?.click()}
+                    disabled={isUploadingBanner}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 text-[10px] font-medium text-white backdrop-blur cursor-pointer"
+                  >
+                    {isUploadingBanner ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>{bannerUploadPercent}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Banner</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="px-5 sm:px-7 pb-6 pt-0">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-9 sm:-mt-10 mb-4">
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-[3px] border-[#FFFDF9] bg-[#181613] shadow-md shrink-0">
                 {displayedPhoto ? (
                   <SafeImage
                     src={displayedPhoto}
-                    alt="John Innocent George (brownjnr)"
-                    containerClassName="w-full h-full"
+                    alt={founderData.fullName}
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-[#0E1F1A] via-[#07100E] to-[#1A160B] text-white space-y-1.5">
-                    <span className="font-editorial text-2xl sm:text-3xl font-bold text-[#F2B949] tracking-tight">
-                      JG
-                    </span>
-                    <span className="text-[10px] font-mono text-[#38C99A]">@brownjnr</span>
+                  <div
+                    className="w-full h-full flex items-center justify-center text-2xl font-bold text-[#F5F1E8]"
+                    style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+                  >
+                    JG
                   </div>
                 )}
 
-                {isUploadingPhoto && (
-                  <div className="absolute inset-0 z-20 bg-black/75 flex flex-col items-center justify-center gap-1.5 text-white">
-                    <Loader2 className="w-5 h-5 animate-spin text-[#38C99A]" />
-                    <span className="text-[11px] font-mono font-bold tabular-nums">
-                      {uploadPercent}%
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Clean Identity Typography */}
-              <div className="space-y-1.5 pt-1 sm:pb-1">
-                <p className="text-[11px] font-mono font-bold uppercase tracking-[0.16em] text-[var(--founder-jade)]">
-                  {founderData.companyName} · @brownjnr · Malawi
-                </p>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h1 className="font-editorial text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[var(--founder-text)] leading-[1.06]">
-                    John Innocent George
-                  </h1>
-                  <CheckCircle2
-                    className="w-5 h-5 text-[var(--founder-jade)] shrink-0"
-                    aria-label="Verified Founder"
-                  />
-                </div>
-                <p className="text-sm sm:text-base font-medium text-[var(--founder-muted)]">
-                  {t('founder_role_line', 'Founder, Owner & Lead Developer at LOWERVIBE Media House')}
-                </p>
-              </div>
-            </div>
-
-            {/* Portrait Upload Control OR Verified Badge */}
-            <div className="shrink-0 flex flex-col items-start md:items-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/avif"
-                onChange={handlePhotoFileChange}
-                className="hidden"
-                aria-label={t('founder_upload_photo', 'Upload profile photo')}
-              />
-
-              {isAdminOwner ? (
-                <button
-                  type="button"
-                  disabled={isUploadingPhoto}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface-2)] hover:bg-[var(--founder-bg)] border border-[var(--founder-border-strong)] text-xs font-bold text-[var(--founder-text)] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Camera className="w-4 h-4 text-[var(--founder-gold)]" />
-                  <span>
-                    {displayedPhoto
-                      ? isNy
-                        ? 'Sinthani chithunzi'
-                        : 'Change portrait photo'
-                      : t('founder_upload_photo', 'Upload portrait photo')}
-                  </span>
-                </button>
-              ) : isOwnerEmailSignedInOnly ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void signInAdminWithGoogle().then((res) => {
-                      if (res.success) {
-                        setIsAdminOwner(true);
-                        showToast('Google Admin session verified. You can now update portrait & banner.');
-                      }
-                    });
-                  }}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs font-bold text-[var(--founder-gold)] inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Verify Google sign-in to edit media</span>
-                </button>
-              ) : (
-                <div className="inline-flex items-center gap-2 text-xs font-mono text-[var(--founder-jade)]">
-                  <UserCheck className="w-4 h-4 shrink-0" />
-                  <span>Verified Founder · @brownjnr</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Structured Key Facts Strip + Bio + Mission + Socials + Primary CTAs */}
-          <div className="pt-6 space-y-6">
-            {/* Clean Typographic Identity Facts Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs sm:text-sm">
-              <div className="lv-card-interactive p-3.5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] hover:border-[var(--founder-border-strong)] flex items-start gap-2.5">
-                <Calendar className="w-4 h-4 text-[var(--founder-gold)] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--founder-muted)]">
-                    {t('founder_age_dob_label', 'Age & Date of Birth')}
-                  </div>
-                  <div className="font-semibold text-[var(--founder-text)] tabular-nums mt-0.5">
-                    {ageYears} {isNy ? 'zaka' : 'years old'} · 8 Feb 2008
-                  </div>
-                </div>
-              </div>
-
-              <div className="lv-card-interactive p-3.5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] hover:border-[var(--founder-border-strong)] flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-[var(--founder-jade)] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--founder-muted)]">
-                    {t('founder_birth_location_label', 'Birth Location')}
-                  </div>
-                  <div className="font-semibold text-[var(--founder-text)] mt-0.5">
-                    Nsanje Boma, TA Ngabu, MW
-                  </div>
-                </div>
-              </div>
-
-              <div className="lv-card-interactive p-3.5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] hover:border-[var(--founder-border-strong)] flex items-start gap-2.5">
-                <GraduationCap className="w-4 h-4 text-[var(--founder-gold)] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--founder-muted)]">
-                    {t('founder_education_label', 'Secondary Education')}
-                  </div>
-                  <div className="font-semibold text-[var(--founder-text)] mt-0.5">
-                    Chekerere CDSS
-                  </div>
-                </div>
-              </div>
-
-              <div className="lv-card-interactive p-3.5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] hover:border-[var(--founder-border-strong)] flex items-start gap-2.5">
-                <Building2 className="w-4 h-4 text-[var(--founder-copper)] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--founder-muted)]">
-                    {isNy ? 'Kampani' : 'Media House'}
-                  </div>
-                  <div className="font-semibold text-[var(--founder-text)] mt-0.5">
-                    {founderData.companyName}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Professional Biography & Personal Mission */}
-            {!isEditingBio ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
-                <div className="lg:col-span-7 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--founder-jade)]">
-                      {t('founder_biography_heading', 'Professional Biography')}
-                    </h2>
-                    {isAdminOwner && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBioDraft(founderData.bio);
-                          setMissionDraft(
-                            founderData.personalMission ||
-                              DEFAULT_FOUNDER_PROFILE.personalMission ||
-                              ''
-                          );
-                          setIsEditingBio(true);
-                        }}
-                        className="min-h-[36px] text-xs font-semibold text-[var(--founder-gold)] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>{isNy ? 'Sinthani mbiri' : 'Edit bio & mission'}</span>
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-sm sm:text-[15px] text-[var(--founder-text)]/90 leading-relaxed">
-                    {founderData.bio}
-                  </p>
-                </div>
-
-                <div className="lg:col-span-5 p-5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] space-y-2 flex flex-col justify-center">
-                  <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--founder-jade)]">
-                    <Compass className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('founder_personal_mission_heading', 'Personal Mission')}</span>
-                  </div>
-                  <p className="font-editorial italic text-base sm:text-[17px] text-[var(--founder-text)] leading-relaxed">
-                    “{founderData.personalMission || DEFAULT_FOUNDER_PROFILE.personalMission}”
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleSaveBio}
-                className="space-y-3 p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)]"
-              >
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="founder-bio-input"
-                    className="block text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[var(--founder-muted)]"
-                  >
-                    {t('founder_biography_heading', 'Professional Biography')}
-                  </label>
-                  <textarea
-                    id="founder-bio-input"
-                    rows={4}
-                    value={bioDraft}
-                    onChange={(e) => setBioDraft(e.target.value)}
-                    maxLength={1200}
-                    className="w-full p-3 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="founder-mission-input"
-                    className="block text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[var(--founder-gold)]"
-                  >
-                    {t('founder_personal_mission_heading', 'Personal Mission')}
-                  </label>
-                  <textarea
-                    id="founder-mission-input"
-                    rows={3}
-                    value={missionDraft}
-                    onChange={(e) => setMissionDraft(e.target.value)}
-                    maxLength={800}
-                    className="w-full p-3 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="submit"
-                    disabled={isSavingBio}
-                    className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-gold)] text-[var(--founder-gold-ink)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {isSavingBio && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{isSavingBio ? 'Saving...' : 'Save Biography & Mission'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingBio(false)}
-                    className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-muted)] cursor-pointer"
-                  >
-                    {t('cancel', 'Cancel')}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* Social Media Profile Icons + Primary CTAs */}
-            <div className="pt-4 border-t border-[var(--founder-border)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-2.5 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[var(--founder-muted)]">
-                    {t('founder_socials_heading', 'Connect with brownjnr')}
-                  </span>
-                  {isAdminOwner && (
+                {isAdminOwner && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handlePhotoFileChange}
+                    />
                     <button
                       type="button"
-                      onClick={() => {
-                        setSocialsDraft(sanitizeFounderSocialLinks(founderData.socials));
-                        setIsEditingSocials((prev) => !prev);
-                      }}
-                      className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-[var(--founder-gold)] hover:bg-[var(--founder-surface-2)] inline-flex items-center gap-1.5 cursor-pointer"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isUploadingPhoto}
+                      aria-label="Upload profile photo"
+                      className="absolute bottom-1 right-1 w-7 h-7 rounded-lg bg-[#181613]/80 hover:bg-[#C84B24] text-white flex items-center justify-center transition cursor-pointer"
                     >
-                      {isEditingSocials ? (
-                        <>
-                          <X className="w-3.5 h-3.5" />
-                          <span>{t('cancel', 'Cancel')}</span>
-                        </>
+                      {isUploadingPhoto ? (
+                        <span className="text-[9px] font-mono">{uploadPercent}</span>
                       ) : (
-                        <>
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>{t('founder_edit_socials', 'Edit social links')}</span>
-                        </>
+                        <Camera className="w-3.5 h-3.5" />
                       )}
                     </button>
-                  )}
-                </div>
+                  </>
+                )}
+              </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={`mailto:${LEGAL_CONFIG.supportEmail}?subject=${encodeURIComponent(
-                      'Direct Inquiry for John Innocent George (brownjnr)'
-                    )}`}
-                    aria-label="Email John Innocent George"
-                    title={LEGAL_CONFIG.supportEmail}
-                    className="lv-btn-press min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] hover:border-[var(--founder-gold)] border border-[var(--founder-border)] text-[var(--founder-text)] inline-flex items-center gap-2 text-xs font-semibold"
-                  >
-                    <Mail className="w-4 h-4 text-[var(--founder-gold)] shrink-0" />
-                    <span>Email</span>
-                  </a>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#5E584E]">
+                <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                  <strong className="text-[#181613] font-semibold tabular-nums">
+                    {totalCatalogDurationLabel}
+                  </strong>{' '}
+                  {isNy ? 'nyimbo' : 'audio'}
+                </span>
+                <span className="text-[#CFC6B4]">·</span>
+                <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                  <strong className="text-[#181613] font-semibold tabular-nums">
+                    {publishedAlbumsCount}
+                  </strong>{' '}
+                  {isNy ? 'alubamu' : 'releases'}
+                </span>
+                <span className="text-[#CFC6B4]">·</span>
+                <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+                  <strong className="text-[#181613] font-semibold tabular-nums">
+                    {artists.length}
+                  </strong>{' '}
+                  {isNy ? 'oimba' : 'artists'}
+                </span>
+              </div>
+            </div>
 
-                  {configuredSocialEntries.map((item) => (
-                    <a
-                      key={item.key}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`${item.shortLabel} profile of John Innocent George (brownjnr)`}
-                      title={`${item.shortLabel}: ${item.url}`}
-                      className="lv-btn-press min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] hover:border-[var(--founder-gold)] border border-[var(--founder-border)] text-[var(--founder-text)] inline-flex items-center gap-2 text-xs font-semibold"
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h1
+                  className="text-2xl sm:text-4xl font-bold tracking-tight text-[#181613] leading-tight"
+                  style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+                >
+                  {founderData.fullName}
+                </h1>
+                <span
+                  className="text-xs font-semibold text-[#C84B24]"
+                  style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                >
+                  @{founderData.alias}
+                </span>
+              </div>
+
+              <p className="text-xs sm:text-sm text-[#5E584E] flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium text-[#181613]">
+                  {isNy ? 'Woyambitsa & Wopanga LOWERVIBE' : 'Founder & Lead Developer'}
+                </span>
+                <span className="text-[#CFC6B4]">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#C84B24]" />
+                  Nsanje Boma, Malawi
+                </span>
+                <span className="text-[#CFC6B4]">·</span>
+                <span>{ageYears} yrs</span>
+              </p>
+
+              {/* Bio (editable by Head Admin) */}
+              {isEditingBio && isAdminOwner ? (
+                <form onSubmit={handleSaveBio} className="space-y-2.5 pt-2">
+                  <textarea
+                    rows={3}
+                    value={bioDraft}
+                    onChange={(e) => setBioDraft(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                    placeholder="Biography"
+                  />
+                  <textarea
+                    rows={2}
+                    value={missionDraft}
+                    onChange={(e) => setMissionDraft(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                    placeholder="Personal mission"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={isSavingBio}
+                      className="px-4 py-1.5 rounded-full bg-[#181613] text-[#F5F1E8] text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
-                      <SocialBrandIcon
-                        platform={item.key}
-                        className="w-4 h-4 text-[var(--founder-gold)] shrink-0"
-                      />
-                      <span>{item.shortLabel}</span>
-                    </a>
-                  ))}
-                </div>
-
-                {configuredSocialEntries.length === 0 && isAdminOwner && !isEditingSocials && (
-                  <p className="text-[11px] text-[var(--founder-muted)]">
-                    {t(
-                      'founder_no_socials_owner',
-                      'Tap "Edit social links" above to add your official Facebook, Instagram, TikTok, YouTube, WhatsApp, GitHub, or X profile URLs.'
-                    )}
+                      {isSavingBio ? 'Saving...' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingBio(false)}
+                      className="px-3 py-1.5 text-xs text-[#5E584E] hover:text-[#181613] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="pt-1 space-y-2">
+                  <p className="text-sm text-[#3F3A32] leading-relaxed max-w-2xl">
+                    {founderData.bio}
                   </p>
-                )}
-              </div>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <a
+                      href={`mailto:${LEGAL_CONFIG.supportEmail}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C84B24] hover:underline"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>{LEGAL_CONFIG.supportEmail}</span>
+                    </a>
 
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => scrollToBooking()}
-                  className="min-h-[44px] px-5 rounded-xl bg-[var(--founder-gold)] hover:brightness-95 text-[var(--founder-gold-ink)] text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer shadow-sm"
-                >
-                  <Briefcase className="w-4 h-4" />
-                  <span>{t('founder_book_cta', 'Book John (brownjnr)')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/about')}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface-2)] hover:border-[var(--founder-border-strong)] border border-[var(--founder-border)] text-xs sm:text-sm font-semibold text-[var(--founder-text)] inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <Building2 className="w-4 h-4 text-[var(--founder-gold)]" />
-                  <span>LOWERVIBE Media House</span>
-                </button>
-              </div>
-            </div>
-
-            {isAdminOwner && isEditingSocials && (
-              <form
-                onSubmit={handleSaveSocials}
-                className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] space-y-3"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {FOUNDER_SOCIAL_FIELDS.map((field) => (
-                    <div key={field.key} className="space-y-1">
-                      <label
-                        htmlFor={`founder-social-${field.key}`}
-                        className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--founder-text)]"
+                    {configuredSocialEntries.map((item) => (
+                      <a
+                        key={item.key}
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#5E584E] hover:text-[#181613] transition"
+                        title={item.label}
                       >
-                        <SocialBrandIcon
-                          platform={field.key}
-                          className="w-3.5 h-3.5 text-[var(--founder-gold)]"
-                        />
-                        <span>{field.label}</span>
-                      </label>
-                      <input
-                        id={`founder-social-${field.key}`}
-                        type="url"
-                        value={socialsDraft[field.key] || ''}
-                        onChange={(e) =>
-                          setSocialsDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        placeholder={field.placeholder}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                      />
-                    </div>
-                  ))}
+                        <SocialBrandIcon platform={item.key} className="w-3.5 h-3.5" />
+                        <span>{item.label}</span>
+                      </a>
+                    ))}
+
+                    {isAdminOwner && (
+                      <div className="ml-auto flex items-center gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingBio(true)}
+                          className="inline-flex items-center gap-1 text-[#5E584E] hover:text-[#C84B24] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          Edit bio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingSocials((prev) => !prev)}
+                          className="inline-flex items-center gap-1 text-[#5E584E] hover:text-[#C84B24] cursor-pointer"
+                        >
+                          Links
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingSocials(false)}
-                    className="min-h-[40px] px-4 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-muted)] cursor-pointer"
-                  >
-                    {t('cancel', 'Cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSavingSocials}
-                    className="min-h-[40px] px-4 rounded-xl bg-[var(--founder-gold)] text-[var(--founder-gold-ink)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {isSavingSocials && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{isSavingSocials ? t('saving', 'Saving...') : t('save', 'Save links')}</span>
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 2. Roots & Journey Milestones */}
-      <section className="lv-stagger-in rounded-[28px] bg-[var(--founder-surface)] border border-[var(--founder-border)] p-6 sm:p-8 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[var(--founder-border)]">
-          <div>
-            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--founder-jade)]">
-              {isNy ? 'Mbiri ya Ntchito' : 'Roots & Milestones'}
-            </p>
-            <h2 className="font-editorial text-2xl sm:text-[26px] font-bold text-[var(--founder-text)] mt-0.5">
-              {isNy
-                ? 'Kuchokera ku Nsanje Boma kupita ku LOWERVIBE'
-                : 'From Nsanje Boma & Chekerere CDSS to LOWERVIBE'}
-            </h2>
-          </div>
-          <span className="text-xs font-mono text-[var(--founder-muted)] tabular-nums">
-            {ageYears} yrs · Independent Builder
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {FOUNDER_TIMELINE.map((milestone) => (
-            <div
-              key={milestone.year}
-              className="lv-card-interactive p-5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] hover:border-[var(--founder-border-strong)] space-y-2"
-            >
-              <span className="inline-block font-mono text-xs font-bold text-[var(--founder-gold)] tabular-nums">
-                {milestone.year}
-              </span>
-              <h3 className="text-sm sm:text-base font-bold text-[var(--founder-text)]">
-                {isNy ? milestone.titleNy : milestone.titleEn}
-              </h3>
-              <p className="text-xs sm:text-sm text-[var(--founder-muted)] leading-relaxed">
-                {isNy ? milestone.detailNy : milestone.detailEn}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 3. Technical & Professional Skills & Expertise */}
-      <section className="lv-stagger-in rounded-[28px] bg-[var(--founder-surface)] border border-[var(--founder-border)] p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--founder-border)]">
-          <div>
-            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--founder-jade)]">
-              {isNy ? 'Ukadaulo & Luso' : 'Core Capabilities'}
-            </p>
-            <h2 className="font-editorial text-2xl sm:text-[26px] font-bold text-[var(--founder-text)] mt-0.5">
-              {t('founder_skills_heading', 'Skills & Expertise')}
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--founder-muted)] mt-0.5">
-              {t(
-                'founder_skills_sub',
-                'Core engineering stack and music-tech leadership capabilities'
               )}
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Filter skills by category"
-              className="inline-flex items-center p-1 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)]"
-            >
-              {(
-                [
-                  { id: 'all', label: t('founder_skills_all', 'All Skills') },
-                  { id: 'technical', label: isNy ? 'Ukadaulo' : 'Technical' },
-                  { id: 'professional', label: isNy ? 'Utsogoleri' : 'Professional' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setSkillFilter(tab.id)}
-                  className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                    skillFilter === tab.id
-                      ? 'bg-[var(--founder-jade)] text-[#07100E] font-bold'
-                      : 'text-[var(--founder-muted)] hover:text-[var(--founder-text)]'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {isAdminOwner && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTechnicalSkillsDraft(
-                    (
-                      founderData.skills?.technical ||
-                      DEFAULT_FOUNDER_PROFILE.skills?.technical ||
-                      []
-                    ).join(', ')
-                  );
-                  setProfessionalSkillsDraft(
-                    (
-                      founderData.skills?.professional ||
-                      DEFAULT_FOUNDER_PROFILE.skills?.professional ||
-                      []
-                    ).join(', ')
-                  );
-                  setIsEditingSkills((prev) => !prev);
-                }}
-                className="min-h-[40px] px-3 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-gold)] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {isEditingSkills ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
-                <span>
-                  {isEditingSkills
-                    ? t('cancel', 'Cancel')
-                    : t('founder_edit_skills', 'Edit skills')}
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {isAdminOwner && isEditingSkills && (
-          <form
-            onSubmit={handleSaveSkills}
-            className="p-4 sm:p-5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] space-y-4"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="founder-tech-skills-input"
-                  className="block text-xs font-bold text-[var(--founder-text)]"
-                >
-                  {t('founder_skills_technical', 'Technical Engineering')}
-                </label>
-                <textarea
-                  id="founder-tech-skills-input"
-                  rows={3}
-                  value={technicalSkillsDraft}
-                  onChange={(e) => setTechnicalSkillsDraft(e.target.value)}
-                  placeholder="React 19, TypeScript, Firebase, Node.js..."
-                  className="w-full p-3 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-                <p className="text-[11px] text-[var(--founder-muted)]">
-                  {isNy ? 'Siyanitsani ndi koma (,).' : 'Separate skills with commas.'}
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="founder-prof-skills-input"
-                  className="block text-xs font-bold text-[var(--founder-text)]"
-                >
-                  {t('founder_skills_professional', 'Professional & Leadership')}
-                </label>
-                <textarea
-                  id="founder-prof-skills-input"
-                  rows={3}
-                  value={professionalSkillsDraft}
-                  onChange={(e) => setProfessionalSkillsDraft(e.target.value)}
-                  placeholder="Platform Architecture, Artist Relations..."
-                  className="w-full p-3 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-                <p className="text-[11px] text-[var(--founder-muted)]">
-                  {isNy ? 'Siyanitsani ndi koma (,).' : 'Separate skills with commas.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditingSkills(false)}
-                className="min-h-[40px] px-4 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-muted)] cursor-pointer"
-              >
-                {t('cancel', 'Cancel')}
-              </button>
-              <button
-                type="submit"
-                disabled={isSavingSkills}
-                className="min-h-[40px] px-4 rounded-xl bg-[var(--founder-gold)] text-[var(--founder-gold-ink)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {isSavingSkills && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{isSavingSkills ? t('saving', 'Saving...') : t('save', 'Save Skills')}</span>
-              </button>
-            </div>
-          </form>
-        )}
-
-        <div
-          className={`grid grid-cols-1 gap-6 ${skillFilter === 'all' ? 'lg:grid-cols-2' : ''}`}
-        >
-          {(skillFilter === 'all' || skillFilter === 'technical') && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.12em] text-[var(--founder-muted)]">
-                <Code2 className="w-4 h-4 text-[var(--founder-gold)] shrink-0" />
-                <span>{t('founder_skills_technical', 'Technical Engineering')}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  founderData.skills?.technical ||
-                  DEFAULT_FOUNDER_PROFILE.skills?.technical ||
-                  []
-                ).map((skill) => (
-                  <span
-                    key={`tech-${skill}`}
-                    className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[var(--founder-surface-2)] border border-[var(--founder-border)] text-xs sm:text-[13px] font-semibold text-[var(--founder-text)]"
+              {/* Social Links Editor (Head Admin only) */}
+              <AnimatePresence>
+                {isEditingSocials && isAdminOwner && (
+                  <motion.form
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    onSubmit={handleSaveSocials}
+                    className="overflow-hidden pt-3 border-t border-[#E8E1D3] space-y-2.5"
                   >
-                    {skill}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {(skillFilter === 'all' || skillFilter === 'professional') && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.12em] text-[var(--founder-muted)]">
-                <Briefcase className="w-4 h-4 text-[var(--founder-copper)] shrink-0" />
-                <span>{t('founder_skills_professional', 'Professional & Leadership')}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  founderData.skills?.professional ||
-                  DEFAULT_FOUNDER_PROFILE.skills?.professional ||
-                  []
-                ).map((skill) => (
-                  <span
-                    key={`prof-${skill}`}
-                    className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[var(--founder-surface-2)] border border-[var(--founder-border)] text-xs sm:text-[13px] font-semibold text-[var(--founder-text)]"
-                  >
-                    {skill}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 4. Engineering Capabilities & Leadership Pillars */}
-      <section className="lv-stagger-in rounded-[28px] bg-[var(--founder-surface)] border border-[var(--founder-border)] p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[var(--founder-border)]">
-          <div>
-            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--founder-gold)]">
-              {isNy ? 'Ntchito & Ukadaulo' : 'Engineering & Leadership'}
-            </p>
-            <h2 className="font-editorial text-2xl sm:text-[26px] font-bold text-[var(--founder-text)] mt-0.5">
-              {t('founder_engineering_heading', 'Built from Nsanje Boma for the continent')}
-            </h2>
-          </div>
-          <span className="text-xs font-mono text-[var(--founder-muted)]">
-            Chekerere CDSS · LOWERVIBE Media House
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {ENGINEERING_PILLARS.map((pillar) => {
-            const Icon = pillar.icon;
-            return (
-              <div
-                key={pillar.num}
-                className="lv-card-interactive p-5 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] space-y-2.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold text-[var(--founder-gold)] tabular-nums">
-                    {pillar.num}
-                  </span>
-                  <Icon className="w-4 h-4 text-[var(--founder-muted)]" />
-                </div>
-                <h3 className="text-sm sm:text-base font-bold text-[var(--founder-text)]">
-                  {isNy ? pillar.titleNy : pillar.titleEn}
-                </h3>
-                <p className="text-xs sm:text-sm text-[var(--founder-muted)] leading-relaxed">
-                  {isNy ? pillar.bodyNy : pillar.bodyEn}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 5. Company Showcase: LOWERVIBE Media House & Live Footprint */}
-      <section className="lv-stagger-in rounded-[28px] bg-[var(--founder-surface)] border border-[var(--founder-border)] p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[var(--founder-border)]">
-          <div className="space-y-1.5">
-            <LowerVibeLogo size="md" />
-            <h2 className="font-editorial text-2xl sm:text-[26px] font-bold text-[var(--founder-text)] pt-1">
-              LOWERVIBE Media House
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--founder-muted)] max-w-2xl">
-              {isNy
-                ? 'Kampani ya ukadaulo wa nyimbo ndi zofalitsa ku Malawi — yomwe imathandiza oimba odziyimira okha ndi omvera kuzungulira dziko lapansi.'
-                : 'Malawian music streaming & digital technology company headquartered in Nsanje Boma, TA Ngabu — engineered to empower independent African musicians and listeners.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/about')}
-            className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface-2)] hover:border-[var(--founder-gold)] border border-[var(--founder-border)] text-xs font-bold text-[var(--founder-text)] inline-flex items-center gap-2 self-start sm:self-center shrink-0 cursor-pointer"
-          >
-            <span>{isNy ? 'Zambiri za Kampani' : 'About Company'}</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[var(--founder-gold)]" />
-          </button>
-        </div>
-
-        {/* Live Platform Footprint */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {publishedTracksCount > 0 && (
-            <div className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)]">
-              <div className="flex items-center justify-between text-[11px] text-[var(--founder-muted)]">
-                <span>{isNy ? 'Nyimbo' : 'Published Tracks'}</span>
-                <Music2 className="w-3.5 h-3.5 text-[var(--founder-gold)]" />
-              </div>
-              <div className="text-2xl font-black text-[var(--founder-gold)] tabular-nums mt-1.5">
-                {publishedTracksCount}
-              </div>
-            </div>
-          )}
-          {publishedAlbumsCount > 0 && (
-            <div className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)]">
-              <div className="flex items-center justify-between text-[11px] text-[var(--founder-muted)]">
-                <span>{isNy ? 'Ma Alubamu' : 'Albums & EPs'}</span>
-                <Disc3 className="w-3.5 h-3.5 text-[var(--founder-copper)]" />
-              </div>
-              <div className="text-2xl font-black text-[var(--founder-text)] tabular-nums mt-1.5">
-                {publishedAlbumsCount}
-              </div>
-            </div>
-          )}
-          {activeArtistsCount > 0 && (
-            <div className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)]">
-              <div className="flex items-center justify-between text-[11px] text-[var(--founder-muted)]">
-                <span>{isNy ? 'Oimba' : 'Artists'}</span>
-                <UserCheck className="w-3.5 h-3.5 text-[var(--founder-gold)]" />
-              </div>
-              <div className="text-2xl font-black text-[var(--founder-text)] tabular-nums mt-1.5">
-                {activeArtistsCount}
-              </div>
-            </div>
-          )}
-          <div className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)]">
-            <div className="text-[11px] text-[var(--founder-muted)]">
-              {isNy ? 'Likulu la Kampani' : 'Headquarters'}
-            </div>
-            <div className="text-sm font-bold text-[var(--founder-text)] mt-1.5">
-              Nsanje Boma, TA Ngabu
-            </div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)]">
-            <div className="text-[11px] text-[var(--founder-muted)]">
-              {isNy ? 'Lumikizanani' : 'Official Desk'}
-            </div>
-            <div className="text-xs font-mono font-bold text-[var(--founder-text)] truncate mt-2">
-              {LEGAL_CONFIG.supportEmail}
-            </div>
-          </div>
-        </div>
-
-        {/* Services Available for Booking */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {SERVICE_OPTIONS.slice(0, 4).map((service, idx) => (
-            <button
-              key={service.value}
-              type="button"
-              onClick={() => scrollToBooking(service.value)}
-              className="lv-card-interactive text-left p-5 rounded-2xl bg-[var(--founder-surface-2)] hover:border-[var(--founder-gold)] border border-[var(--founder-border)] group cursor-pointer flex items-start justify-between gap-4 min-h-[44px]"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-[var(--founder-gold)]">
-                  {idx === 0 ? (
-                    <Code2 className="w-4 h-4" />
-                  ) : idx === 1 ? (
-                    <Music2 className="w-4 h-4" />
-                  ) : idx === 2 ? (
-                    <Briefcase className="w-4 h-4" />
-                  ) : (
-                    <Compass className="w-4 h-4" />
-                  )}
-                  <span>{isNy ? service.labelNy : service.labelEn}</span>
-                </div>
-                <p className="text-xs text-[var(--founder-muted)] leading-relaxed">
-                  {isNy ? service.summaryNy : service.summaryEn}
-                </p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-[var(--founder-muted)] group-hover:text-[var(--founder-gold)] shrink-0 mt-1 transition" />
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* 6. Booking Workflow & Direct Intake Section */}
-      <section
-        ref={bookingSectionRef}
-        id="book-brownjnr"
-        className="lv-stagger-in rounded-[28px] bg-[var(--founder-surface)] border border-[var(--founder-border)] p-6 sm:p-8 space-y-6"
-      >
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-[var(--founder-gold)]">
-            {t('founder_booking_steps_title', 'Direct Booking & Inquiries')}
-          </p>
-          <h2 className="font-editorial text-2xl sm:text-[26px] font-bold text-[var(--founder-text)]">
-            {t('booking_section_title', 'Book John Innocent George')}
-          </h2>
-          <p className="text-xs sm:text-sm text-[var(--founder-muted)] max-w-2xl">
-            {t(
-              'booking_section_sub',
-              'Need web or mobile app engineering, music platform partnerships, artist release campaigns, or event collaboration? Send a direct booking request.'
-            )}
-          </p>
-        </div>
-
-        {/* 3-Step Transparent Booking Flow */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {BOOKING_STEPS.map((item) => (
-            <div
-              key={item.step}
-              className="p-4 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-border)] space-y-1.5"
-            >
-              <span className="text-xs font-mono font-bold text-[var(--founder-gold)] tabular-nums">
-                {item.step}
-              </span>
-              <h3 className="text-xs sm:text-sm font-bold text-[var(--founder-text)]">
-                {isNy ? item.titleNy : item.titleEn}
-              </h3>
-              <p className="text-xs text-[var(--founder-muted)] leading-relaxed">
-                {isNy ? item.descNy : item.descEn}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {submittedBooking ? (
-          <div className="p-6 rounded-2xl bg-[var(--founder-surface-2)] border border-[var(--founder-gold)]/50 space-y-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-6 h-6 text-[var(--founder-gold)] shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <h3 className="text-base font-bold text-[var(--founder-text)]">
-                  {t('booking_success_title', 'Booking request received')}
-                </h3>
-                <p className="text-xs sm:text-sm text-[var(--founder-muted)] leading-relaxed">
-                  {t(
-                    'booking_success_body',
-                    'Thank you. Your booking reference has been logged directly for John Innocent George (brownjnr). Expect a reply via email or phone.'
-                  )}
-                </p>
-                <p className="text-xs font-mono text-[var(--founder-gold)] pt-1">
-                  Ref: {submittedBooking.id}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-2">
-              <a
-                href={`mailto:${LEGAL_CONFIG.supportEmail}?subject=${encodeURIComponent(
-                  `Booking Ref ${submittedBooking.id}: ${submittedBooking.clientName}`
-                )}&body=${encodeURIComponent(
-                  `Service: ${submittedBooking.serviceType}\nContact: ${submittedBooking.contact}\nPreferred Date: ${
-                    submittedBooking.preferredDate || 'Flexible'
-                  }\n\n${submittedBooking.message}`
-                )}`}
-                className="lv-btn-press min-h-[44px] px-4 rounded-xl bg-[var(--founder-gold)] text-[var(--founder-gold-ink)] text-xs font-bold inline-flex items-center gap-2"
-              >
-                <Mail className="w-4 h-4" />
-                <span>{isNy ? 'Tumizaninso kudzera pa Imelo' : 'Send Email Copy'}</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => setSubmittedBooking(null)}
-                className="min-h-[44px] px-4 rounded-xl bg-[var(--founder-surface)] border border-[var(--founder-border)] text-xs font-semibold text-[var(--founder-text)] cursor-pointer"
-              >
-                {isNy ? 'Tumizani pempho lina' : 'Submit another booking'}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form
-            onSubmit={handleBookingSubmit}
-            className="space-y-4 pt-4 border-t border-[var(--founder-border)]"
-          >
-            {formError && (
-              <div
-                role="alert"
-                className="p-3.5 rounded-xl bg-[var(--danger)]/10 border border-[var(--danger)]/40 text-xs font-medium text-[var(--danger)]"
-              >
-                {formError}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="booking-service"
-                  className="block text-xs font-semibold text-[var(--founder-text)]"
-                >
-                  {isNy ? 'Mtundu wa Ntchito' : 'Booking Type'} *
-                </label>
-                <select
-                  id="booking-service"
-                  value={serviceType}
-                  onChange={(e) => setServiceType(e.target.value as BookingServiceType)}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                >
-                  {SERVICE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {isNy ? opt.labelNy : opt.labelEn}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-[var(--founder-muted)]">
-                  {isNy ? selectedServiceInfo.summaryNy : selectedServiceInfo.summaryEn}
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="booking-name"
-                  className="block text-xs font-semibold text-[var(--founder-text)]"
-                >
-                  {isNy ? 'Dzina Lanu Lonse' : 'Your Full Name'} *
-                </label>
-                <input
-                  id="booking-name"
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={100}
-                  value={clientName}
-                  onChange={(e) => setClientName(e.target.value)}
-                  placeholder={isNy ? 'Mwachitsanzo: Chisomo Banda' : 'e.g. Chisomo Banda'}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="booking-contact"
-                  className="block text-xs font-semibold text-[var(--founder-text)]"
-                >
-                  {isNy ? 'Imelo kapena Nambala ya WhatsApp' : 'Email or WhatsApp Phone'} *
-                </label>
-                <input
-                  id="booking-contact"
-                  type="text"
-                  required
-                  minLength={4}
-                  maxLength={120}
-                  value={contact}
-                  onChange={(e) => setContact(e.target.value)}
-                  placeholder="name@example.com / +265..."
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="booking-org"
-                  className="block text-xs font-semibold text-[var(--founder-text)]"
-                >
-                  {isNy ? 'Kampani / Studio / Dzina la Woimba' : 'Company / Label / Artist Name'}
-                </label>
-                <input
-                  id="booking-org"
-                  type="text"
-                  maxLength={120}
-                  value={organization}
-                  onChange={(e) => setOrganization(e.target.value)}
-                  placeholder={isNy ? 'Ngati mukuyimira kampani (osakakamizidwa)' : 'Optional'}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="booking-date"
-                  className="block text-xs font-semibold text-[var(--founder-text)]"
-                >
-                  {isNy ? 'Tsiku kapena Mwezi Woyembekezera' : 'Preferred Date / Timeline'}
-                </label>
-                <input
-                  id="booking-date"
-                  type="text"
-                  maxLength={40}
-                  value={preferredDate}
-                  onChange={(e) => setPreferredDate(e.target.value)}
-                  placeholder={isNy ? 'Mwachitsanzo: Sabata yamawa' : 'e.g. Next month / Urgent'}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="booking-budget"
-                  className="block text-xs font-semibold text-[var(--founder-text)]"
-                >
-                  {isNy ? 'Bajeti (MWK kapena USD)' : 'Estimated Budget (MWK or USD)'}
-                </label>
-                <input
-                  id="booking-budget"
-                  type="text"
-                  maxLength={80}
-                  value={budget}
-                  onChange={(e) => setBudget(e.target.value)}
-                  placeholder={isNy ? 'Osakakamizidwa' : 'Optional'}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="booking-message"
-                className="block text-xs font-semibold text-[var(--founder-text)]"
-              >
-                {isNy ? 'Zambiri za Ntchito kapena Booking' : 'Project / Event Details'} *
-              </label>
-              <textarea
-                id="booking-message"
-                required
-                minLength={10}
-                maxLength={2000}
-                rows={4}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder={
-                  isNy
-                    ? 'Fotokozani zomwe mukufuna kupanga kapena kugwirira ntchito limodzi...'
-                    : 'Describe what you would like to build, release, or collaborate on...'
-                }
-                className="w-full p-3.5 rounded-xl bg-[var(--founder-surface-2)] border border-[var(--founder-border-strong)] text-xs sm:text-sm text-[var(--founder-text)] focus:outline-none focus:border-[var(--founder-gold)]"
-              />
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <span className="text-[11px] text-[var(--founder-muted)]">
-                {isNy
-                  ? 'Pempho lanu limatumizidwa mwachindunji kwa John Innocent George (brownjnr).'
-                  : 'Submitted directly to John Innocent George (brownjnr) & LOWERVIBE Media House.'}
-              </span>
-              <button
-                type="submit"
-                disabled={isSubmittingBooking}
-                className="min-h-[46px] px-6 rounded-xl bg-[var(--founder-gold)] hover:brightness-95 text-[var(--founder-gold-ink)] text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
-              >
-                {isSubmittingBooking ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {FOUNDER_SOCIAL_FIELDS.map((field) => (
+                        <input
+                          key={field.key}
+                          type="url"
+                          value={socialsDraft[field.key] || ''}
+                          onChange={(e) =>
+                            setSocialsDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
+                          }
+                          placeholder={`${field.label} URL`}
+                          className="px-3 py-1.5 rounded-lg border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={isSavingSocials}
+                        className="px-4 py-1.5 rounded-full bg-[#181613] text-[#F5F1E8] text-xs font-semibold cursor-pointer"
+                      >
+                        {isSavingSocials ? 'Saving...' : 'Save links'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingSocials(false)}
+                        className="text-xs text-[#5E584E] hover:text-[#181613] cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </motion.form>
                 )}
-                <span>
-                  {isSubmittingBooking
-                    ? t('booking_submitting', 'Submitting request...')
-                    : t('booking_submit_btn', 'Send booking request')}
-                </span>
-              </button>
+              </AnimatePresence>
             </div>
-          </form>
-        )}
-      </section>
+          </div>
+        </motion.section>
+
+        {/* Compact Interactive Studio Panel */}
+        <motion.section
+          ref={cardRef}
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          className="rounded-3xl border border-[#E2DBCC] bg-[#FFFDF9] p-5 sm:p-7 space-y-5 shadow-[0_14px_40px_-28px_rgba(24,22,19,0.2)]"
+        >
+          {/* Minimal Underline Tabs with shared layoutId animation */}
+          <div className="flex items-center justify-between border-b border-[#E8E1D3]">
+            <div className="flex items-center gap-5 sm:gap-7">
+              {tabs.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative pb-3 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                      isActive ? 'text-[#181613]' : 'text-[#7A7367] hover:text-[#181613]'
+                    }`}
+                  >
+                    {tab.label}
+                    {isActive && (
+                      <motion.span
+                        layoutId="founderStudioTabLine"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-[#C84B24]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate('/download')}
+              className="hidden sm:inline-flex items-center gap-1 pb-3 text-[11px] font-medium text-[#5E584E] hover:text-[#C84B24] transition cursor-pointer"
+            >
+              <span>Download APK</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          {/* Animated Tab Body */}
+          <AnimatePresence mode="wait">
+            {activeTab === 'about' && (
+              <motion.div
+                key="about"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.24 }}
+                className="space-y-5"
+              >
+                {founderData.personalMission && (
+                  <blockquote
+                    className="text-sm sm:text-base italic text-[#3F3A32] leading-relaxed"
+                    style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+                  >
+                    “{founderData.personalMission}”
+                  </blockquote>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-1">
+                  {/* Technical & Craft */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h2
+                        className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#7A7367]"
+                        style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                      >
+                        {isNy ? 'Ukadaulo & Maluso' : 'Core Stack'}
+                      </h2>
+                      {isAdminOwner && !isEditingSkills && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingSkills(true)}
+                          className="text-[11px] text-[#C84B24] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </div>
+
+                    {isEditingSkills && isAdminOwner ? (
+                      <form onSubmit={handleSaveSkills} className="space-y-2">
+                        <textarea
+                          rows={2}
+                          value={technicalSkillsDraft}
+                          onChange={(e) => setTechnicalSkillsDraft(e.target.value)}
+                          placeholder="Technical skills (comma separated)"
+                          className="w-full px-3 py-1.5 rounded-lg border border-[#DDD6C7] bg-[#FBF9F4] text-xs"
+                        />
+                        <textarea
+                          rows={2}
+                          value={professionalSkillsDraft}
+                          onChange={(e) => setProfessionalSkillsDraft(e.target.value)}
+                          placeholder="Professional skills (comma separated)"
+                          className="w-full px-3 py-1.5 rounded-lg border border-[#DDD6C7] bg-[#FBF9F4] text-xs"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="submit"
+                            disabled={isSavingSkills}
+                            className="px-3 py-1 rounded-full bg-[#181613] text-[#F5F1E8] text-xs font-semibold cursor-pointer"
+                          >
+                            {isSavingSkills ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingSkills(false)}
+                            className="text-xs text-[#5E584E] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="space-y-2 text-xs text-[#3F3A32] leading-relaxed">
+                        <p>{(founderData.skills?.technical || []).join(' · ')}</p>
+                        <p className="text-[#7A7367]">
+                          {(founderData.skills?.professional || []).join(' · ')}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Minimal Journey */}
+                  <div className="space-y-2.5">
+                    <h2
+                      className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#7A7367]"
+                      style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                    >
+                      {isNy ? 'Ulendo' : 'Journey'}
+                    </h2>
+                    <ul className="space-y-2">
+                      {TIMELINE_ITEMS.map((step) => (
+                        <li key={step.year} className="flex items-baseline gap-3 text-xs">
+                          <span
+                            className="shrink-0 w-14 text-[11px] font-semibold text-[#C84B24]"
+                            style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                          >
+                            {step.year}
+                          </span>
+                          <span className="text-[#3F3A32] leading-snug">
+                            {isNy ? step.labelNy : step.labelEn}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'work' && (
+              <motion.div
+                key="work"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.24 }}
+                className="divide-y divide-[#EDE6D8]"
+              >
+                {WORK_HIGHLIGHTS.map((item, idx) => {
+                  const Icon = item.icon;
+                  return (
+                    <motion.div
+                      key={item.index}
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: idx * 0.06, duration: 0.28 }}
+                      className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-4"
+                    >
+                      <div className="w-8 h-8 rounded-xl bg-[#F5F1E8] border border-[#E2DBCC] text-[#C84B24] flex items-center justify-center shrink-0 mt-0.5">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-baseline gap-2">
+                          <span
+                            className="text-[10px] font-semibold text-[#C84B24]"
+                            style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                          >
+                            {item.index}
+                          </span>
+                          <h3 className="text-sm font-bold text-[#181613]">
+                            {isNy ? item.titleNy : item.titleEn}
+                          </h3>
+                        </div>
+                        <p className="text-xs text-[#5E584E] leading-relaxed">
+                          {isNy ? item.bodyNy : item.bodyEn}
+                        </p>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </motion.div>
+            )}
+
+            {activeTab === 'book' && (
+              <motion.div
+                key="book"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.24 }}
+              >
+                {submittedBooking ? (
+                  <div className="py-4 text-center space-y-3">
+                    <CheckCircle2 className="w-8 h-8 text-[#C84B24] mx-auto" />
+                    <h3
+                      className="text-lg font-bold text-[#181613]"
+                      style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+                    >
+                      {t('booking_success_title', 'Booking request received')}
+                    </h3>
+                    <p className="text-xs text-[#5E584E] max-w-md mx-auto">
+                      Ref <span className="font-mono text-[#181613]">{submittedBooking.id}</span> ·{' '}
+                      {isNy
+                        ? 'John Innocent George adzayankha posachedwa.'
+                        : 'Expect a reply directly from the studio desk.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSubmittedBooking(null)}
+                      className="px-4 py-2 rounded-full border border-[#DDD6C7] text-xs font-semibold text-[#181613] hover:border-[#181613] cursor-pointer"
+                    >
+                      {isNy ? 'Tumizani pempho lina' : 'Send another inquiry'}
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleBookingSubmit} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-[#5E584E]">
+                          {isNy ? 'Ntchito' : 'Service'}
+                        </span>
+                        <select
+                          value={serviceType}
+                          onChange={(e) => setServiceType(e.target.value as BookingServiceType)}
+                          className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        >
+                          {SERVICE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {isNy ? opt.labelNy : opt.labelEn}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-[#5E584E]">
+                          {isNy ? 'Dzina lanu *' : 'Your name *'}
+                        </span>
+                        <input
+                          type="text"
+                          value={clientName}
+                          onChange={(e) => setClientName(e.target.value)}
+                          placeholder="Full name"
+                          className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        />
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-[#5E584E]">
+                          {isNy ? 'Imelo kapena WhatsApp *' : 'Email or WhatsApp *'}
+                        </span>
+                        <input
+                          type="text"
+                          value={contact}
+                          onChange={(e) => setContact(e.target.value)}
+                          placeholder={LEGAL_CONFIG.supportEmail}
+                          className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        />
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-[#5E584E]">
+                          {isNy ? 'Bungwe / Studio' : 'Organization (optional)'}
+                        </span>
+                        <input
+                          type="text"
+                          value={organization}
+                          onChange={(e) => setOrganization(e.target.value)}
+                          placeholder="Label, studio, or brand"
+                          className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        />
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-[#5E584E]">
+                          {isNy ? 'Tsiku' : 'Preferred date (optional)'}
+                        </span>
+                        <input
+                          type="date"
+                          value={preferredDate}
+                          onChange={(e) => setPreferredDate(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        />
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] font-medium text-[#5E584E]">
+                          {isNy ? 'Bajeti' : 'Budget (optional)'}
+                        </span>
+                        <input
+                          type="text"
+                          value={budget}
+                          onChange={(e) => setBudget(e.target.value)}
+                          placeholder="MWK / USD estimate"
+                          className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-medium text-[#5E584E]">
+                        {isNy ? 'Zambiri za ntchito *' : 'Project details *'}
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        placeholder={
+                          isNy
+                            ? 'Fotokozani zomwe mukufuna...'
+                            : 'Share your goals, timeline, or collaboration idea...'
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
+                      />
+                    </label>
+
+                    {formError && <p className="text-xs text-[#C84B24] font-medium">{formError}</p>}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-[#7A7367]">
+                        Desk: {LEGAL_CONFIG.supportEmail}
+                      </span>
+                      <button
+                        type="submit"
+                        disabled={isSubmittingBooking}
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#181613] hover:bg-[#C84B24] text-[#F5F1E8] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {isSubmittingBooking ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isSubmittingBooking
+                            ? t('booking_submitting', 'Sending...')
+                            : t('booking_submit_btn', 'Send inquiry')}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.section>
+
+        {/* Quiet Editorial Footer */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#7A7367]"
+          style={{ fontFamily: "'JetBrains Mono', monospace" }}
+        >
+          <span>© LOWERVIBE Media House · Malawi</span>
+          <span>Official Desk: {LEGAL_CONFIG.supportEmail}</span>
+        </div>
+      </div>
     </div>
   );
 };

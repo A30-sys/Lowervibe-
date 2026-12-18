@@ -916,7 +916,7 @@ function injectFounderOrAboutSeoHtml(
       name: 'Chekerere Community Day Secondary School',
     },
     jobTitle: 'Founder, Owner & Lead Developer',
-    email: 'mailto:odulamw@gmail.com',
+    email: 'mailto:lowervibe@gmail.com',
     url: `${origin}/brownjnr`,
     image: photoImg,
     description: bioText,
@@ -935,7 +935,7 @@ function injectFounderOrAboutSeoHtml(
       'LOWERVIBE Media House is an independent African music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
     logo: { '@type': 'ImageObject', url: logoImg, width: 512, height: 512 },
     image: bannerImg || logoImg,
-    email: 'odulamw@gmail.com',
+    email: 'lowervibe@gmail.com',
     foundingDate: '2025',
     founder: { '@id': personId },
     foundingLocation: { '@type': 'Place', name: 'Nsanje Boma, TA Ngabu, Malawi' },
@@ -948,7 +948,7 @@ function injectFounderOrAboutSeoHtml(
     },
     contactPoint: {
       '@type': 'ContactPoint',
-      email: 'odulamw@gmail.com',
+      email: 'lowervibe@gmail.com',
       contactType: 'Bookings, Press & Creator Support',
       areaServed: ['MW', 'AF', 'Worldwide'],
       availableLanguage: ['English', 'Chichewa'],
@@ -2267,7 +2267,7 @@ function injectGeneralRouteSeoHtml(
       alternateName: 'LOWERVIBE',
       url: `${origin}/`,
       logo: { '@type': 'ImageObject', url: logoImg, width: 512, height: 512 },
-      email: 'odulamw@gmail.com',
+      email: 'lowervibe@gmail.com',
       founder: {
         '@type': 'Person',
         '@id': `${origin}/brownjnr#person`,
@@ -2863,7 +2863,7 @@ function resolveEffectiveSmtpConfig(): ResolvedSmtpConfig | null {
         ? rawFrom
         : user.includes('@')
         ? `LOWERVIBE <${user}>`
-        : 'LOWERVIBE <no-reply@lowervibe.fm>';
+        : 'LOWERVIBE <no-reply@lowervibemusic.web.app>';
     return {
       source: 'env',
       host,
@@ -2889,7 +2889,7 @@ function resolveEmailFromAddress(): string {
   if (rawFrom && !isPlaceholderToken(rawFrom) && /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/.test(rawFrom)) {
     return rawFrom;
   }
-  return 'LOWERVIBE <no-reply@lowervibe.fm>';
+  return 'LOWERVIBE <no-reply@lowervibemusic.web.app>';
 }
 
 function diagnoseSmtpError(err: unknown): string {
@@ -3619,7 +3619,7 @@ async function startServer() {
       }
       const info = (await fallback.transporter.sendMail({
         ...mailPayload,
-        from: 'LOWERVIBE <no-reply@lowervibe.fm>',
+        from: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
       })) as SentInfo;
       const rawPreviewUrl = nodemailer.getTestMessageUrl(info);
       const previewUrl = typeof rawPreviewUrl === 'string' ? rawPreviewUrl : null;
@@ -3840,7 +3840,22 @@ async function startServer() {
           recipientEmail: rawEmail,
           language,
           origin,
-          ctaUrl: '/forgot-password',
+          subject:
+            language === 'ny'
+              ? 'Pempho lobwezeretsa mawu achinsinsi pa LOWERVIBE lalandiridwa'
+              : 'Password reset requested for your LOWERVIBE account',
+          headline:
+            language === 'ny'
+              ? 'Yang’anani imelo ya ulalo wobwezeretsa'
+              : 'Check your inbox for the reset link',
+          bodyParagraphs: [
+            language === 'ny'
+              ? 'Talandira pempho lobwezeretsa mawu achinsinsi a akaunti yanu. Tsegulani imelo yaulalo wa chitetezo (yomwe ili ndi batani la Reset Password) kuti musankhe mawu achinsinsi atsopano.'
+              : 'We received a password reset request for your LOWERVIBE account. Open the separate secure reset link email sent to this inbox to choose a new password.',
+          ],
+          ctaLabel:
+            language === 'ny' ? 'Pitani ku Kulowa' : 'Return to Sign In',
+          ctaUrl: '/login',
         },
       });
 
@@ -4192,7 +4207,7 @@ async function startServer() {
       const pass = rawPass === '__KEEP__' && existingSaved ? existingSaved.pass : rawPass;
       const fromAddress =
         String(body.fromAddress || '').trim() ||
-        (user.includes('@') ? `LOWERVIBE <${user}>` : 'LOWERVIBE <no-reply@lowervibe.fm>');
+        (user.includes('@') ? `LOWERVIBE <${user}>` : 'LOWERVIBE <no-reply@lowervibemusic.web.app>');
 
       if (!host || !host.includes('.') || !/^[a-z0-9.-]+$/i.test(host)) {
         res.status(400).json({ ok: false, error: 'Enter a valid SMTP host (e.g. smtp.gmail.com).' });
@@ -6427,7 +6442,7 @@ async function startServer() {
   const serverVapidKeys = getOrCreateVapidKeys();
   try {
     webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT?.trim() || 'mailto:support@lowervibe.fm',
+      process.env.VAPID_SUBJECT?.trim() || 'mailto:lowervibe@gmail.com',
       serverVapidKeys.publicKey,
       serverVapidKeys.privateKey
     );

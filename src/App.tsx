@@ -21,6 +21,7 @@ import { LegalModals } from './components/LegalModals';
 import { OfflineBanner } from './components/OfflineBanner';
 import { OnboardingModal } from './components/OnboardingModal';
 import { AppUpdateModal } from './components/AppUpdateModal';
+import { PostUpdateGuideModal } from './components/PostUpdateGuideModal';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { PromoSharePayload, ShareModal } from './components/ShareModal';
 import { TrackDetailDrawer } from './components/TrackDetailDrawer';
@@ -44,7 +45,11 @@ import {
   initFirebaseAnalytics,
   trackPageView,
 } from './services/analyticsService';
-import { isVerifiedAdminGoogleSession, PRIMARY_ADMIN_EMAIL } from './services/authService';
+import {
+  fetchMyAssistantAdminRecord,
+  isVerifiedAdminGoogleSession,
+  PRIMARY_ADMIN_EMAIL,
+} from './services/authService';
 import {
   isFirestoreInternalAssertionError,
   recoverFromFirestoreInternalAssertion,
@@ -53,11 +58,12 @@ import { AuthActionView } from './components/auth/AuthActionView';
 import { ApkGoogleAuthBridgeView } from './components/auth/ApkGoogleAuthBridgeView';
 import { sendActivityHeartbeat } from './services/emailService';
 import { recordPlatformEvent } from './services/engagementTrackingService';
-import { Track } from './types';
+import { AssistantAdminInvite, Track } from './types';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { usePinnedPlayerSession } from './utils/playerSessionStore';
 import { setActivePwaManifest } from './utils/pwaManifest';
 import { getAppDownloadShareUrl } from './utils/shareLinks';
+import { DownloadAppView } from './components/views/DownloadAppView';
 import {
   applyAlbumSeoMeta,
   applyArtistSeoMeta,
@@ -225,6 +231,8 @@ function AppContent() {
 
   const [isPlayerMounted, setIsPlayerMounted] = useState(isBottomPlayerActive);
   const [isPlayerExiting, setIsPlayerExiting] = useState(false);
+  const [assistantAdminRecord, setAssistantAdminRecord] = useState<AssistantAdminInvite | null>(null);
+  const [isCheckingAssistantAdmin, setIsCheckingAssistantAdmin] = useState(false);
   const lastPlayerTrackRef = useRef<Track | null>(activeSessionTrack);
   const playerExitTimerRef = useRef<number | null>(null);
   const artistsRef = useRef(artists);
@@ -767,6 +775,35 @@ function AppContent() {
     }
   }, [authReady, currentRoute.route]);
 
+  useEffect(() => {
+    const onAdminRoute = currentRoute.route === 'admin' || currentRoute.route === 'admin_dashboard';
+    if (!onAdminRoute || !authReady || !currentUser) {
+      setAssistantAdminRecord(null);
+      setIsCheckingAssistantAdmin(false);
+      return;
+    }
+    if (
+      currentUser.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL &&
+      isVerifiedAdminGoogleSession()
+    ) {
+      setAssistantAdminRecord(null);
+      setIsCheckingAssistantAdmin(false);
+      return;
+    }
+    let active = true;
+    setIsCheckingAssistantAdmin(true);
+    fetchMyAssistantAdminRecord()
+      .then((rec) => {
+        if (active) setAssistantAdminRecord(rec);
+      })
+      .finally(() => {
+        if (active) setIsCheckingAssistantAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentRoute.route, authReady, currentUser?.id, currentUser?.email]);
+
   if (!authReady) {
     return null;
   }
@@ -788,20 +825,26 @@ function AppContent() {
     return <AdminAccessDeniedView />;
   }
   if (currentRoute.route === 'admin' || currentRoute.route === 'admin_dashboard') {
-    if (
+    const isHeadAdminUser =
       currentUser?.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL &&
-      isVerifiedAdminGoogleSession()
-    ) {
+      isVerifiedAdminGoogleSession();
+    if (isHeadAdminUser || (assistantAdminRecord && assistantAdminRecord.active)) {
       return (
         <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] p-4 sm:p-8 max-w-6xl mx-auto">
           <Suspense fallback={<PageLoader />}>
-            <AdminPortal onBackToExplore={() => navigate('/')} />
+            <AdminPortal
+              onBackToExplore={() => navigate('/')}
+              assistantRecord={isHeadAdminUser ? null : assistantAdminRecord}
+            />
           </Suspense>
         </div>
       );
     }
     if (!currentUser) {
       return <AdminLoginView />;
+    }
+    if (isCheckingAssistantAdmin) {
+      return <PageLoader />;
     }
     return <AdminAccessDeniedView />;
   }
@@ -1201,125 +1244,7 @@ function AppContent() {
 
                   {currentRoute.route === 'thank_you' && <ThankYouView />}
 
-                  {currentRoute.route === 'download' && (
-                    <section className="max-w-2xl mx-auto py-8 sm:py-12 space-y-6">
-                      <div className="rounded-[28px] bg-[var(--surface)] border border-[var(--border-strong)] p-6 sm:p-8 space-y-6 shadow-2xl">
-                        <div className="flex items-center gap-4">
-                          <img
-                            src="/icons/pwa-192x192.png"
-                            alt="LOWERVIBE V.2"
-                            className="w-16 h-16 rounded-2xl object-cover border border-[var(--accent)]/60 shadow-[0_0_24px_rgba(198,255,61,0.2)] shrink-0"
-                          />
-                          <div className="min-w-0 space-y-1">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold">
-                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isNy ? 'Fayilo Yeniyeni ya Android' : 'Official Android Release · v2.3.1'}</span>
-                            </span>
-                            <h1 className="text-xl sm:text-2xl font-extrabold font-heading text-[var(--text)] leading-tight">
-                              LOWERVIBE V.2 Android APK
-                            </h1>
-                            <p className="text-xs text-[var(--text-muted)]">
-                              {isNy
-                                ? 'Nyimbo za offline, lock-screen lyrics, Like & Repeat m’chidziwitso ndi Google Sign-In yosalala.'
-                                : 'Standalone Android app with offline library, synced lock-screen lyrics, Like & Repeat player controls, and seamless Google Sign-In.'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <button
-                            type="button"
-                            onClick={() => window.dispatchEvent(new CustomEvent('lowervibe:open-install-prompt'))}
-                            className="flex-[1.5] min-h-[48px] px-5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-extrabold text-sm flex items-center justify-center gap-2 hover:brightness-95 transition cursor-pointer shadow-lg"
-                          >
-                            <Download className="w-4 h-4 shrink-0" />
-                            <span>{isNy ? 'Tsitsani LOWERVIBE-v2.apk' : 'Download LOWERVIBE-v2.apk'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const shareUrl = getAppDownloadShareUrl();
-                              let shared = false;
-                              if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-                                try {
-                                  await navigator.share({
-                                    title: 'LOWERVIBE V.2 — Android APK',
-                                    text: 'Download the official LOWERVIBE V.2 Android music app:',
-                                    url: shareUrl,
-                                  });
-                                  shared = true;
-                                  void recordPlatformEvent({
-                                    type: 'share',
-                                    channel: 'native_share',
-                                    targetType: 'app',
-                                    targetId: 'lowervibe-v2-apk',
-                                    targetTitle: 'LOWERVIBE V.2 Official Link',
-                                    url: shareUrl,
-                                  });
-                                } catch {}
-                              }
-                              if (!shared) {
-                                try {
-                                  if (navigator.clipboard && window.isSecureContext) {
-                                    await navigator.clipboard.writeText(shareUrl);
-                                    void recordPlatformEvent({
-                                      type: 'share',
-                                      channel: 'copy_link',
-                                      targetType: 'app',
-                                      targetId: 'lowervibe-v2-apk',
-                                      targetTitle: 'LOWERVIBE V.2 Official Link',
-                                      url: shareUrl,
-                                    });
-                                    showToast(
-                                      isNy ? 'Ulalo wa LOWERVIBE wakopedwa' : 'Official LOWERVIBE link copied!',
-                                      'success'
-                                    );
-                                    return;
-                                  }
-                                } catch {}
-                                showToast(shareUrl, 'info');
-                              }
-                            }}
-                            className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text)] font-bold text-xs flex items-center justify-center gap-2 hover:border-[var(--accent)] transition cursor-pointer"
-                          >
-                            <Share2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                            <span>{t('share', 'Share App Link')}</span>
-                          </button>
-                        </div>
-
-                        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-[var(--text-muted)] space-y-1.5">
-                          <div className="font-bold text-amber-400 flex items-center gap-1.5">
-                            <AlertTriangle className="w-4 h-4 shrink-0" />
-                            <span>
-                              {isNy
-                                ? 'Kuti musapeze vuto la "Package conflicts"'
-                                : 'Upgrading from an older test APK?'}
-                            </span>
-                          </div>
-                          <p className="leading-relaxed">
-                            {isNy
-                              ? 'Ngati mudayikapo LOWERVIBE yakale kalekale, chotsani yakaleyo kamodzi yokha musanaike yatsopanoyi. Akaunti yanu ndi playlists zidzakhalabe mosatayika.'
-                              : 'If Android says "App not installed as package conflicts with an existing package", uninstall your older LOWERVIBE icon once before installing LOWERVIBE-v2.apk. Your account and playlists stay safe in the cloud.'}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs text-[var(--text-muted)]">
-                          <span className="inline-flex items-center gap-1.5 font-mono">
-                            <Smartphone className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                            app.web.lowervibemusic.app
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => navigate('/')}
-                            className="font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
-                          >
-                            {isNy ? 'Pitirizani ku Nyimbo →' : 'Browse Music →'}
-                          </button>
-                        </div>
-                      </div>
-                    </section>
-                  )}
+                  {currentRoute.route === 'download' && <DownloadAppView />}
 
                   {currentRoute.route === 'not_found' && <NotFoundView />}
 
@@ -1544,6 +1469,7 @@ export default function App() {
                       <TapFeedbackLayer />
                       <InitialLoader />
                       <AppUpdateModal />
+                      <PostUpdateGuideModal />
                       <PwaInstallPrompt />
                       <LogoutConfirmModal />
                       <AppContent />

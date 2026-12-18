@@ -254,6 +254,19 @@ export function ensureFirestoreNetworkOnline(): void {
   enableNetwork(db).catch(() => {});
 }
 
+export async function waitForFirestoreNetworkOnline(timeoutMs = 2500): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  try {
+    await Promise.race([
+      enableNetwork(db),
+      new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 if (typeof window !== 'undefined') {
   let wasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (wasOffline) {

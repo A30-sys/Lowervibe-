@@ -135,7 +135,7 @@ export const LegalPageView: React.FC<LegalPageViewProps> = ({ docType }) => {
             'LOWERVIBE ndi malo omvera nyimbo za oimba odziyimira okha a ku Malawi ndi mu Africa monse.',
             'Oimba amasunga ufulu wawo 100% wa nyimbo zawo ndi kupeza chiwerengero chenicheni cha omvera.',
             'Omvera amamvera nyimbo mwachangu, kusunga nyimbo popanda intaneti, ndi kupanga mindandanda.',
-            'Tikukhazikika ku LOWERVIBE Media House, Nsanje Boma, TA Ngabu, M1 Road, Malawi, ndipo timalankhulana mwachindunji kudzera pa odulamw@gmail.com.',
+            'Tikukhazikika ku LOWERVIBE Media House, Nsanje Boma, TA Ngabu, M1 Road, Malawi, ndipo timalankhulana mwachindunji kudzera pa lowervibe@gmail.com.',
           ]
         : [
             'LOWERVIBE is an independent African music streaming platform rooted in Malawi and built for creators across Africa.',

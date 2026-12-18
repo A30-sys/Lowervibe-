@@ -6,6 +6,39 @@ export function formatTime(seconds: number): string {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
+/**
+ * Format aggregate listening duration cleanly (e.g. "1 hr 42 min", "18 min", "4 min", "0:45").
+ * Used across queues, collections, and staff panels instead of raw song counts.
+ */
+export function formatTotalDuration(totalSeconds: number, compact = false): string {
+  if (typeof totalSeconds !== 'number' || !Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return compact ? '0 min' : '0 min';
+  }
+  const secs = Math.round(totalSeconds);
+  const hours = Math.floor(secs / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  const remSecs = secs % 60;
+
+  if (hours > 0) {
+    if (mins === 0) return compact ? `${hours}h` : `${hours} hr`;
+    return compact ? `${hours}h ${mins}m` : `${hours} hr ${mins} min`;
+  }
+  if (mins > 0) {
+    return compact ? `${mins}m` : `${mins} min`;
+  }
+  return `0:${remSecs < 10 ? '0' : ''}${remSecs}`;
+}
+
+export function sumTracksDurationSeconds(
+  items: ReadonlyArray<{ durationSeconds?: number; metadata?: { Duration?: number; duration?: number } } | null | undefined>
+): number {
+  let total = 0;
+  for (const item of items) {
+    total += getTrackDurationSeconds(item);
+  }
+  return total;
+}
+
 export function formatNumber(num: number): string {
   if (num >= 1000000) {
     return (num / 1000000).toFixed(1) + 'M';

@@ -618,7 +618,7 @@ export async function fetchAdminAuthEmailTemplates(): Promise<{
         ok: false,
         templates: { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS },
         smtpConfigured: false,
-        fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
+        fromAddress: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
         error: 'Admin sign-in required.',
       };
     }
@@ -637,7 +637,7 @@ export async function fetchAdminAuthEmailTemplates(): Promise<{
         ok: false,
         templates: { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS },
         smtpConfigured: false,
-        fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
+        fromAddress: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
         isStaticHostOffline: res.isStaticHostOffline,
         error: json.error || res.error || 'Could not load auth email templates.',
       };
@@ -646,14 +646,14 @@ export async function fetchAdminAuthEmailTemplates(): Promise<{
       ok: true,
       templates: json.templates,
       smtpConfigured: Boolean(json.smtpConfigured),
-      fromAddress: json.fromAddress || 'LOWERVIBE <no-reply@lowervibe.fm>',
+      fromAddress: json.fromAddress || 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
     };
   } catch (err) {
     return {
       ok: false,
       templates: { ...DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS },
       smtpConfigured: false,
-      fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
+      fromAddress: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
       error: err instanceof Error ? err.message : 'Unable to reach email template endpoint.',
     };
   }
@@ -712,7 +712,7 @@ export async function fetchAdminSmtpSettings(): Promise<AdminSmtpSettingsStatus>
         host: '',
         port: 465,
         userMasked: '',
-        fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
+        fromAddress: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
         error: 'Admin sign-in required.',
       };
     }
@@ -729,7 +729,7 @@ export async function fetchAdminSmtpSettings(): Promise<AdminSmtpSettingsStatus>
         host: '',
         port: 465,
         userMasked: '',
-        fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
+        fromAddress: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
         isStaticHostOffline: res.isStaticHostOffline,
         error: json.error || res.error || 'Unable to load SMTP settings.',
       };
@@ -741,7 +741,7 @@ export async function fetchAdminSmtpSettings(): Promise<AdminSmtpSettingsStatus>
       host: json.host || '',
       port: json.port || 465,
       userMasked: json.userMasked || '',
-      fromAddress: json.fromAddress || 'LOWERVIBE <no-reply@lowervibe.fm>',
+      fromAddress: json.fromAddress || 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
       verifiedAt: json.verifiedAt || null,
       lastError: json.lastError || null,
       lastSuccessAt: json.lastSuccessAt || null,
@@ -755,7 +755,7 @@ export async function fetchAdminSmtpSettings(): Promise<AdminSmtpSettingsStatus>
       host: '',
       port: 465,
       userMasked: '',
-      fromAddress: 'LOWERVIBE <no-reply@lowervibe.fm>',
+      fromAddress: 'LOWERVIBE <no-reply@lowervibemusic.web.app>',
       error: err instanceof Error ? err.message : 'Failed to fetch SMTP settings.',
     };
   }

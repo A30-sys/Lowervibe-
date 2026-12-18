@@ -46,6 +46,7 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  UserPlus,
   Users,
   Volume2,
   X,
@@ -89,6 +90,8 @@ import { useToast } from '../context/ToastContext';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG, LOWERVIBE_ICON_ARTWORK } from '../utils/artworkFallback';
 import {
   AdminConfig,
+  AdminSectionPermission,
+  AssistantAdminInvite,
   BannerVerificationRecord,
   BookingStatus,
   CloudinaryBucketConfig,
@@ -104,8 +107,9 @@ import {
   Track,
   User,
 } from '../types';
-import { formatNumber, formatTime, parseDurationInput } from '../utils/formatters';
+import { formatNumber, formatTime, formatTotalDuration, parseDurationInput, sumTracksDurationSeconds } from '../utils/formatters';
 import { isVerifiedAdminGoogleSession, PRIMARY_ADMIN_EMAIL } from '../services/authService';
+import { AssistantAdminsManager } from './admin/AssistantAdminsManager';
 import {
   extractAudioMetadata,
   ExtractedAudioMetadata,
@@ -177,9 +181,13 @@ import { getAppDownloadShareUrl } from '../utils/shareLinks';
 
 interface AdminPortalProps {
   onBackToExplore: () => void;
+  assistantRecord?: AssistantAdminInvite | null;
 }
 
-export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => {
+export const AdminPortal: React.FC<AdminPortalProps> = ({
+  onBackToExplore,
+  assistantRecord = null,
+}) => {
   const {
     tracks,
     albums,
@@ -238,9 +246,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const { navigate } = useRouter();
   const { showToast } = useToast();
 
+  const isHeadAdmin = Boolean(!assistantRecord && isVerifiedAdminGoogleSession(auth.currentUser));
+  const allowedAssistantPerms = useMemo<Set<AdminSectionPermission>>(() => {
+    if (isHeadAdmin || !assistantRecord) return new Set<AdminSectionPermission>();
+    return new Set(assistantRecord.permissions || []);
+  }, [isHeadAdmin, assistantRecord]);
+
+  const canAccessTab = (
+    tabId:
+      | 'overview'
+      | 'users'
+      | 'applications'
+      | 'catalog'
+      | 'banners'
+      | 'reports'
+      | 'royalties'
+      | 'engagement'
+      | 'support'
+      | 'bookings'
+      | 'audit'
+      | 'settings'
+      | 'team'
+  ): boolean => {
+    if (isHeadAdmin) return true;
+    if (tabId === 'team') return false;
+    return allowedAssistantPerms.has(tabId);
+  };
+
+  const defaultTab = (
+    isHeadAdmin
+      ? 'overview'
+      : assistantRecord?.permissions?.[0] || 'overview'
+  ) as
+    | 'overview'
+    | 'users'
+    | 'applications'
+    | 'catalog'
+    | 'banners'
+    | 'reports'
+    | 'royalties'
+    | 'engagement'
+    | 'support'
+    | 'bookings'
+    | 'audit'
+    | 'settings'
+    | 'team';
+
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'users' | 'applications' | 'catalog' | 'banners' | 'reports' | 'royalties' | 'engagement' | 'support' | 'bookings' | 'audit' | 'settings'
-  >('overview');
+    'overview' | 'users' | 'applications' | 'catalog' | 'banners' | 'reports' | 'royalties' | 'engagement' | 'support' | 'bookings' | 'audit' | 'settings' | 'team'
+  >(defaultTab);
+  const [assistantCount, setAssistantCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!canAccessTab(activeTab)) {
+      setActiveTab(defaultTab);
+    }
+  }, [isHeadAdmin, assistantRecord?.id]);
+
+  const totalCatalogDurationLabel = useMemo(
+    () => formatTotalDuration(sumTracksDurationSeconds(tracks)),
+    [tracks]
+  );
 
   // Firestore Real-time Users, Reports, Engagement Events & Founder Bookings
   const [dbUsers, setDbUsers] = useState<User[]>([]);
@@ -402,7 +468,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
   const [smtpPortInput, setSmtpPortInput] = useState('465');
   const [smtpUserInput, setSmtpUserInput] = useState('');
   const [smtpPassInput, setSmtpPassInput] = useState('');
-  const [smtpFromInput, setSmtpFromInput] = useState('LOWERVIBE <odulamw@gmail.com>');
+  const [smtpFromInput, setSmtpFromInput] = useState('LOWERVIBE <lowervibe@gmail.com>');
   const [isSavingSmtp, setIsSavingSmtp] = useState(false);
   const [isTestingRealSmtp, setIsTestingRealSmtp] = useState(false);
   const [smtpActionFeedback, setSmtpActionFeedback] = useState<{
@@ -418,7 +484,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
   const isVerifiedAdminSession = Boolean(
     isVerifiedAdminGoogleSession(auth.currentUser) && (auth.currentUser?.emailVerified || emailVerified)
-  );
+  ) || Boolean(assistantRecord && assistantRecord.active);
 
   useEffect(() => {
     let active = true;
@@ -1631,14 +1697,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             <span>/administrationside</span>
             <span>·</span>
             <span>
-              Admin: <span className="text-[var(--text)] font-bold">{PRIMARY_ADMIN_EMAIL}</span>
+              {isHeadAdmin ? 'Head Admin: ' : 'Assistant: '}
+              <span className="text-[var(--text)] font-bold">
+                {isHeadAdmin ? PRIMARY_ADMIN_EMAIL : assistantRecord?.email || currentUser?.email}
+              </span>
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-[var(--text)]">
-            LOWERVIBE Administration
+            {isHeadAdmin ? 'LOWERVIBE Administration' : `${assistantRecord?.roleTitle || 'Assistant'} Workspace`}
           </h1>
           <p className="text-xs text-[var(--text-muted)]">
-            Independent administration workspace for users, artist approvals, tracks, moderation, payouts, and platform rules.
+            {isHeadAdmin
+              ? 'Full administration workspace for staff, users, artist approvals, catalog time, moderation, payouts, and platform rules.'
+              : `Scoped assistant workspace assigned by ${PRIMARY_ADMIN_EMAIL}. You have access to your assigned sections only.`}
           </p>
         </div>
 
@@ -1722,11 +1793,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
 
         <div
-          onClick={() => setActiveTab('catalog')}
+          onClick={() => canAccessTab('catalog') && setActiveTab('catalog')}
           className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
         >
-          <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Songs</span>
-          <div className="text-xl font-black text-[var(--text)] tabular-nums">{tracks.length}</div>
+          <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Catalog Time</span>
+          <div className="text-xl font-black text-[var(--text)] tabular-nums">{totalCatalogDurationLabel}</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1">
@@ -1769,7 +1840,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             icon: Users,
           },
           { id: 'applications', label: `Artist Requests (${pendingApplicationsCount})`, icon: FileCheck },
-          { id: 'catalog', label: `Songs (${tracks.length})`, icon: Music },
+          { id: 'catalog', label: `Catalog (${totalCatalogDurationLabel})`, icon: Music },
           { id: 'banners', label: `Banners (${banners.filter((b) => b.active).length})`, icon: Bell },
           { id: 'royalties', label: `Monetization & Payouts (${pendingMonetizationCount + pendingPayoutsCount})`, icon: DollarSign },
           { id: 'engagement', label: `Downloads & Shares (${platformEvents.length})`, icon: Share2 },
@@ -1777,8 +1848,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
           { id: 'support', label: `Support (${openTicketsCount})`, icon: HelpCircle },
           { id: 'bookings', label: `Bookings (${newBookingsCount})`, icon: Calendar },
           { id: 'audit', label: `Activity Log (${auditLogs.length})`, icon: Clock },
+          ...(isHeadAdmin
+            ? [{ id: 'team', label: assistantCount > 0 ? `Assistants (${assistantCount})` : 'Assistants', icon: UserPlus }]
+            : []),
           { id: 'settings', label: 'Settings & Socials', icon: Settings },
-        ].map((tab) => {
+        ]
+          .filter((tab) => canAccessTab(tab.id as any))
+          .map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
@@ -2234,16 +2310,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
             const recipientEmailForPreview = authEmailFirebaseMode
               ? '%EMAIL%'
               : authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
+            const isFirebaseVerifyTab =
+              authEmailFirebaseMode && activeAuthEmailTab === 'otp_verification';
             const renderedAuthEmail = renderLowervibeEmail({
               templateId: activeAuthEmailTab,
               origin,
               recipientName: authEmailFirebaseMode ? 'Listener' : 'Chikumbutso Banda',
               recipientEmail: recipientEmailForPreview,
               eyebrow: draft.eyebrow,
-              subject: draft.subject,
-              headline: draft.headline,
-              bodyParagraphs: [draft.introText],
-              ctaLabel: draft.ctaLabel,
+              subject: isFirebaseVerifyTab ? 'Verify your LOWERVIBE email' : draft.subject,
+              headline: isFirebaseVerifyTab ? 'Verify your LOWERVIBE email' : draft.headline,
+              bodyParagraphs: [
+                isFirebaseVerifyTab
+                  ? 'Tap the secure verification button below to confirm your email address and unlock your LOWERVIBE account.'
+                  : draft.introText,
+              ],
+              ctaLabel: isFirebaseVerifyTab ? 'Verify My Email' : draft.ctaLabel,
               ctaUrl:
                 activeAuthEmailTab === 'welcome_listener'
                   ? '/discover'
@@ -2252,7 +2334,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   : activeAuthEmailTab === 'login_alert'
                   ? '/account'
                   : '/',
-              securityNote: draft.securityNote,
+              securityNote: isFirebaseVerifyTab
+                ? 'This verification link expires automatically and works only once. If you did not create a LOWERVIBE account, you can safely ignore this message.'
+                : draft.securityNote,
               footerNote: draft.footerNote,
               accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
               code: activeAuthEmailTab === 'otp_verification' && !authEmailFirebaseMode ? '482910' : undefined,
@@ -2498,7 +2582,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                           type="text"
                           value={smtpUserInput}
                           onChange={(e) => setSmtpUserInput(e.target.value)}
-                          placeholder={smtpStatus?.userMasked || 'odulamw@gmail.com'}
+                          placeholder={smtpStatus?.userMasked || 'lowervibe@gmail.com'}
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
                       </div>
@@ -2525,7 +2609,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                           type="text"
                           value={smtpFromInput}
                           onChange={(e) => setSmtpFromInput(e.target.value)}
-                          placeholder="LOWERVIBE <odulamw@gmail.com>"
+                          placeholder="LOWERVIBE <lowervibe@gmail.com>"
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
                       </div>
@@ -2819,7 +2903,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             const cfg = authEmailTemplates.otp_verification;
                             const htmlOut = renderLowervibeEmail({
                               templateId: 'otp_verification',
@@ -2834,13 +2918,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               ],
                               ctaLabel: 'Verify My Email',
                               ctaUrl: '/',
-                              securityNote: cfg.securityNote,
+                              securityNote:
+                                'This verification link expires automatically and works only once. If you did not create a LOWERVIBE account, you can safely ignore this message.',
                               footerNote: cfg.footerNote,
                               accentHex: sanitizeHexColor(cfg.accentHex, '#C6FF4A'),
                               firebasePlaceholderMode: true,
                             });
-                            navigator.clipboard?.writeText(htmlOut.html).catch(() => {});
-                            showToast('Copied Email Verification %LINK% HTML for Firebase Console.');
+                            let copied = false;
+                            try {
+                              if (navigator.clipboard && window.isSecureContext) {
+                                await navigator.clipboard.writeText(htmlOut.html);
+                                copied = true;
+                              }
+                            } catch {}
+                            if (!copied) {
+                              try {
+                                const ta = document.createElement('textarea');
+                                ta.value = htmlOut.html;
+                                ta.setAttribute('readonly', '');
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                copied = document.execCommand('copy');
+                                ta.remove();
+                              } catch {}
+                            }
+                            showToast(
+                              copied
+                                ? 'Copied Email Verification %LINK% HTML for Firebase Console.'
+                                : 'Clipboard blocked — use a secure HTTPS browser to copy the HTML.'
+                            );
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/40 hover:border-[var(--accent)] text-[10px] font-bold text-[var(--accent-text)] cursor-pointer"
                         >
@@ -2848,7 +2956,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             const cfg = authEmailTemplates.password_reset;
                             const htmlOut = renderLowervibeEmail({
                               templateId: 'password_reset',
@@ -2866,8 +2974,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                               accentHex: sanitizeHexColor(cfg.accentHex, '#C6FF4A'),
                               firebasePlaceholderMode: true,
                             });
-                            navigator.clipboard?.writeText(htmlOut.html).catch(() => {});
-                            showToast('Copied Password Reset %LINK% HTML for Firebase Console.');
+                            let copied = false;
+                            try {
+                              if (navigator.clipboard && window.isSecureContext) {
+                                await navigator.clipboard.writeText(htmlOut.html);
+                                copied = true;
+                              }
+                            } catch {}
+                            if (!copied) {
+                              try {
+                                const ta = document.createElement('textarea');
+                                ta.value = htmlOut.html;
+                                ta.setAttribute('readonly', '');
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                copied = document.execCommand('copy');
+                                ta.remove();
+                              } catch {}
+                            }
+                            showToast(
+                              copied
+                                ? 'Copied Password Reset %LINK% HTML for Firebase Console.'
+                                : 'Clipboard blocked — use a secure HTTPS browser to copy the HTML.'
+                            );
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-bold text-[var(--text)] cursor-pointer"
                         >
@@ -2875,9 +3006,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(`${origin}/auth/action`).catch(() => {});
-                            showToast(`Copied Action URL: ${origin}/auth/action`);
+                          onClick={async () => {
+                            const actionUrl = `${origin}/auth/action`;
+                            let copied = false;
+                            try {
+                              if (navigator.clipboard && window.isSecureContext) {
+                                await navigator.clipboard.writeText(actionUrl);
+                                copied = true;
+                              }
+                            } catch {}
+                            if (!copied) {
+                              try {
+                                const ta = document.createElement('textarea');
+                                ta.value = actionUrl;
+                                ta.setAttribute('readonly', '');
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                copied = document.execCommand('copy');
+                                ta.remove();
+                              } catch {}
+                            }
+                            showToast(
+                              copied
+                                ? `Copied Action URL: ${actionUrl}`
+                                : `Action URL: ${actionUrl}`
+                            );
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
                         >
@@ -2888,7 +3043,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                     <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
                       <div className="font-bold text-[var(--text)]">3. Configure Gmail &amp; Test Live</div>
                       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                        Also allow <span className="font-mono">{typeof window !== 'undefined' ? window.location.hostname : 'your domain'}</span> under Firebase Authentication → Settings → Authorized domains, then click &ldquo;Send Real Gmail Test&rdquo;.
+                        Allow <span className="font-mono">{typeof window !== 'undefined' ? window.location.hostname : 'lowervibemusic.web.app'}</span> under Firebase Authentication → Settings → Authorized domains. Both <span className="font-mono">verifyEmail</span>, <span className="font-mono">resetPassword</span>, <span className="font-mono">verifyAndChangeEmail</span> &amp; <span className="font-mono">recoverEmail</span> route cleanly through <span className="font-mono">/auth/action</span>.
                       </p>
                     </div>
                   </div>
@@ -3120,11 +3275,34 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(renderedAuthEmail.html).catch(() => {});
-                              setCopiedAuthHtml(true);
-                              setTimeout(() => setCopiedAuthHtml(false), 2000);
-                              showToast('Copied email HTML.');
+                            onClick={async () => {
+                              let copied = false;
+                              try {
+                                if (navigator.clipboard && window.isSecureContext) {
+                                  await navigator.clipboard.writeText(renderedAuthEmail.html);
+                                  copied = true;
+                                }
+                              } catch {}
+                              if (!copied) {
+                                try {
+                                  const ta = document.createElement('textarea');
+                                  ta.value = renderedAuthEmail.html;
+                                  ta.setAttribute('readonly', '');
+                                  ta.style.position = 'fixed';
+                                  ta.style.opacity = '0';
+                                  document.body.appendChild(ta);
+                                  ta.select();
+                                  copied = document.execCommand('copy');
+                                  ta.remove();
+                                } catch {}
+                              }
+                              if (copied) {
+                                setCopiedAuthHtml(true);
+                                setTimeout(() => setCopiedAuthHtml(false), 2000);
+                                showToast('Copied email HTML.');
+                              } else {
+                                showToast('Clipboard blocked — copy from an HTTPS browser tab.');
+                              }
                             }}
                             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
                           >
@@ -3138,27 +3316,57 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
 
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
+                              const isVerify = activeAuthEmailTab === 'otp_verification';
                               const firebaseRendered = renderLowervibeEmail({
                                 templateId: activeAuthEmailTab,
                                 origin,
                                 recipientName: 'Listener',
                                 recipientEmail: '%EMAIL%',
                                 eyebrow: draft.eyebrow,
-                                subject: draft.subject,
-                                headline: draft.headline,
-                                bodyParagraphs: [draft.introText],
-                                ctaLabel: draft.ctaLabel,
+                                subject: isVerify ? 'Verify your LOWERVIBE email' : draft.subject,
+                                headline: isVerify ? 'Verify your LOWERVIBE email' : draft.headline,
+                                bodyParagraphs: [
+                                  isVerify
+                                    ? 'Tap the secure verification button below to confirm your email address and unlock your LOWERVIBE account.'
+                                    : draft.introText,
+                                ],
+                                ctaLabel: isVerify ? 'Verify My Email' : draft.ctaLabel,
                                 ctaUrl: '/',
-                                securityNote: draft.securityNote,
+                                securityNote: isVerify
+                                  ? 'This verification link expires automatically and works only once. If you did not create a LOWERVIBE account, you can safely ignore this message.'
+                                  : draft.securityNote,
                                 footerNote: draft.footerNote,
                                 accentHex: sanitizeHexColor(draft.accentHex, '#C6FF4A'),
                                 firebasePlaceholderMode: true,
                               });
-                              navigator.clipboard?.writeText(firebaseRendered.html).catch(() => {});
-                              setCopiedFirebaseHtml(true);
-                              setTimeout(() => setCopiedFirebaseHtml(false), 2500);
-                              showToast('Copied Firebase Console %LINK% HTML template.');
+                              let copied = false;
+                              try {
+                                if (navigator.clipboard && window.isSecureContext) {
+                                  await navigator.clipboard.writeText(firebaseRendered.html);
+                                  copied = true;
+                                }
+                              } catch {}
+                              if (!copied) {
+                                try {
+                                  const ta = document.createElement('textarea');
+                                  ta.value = firebaseRendered.html;
+                                  ta.setAttribute('readonly', '');
+                                  ta.style.position = 'fixed';
+                                  ta.style.opacity = '0';
+                                  document.body.appendChild(ta);
+                                  ta.select();
+                                  copied = document.execCommand('copy');
+                                  ta.remove();
+                                } catch {}
+                              }
+                              if (copied) {
+                                setCopiedFirebaseHtml(true);
+                                setTimeout(() => setCopiedFirebaseHtml(false), 2500);
+                                showToast('Copied clean Firebase Console %LINK% HTML template.');
+                              } else {
+                                showToast('Clipboard blocked — copy from an HTTPS browser tab.');
+                              }
                             }}
                             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
                           >
@@ -3942,7 +4150,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="text-xs font-bold text-[var(--text)] truncate">{album.title}</div>
                           <div className="text-[11px] text-[var(--text-muted)] truncate">
-                            {album.artistName} · {album.albumType.toUpperCase()} · {album.genre || 'Afro-Fusion'} · {albumTracks.length || album.trackCount || album.trackIds.length} tracks
+                            {album.artistName} · {album.albumType.toUpperCase()} · {album.genre || 'Afro-Fusion'} · {formatTotalDuration(sumTracksDurationSeconds(albumTracks))}
                           </div>
                           <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
                             {albumTracks.length > 0 && (
@@ -4039,7 +4247,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                                 onChange={(e) => setSyncAlbumTrackGenres(e.target.checked)}
                                 className="accent-[var(--accent)]"
                               />
-                              <span>Also update genre on all {albumTracks.length} album songs</span>
+                              <span>Also update genre across this entire release ({formatTotalDuration(sumTracksDurationSeconds(albumTracks))})</span>
                             </label>
                           )}
                           <div className="flex items-center justify-end gap-2">
@@ -6212,6 +6420,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
         </div>
       )}
 
+      {/* HEAD ADMIN ONLY: ASSISTANT ADMINISTRATORS */}
+      {isHeadAdmin && activeTab === 'team' && (
+        <AssistantAdminsManager onInviteCountChange={setAssistantCount} />
+      )}
+
       {/* TAB 10: DOWNLOADS & SHARES ANALYTICS */}
       {activeTab === 'engagement' && (
         <div className="space-y-6">
@@ -6589,7 +6802,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onBackToExplore }) => 
                   setIsUploadModalOpen(false);
                   setAdminUploadMode('single');
                   resetUploadForm();
-                  showToast(`Published album "${album.title}" with ${savedTracks.length} tracks!`);
+                  showToast(`Published album "${album.title}" (${formatTotalDuration(sumTracksDurationSeconds(savedTracks))})!`);
                 }}
                 onCancel={() => {
                   setIsUploadModalOpen(false);

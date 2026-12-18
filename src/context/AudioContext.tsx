@@ -24,6 +24,7 @@ import {
   markFirestoreQuotaExceeded,
   resetFirestoreQuotaCooldown,
   testFirestoreConnection,
+  waitForFirestoreNetworkOnline,
 } from '../services/firebase';
 import { audioEngine } from '../services/audioEngine';
 import {
@@ -1255,10 +1256,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Debounced, size-bounded local cache persistence (prevents synchronous blocking & QuotaExceededError)
   useEffect(() => {
+    const publicOnly = tracks.filter((t) => !isLocalOfflineTrack(t));
+    // Never overwrite a valid cached catalog on disk with an empty array caused by a transient load failure.
+    if (publicOnly.length === 0) return;
     const timer = window.setTimeout(() => {
       safeCacheSnapshotWrite(
         TRACKS_STORAGE_KEY,
-        tracks.filter((t) => !isLocalOfflineTrack(t)),
+        publicOnly,
         100,
         (t) => ({
           ...t,
@@ -1485,7 +1489,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             return added ? dedupeTracksById(Array.from(byId.values())) : prev;
           });
           setIsCatalogLoaded(true);
-        } else if (deviceSnaps.length > 0 || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setIsCatalogLoaded(true);
         }
       } catch {}
@@ -1620,15 +1624,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             getDoc(doc(db, 'config', 'platform')),
           ]);
 
-        // Detect quota exhaustion cleanly without spamming errors
+        // Detect quota exhaustion cleanly without throwing away tracks that already succeeded
         const settledList = [tracksRes, artistsRes, albumsRes, playlistsRes, eventsRes, configRes];
         const quotaHit = settledList.some(
           (res) => res.status === 'rejected' && isQuotaExceededError(res.reason)
         );
         if (quotaHit) {
           markFirestoreQuotaExceeded('catalog');
-          setIsCatalogLoaded(true);
-          return tracksCountRef.current > 0;
         }
 
         let refreshedAny = false;
@@ -1653,32 +1655,84 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
           const { artists: dedupedArtists, idRemap } = dedupeArtistsCatalog(rawArtists);
           artistRemapRef.current = idRemap;
-          setArtists(dedupedArtists);
+          if (dedupedArtists.length > 0 || !artistsRes.value.metadata.fromCache) {
+            setArtists(dedupedArtists);
+          }
         }
 
         if (tracksRes.status === 'fulfilled') {
-          refreshedAny = true;
           const freshTracks = dedupeTracksById(
             tracksRes.value.docs
               .map((d) => mapTrackDoc(d.id, d.data() as Track))
               .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds) && !isLocalOfflineTrack(t))
           );
-          setTracks(freshTracks);
-          setIsCatalogLoaded(true);
-          setCatalogError(null);
-          setCurrentTrack((prev) => {
-            if (!prev) return null;
-            return freshTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
-          });
-          setActiveDetailTrack((prev) => {
-            if (!prev) return null;
-            return freshTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
-          });
-        } else if (tracksRes.status === 'rejected') {
-          setIsCatalogLoaded(true);
-          if (tracksCountRef.current === 0 && !isQuotaExceededError(tracksRes.reason)) {
-            setCatalogError(formatFirebaseError(tracksRes.reason, 'Could not load music catalog'));
+          const isEmptyCacheRead = freshTracks.length === 0 && tracksRes.value.metadata.fromCache;
+          const wouldWipeLoadedCatalog =
+            freshTracks.length === 0 && tracksCountRef.current > 0 && !forceServer;
+
+          if (!isEmptyCacheRead && !wouldWipeLoadedCatalog) {
+            refreshedAny = true;
+            setTracks(freshTracks);
+            setIsCatalogLoaded(true);
+            setCatalogError(null);
+            setCurrentTrack((prev) => {
+              if (!prev) return null;
+              return freshTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
+            });
+            setActiveDetailTrack((prev) => {
+              if (!prev) return null;
+              return freshTracks.find((t) => t.id === prev.id) || (isRemovedDemoTrackRecord(prev) ? null : prev);
+            });
+          } else if (freshTracks.length === 0 && tracksCountRef.current === 0 && !quotaHit) {
+            // Transient empty cache snapshot while online — retry once straight from Firestore server
+            try {
+              await waitForFirestoreNetworkOnline(2000);
+              const retrySnap = await getDocsFromServer(query(collection(db, 'tracks'), limit(150)));
+              const retryTracks = dedupeTracksById(
+                retrySnap.docs
+                  .map((d) => mapTrackDoc(d.id, d.data() as Track))
+                  .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds) && !isLocalOfflineTrack(t))
+              );
+              if (retryTracks.length > 0) {
+                refreshedAny = true;
+                setTracks(retryTracks);
+                setCatalogError(null);
+              }
+            } catch (retryErr) {
+              if (tracksCountRef.current === 0 && !isQuotaExceededError(retryErr)) {
+                setCatalogError(formatFirebaseError(retryErr, 'Could not load music catalog'));
+              }
+            } finally {
+              setIsCatalogLoaded(true);
+            }
+          } else {
+            setIsCatalogLoaded(true);
           }
+        } else if (tracksRes.status === 'rejected') {
+          if (tracksCountRef.current === 0 && !isQuotaExceededError(tracksRes.reason)) {
+            // Retry once after ensuring Firestore network transport is online
+            try {
+              await waitForFirestoreNetworkOnline(2000);
+              const retrySnap = await getDocsFromServer(query(collection(db, 'tracks'), limit(150)));
+              const retryTracks = dedupeTracksById(
+                retrySnap.docs
+                  .map((d) => mapTrackDoc(d.id, d.data() as Track))
+                  .filter((t) => !isRemovedDemoTrackRecord(t, removedArtistIds) && !isLocalOfflineTrack(t))
+              );
+              if (retryTracks.length > 0) {
+                refreshedAny = true;
+                setTracks(retryTracks);
+                setCatalogError(null);
+              } else {
+                setCatalogError(formatFirebaseError(tracksRes.reason, 'Could not load music catalog'));
+              }
+            } catch (retryErr) {
+              if (!isQuotaExceededError(retryErr)) {
+                setCatalogError(formatFirebaseError(retryErr, 'Could not load music catalog'));
+              }
+            }
+          }
+          setIsCatalogLoaded(true);
         }
 
         if (albumsRes.status === 'fulfilled') {
@@ -1790,7 +1844,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     const handleOnline = () => {
-      void syncPublicCatalog();
+      void (async () => {
+        await waitForFirestoreNetworkOnline(2500);
+        await syncPublicCatalog({ forceServer: true });
+      })();
     };
 
     if (typeof document !== 'undefined') {

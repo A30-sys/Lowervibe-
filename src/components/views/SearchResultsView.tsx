@@ -15,7 +15,12 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { Artist, Playlist, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
-import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
+import {
+  formatTime,
+  formatTotalDuration,
+  isLocalOfflineTrack,
+  sumTracksDurationSeconds,
+} from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import {
   artistMatchesTag,
@@ -817,9 +822,13 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                           <div className="text-base font-extrabold text-[var(--text)] truncate">{topResult.item.name}</div>
                           <div className="text-xs text-[var(--text-muted)]">
                             {isNy ? 'Mndandanda' : 'Playlist'} ·{' '}
-                            {t('songs_count_label', `${topResult.item.trackIds.length} songs`, {
-                              count: topResult.item.trackIds.length,
-                            })}
+                            {formatTotalDuration(
+                              sumTracksDurationSeconds(
+                                (topResult.item.trackIds || [])
+                                  .map((id) => publicTracks.find((tr) => tr.id === id))
+                                  .filter((x): x is Track => Boolean(x))
+                              )
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1008,10 +1017,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                             <div className="min-w-0">
                               <div className="text-sm font-bold text-[var(--text)] truncate">{pl.name}</div>
                               <div className="text-xs text-[var(--text-muted)]">
-                                {t('songs_count_label', `${pl.trackIds.length} songs`, {
-                                  count: pl.trackIds.length,
-                                })}{' '}
-                                · {pl.creatorName}
+                                {formatTotalDuration(sumTracksDurationSeconds(resolved))} · {pl.creatorName}
                               </div>
                             </div>
                           </div>

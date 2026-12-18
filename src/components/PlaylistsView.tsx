@@ -24,6 +24,7 @@ import { getOfflineCacheStats } from '../services/audioStorage';
 import { Playlist, Track } from '../types';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../utils/collectionDescriptions';
+import { formatTotalDuration, sumTracksDurationSeconds } from '../utils/formatters';
 import { triggerHaptic } from '../utils/haptics';
 import { TrackRow } from './TrackRow';
 import { CollectionOptionsMenu } from './common/CollectionOptionsMenu';
@@ -544,7 +545,7 @@ export const PlaylistsView: React.FC = () => {
                         {plAnalysis.primaryReason}
                       </p>
                       <div className="flex items-center gap-2 mt-1 text-[10px] font-mono text-[var(--text-muted)] truncate">
-                        <span>{pl.trackIds.length} tracks</span>
+                        <span>{formatTotalDuration(sumTracksDurationSeconds(plTracks))}</span>
                         {pl.genre && <span>· {pl.genre}</span>}
                         {(pl.country || pl.region) && <span>· {pl.country || pl.region}</span>}
                       </div>
@@ -589,8 +590,8 @@ export const PlaylistsView: React.FC = () => {
                           plTracks.forEach((tr) => addToQueue(tr));
                           showToast(
                             isNy
-                              ? `Nyimbo ${plTracks.length} zaikidwa mu queue`
-                              : `Added ${plTracks.length} songs to queue`
+                              ? `${formatTotalDuration(sumTracksDurationSeconds(plTracks))} zaikidwa mu queue`
+                              : `Added ${formatTotalDuration(sumTracksDurationSeconds(plTracks))} to queue`
                           );
                         }}
                         onToggleLike={() => toggleLikePlaylist(pl.id)}
@@ -714,8 +715,8 @@ export const PlaylistsView: React.FC = () => {
                         currentPlTracks.forEach((tr) => addToQueue(tr));
                         showToast(
                           isNy
-                            ? `Nyimbo ${currentPlTracks.length} zaikidwa mu queue`
-                            : `Added ${currentPlTracks.length} songs to queue`
+                            ? `${formatTotalDuration(sumTracksDurationSeconds(currentPlTracks))} zaikidwa mu queue`
+                            : `Added ${formatTotalDuration(sumTracksDurationSeconds(currentPlTracks))} to queue`
                         );
                       }}
                       onToggleLike={() => toggleLikePlaylist(selectedPlaylist.id)}
@@ -749,7 +750,7 @@ export const PlaylistsView: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <ContributingArtworkStrip tracks={currentPlTracks} max={5} />
                       <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
-                        {currentPlTracks.length} tracks · {selectedPlaylist.plays || 0} plays
+                        {formatTotalDuration(sumTracksDurationSeconds(currentPlTracks))} · {selectedPlaylist.plays || 0} plays
                       </span>
                     </div>
                   )}
