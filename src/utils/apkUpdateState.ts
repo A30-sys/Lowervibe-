@@ -13,8 +13,8 @@ const UPDATE_TRIAL_USED_PREFIX = 'lowervibe_update_trial_used_v1_';
 const UPDATE_MANDATORY_PREFIX = 'lowervibe_update_mandatory_v1_';
 const POST_UPDATE_GUIDE_SEEN_KEY = 'lowervibe_post_update_guide_seen_code_v1';
 
-export const CURRENT_WEB_RELEASE_VERSION_CODE = 6;
-export const CURRENT_WEB_RELEASE_VERSION_NAME = '2.3.1';
+export const CURRENT_WEB_RELEASE_VERSION_CODE = 8;
+export const CURRENT_WEB_RELEASE_VERSION_NAME = '2.4.1';
 
 export const UPDATE_STATE_EVENT = 'lowervibe:update-state-changed';
 

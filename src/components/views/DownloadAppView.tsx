@@ -5,9 +5,9 @@ import {
   CheckCircle2,
   Download,
   HardDrive,
-  Heart,
   Mail,
   Music2,
+  Repeat,
   Share2,
   ShieldCheck,
   Smartphone,
@@ -18,6 +18,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { recordPlatformEvent } from '../../services/engagementTrackingService';
+import { CURRENT_WEB_RELEASE_VERSION_NAME } from '../../utils/apkUpdateState';
 import { getAppDownloadShareUrl } from '../../utils/shareLinks';
 
 interface FaqItem {
@@ -145,7 +146,7 @@ export const DownloadAppView: React.FC = () => {
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span>{isNy ? 'Fayilo Yeniyeni ya Android' : 'Official Android Release'}</span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">v2.3.1</span>
+              <span className="tabular-nums">v{CURRENT_WEB_RELEASE_VERSION_NAME}</span>
               <span aria-hidden="true">·</span>
               <span>{isNy ? 'Yaulere' : 'Free'}</span>
             </div>
@@ -154,8 +155,8 @@ export const DownloadAppView: React.FC = () => {
             </h1>
             <p className="text-sm text-[var(--text-muted)] max-w-2xl leading-relaxed">
               {isNy
-                ? 'Stream nyimbo za ku Malawi ndi mu Africa, sungani nyimbo za offline, werengani lyrics pa lock screen, ndipo gwiritsani ntchito Like & Repeat m’chidziwitso cha foni.'
-                : 'Stream independent Malawian and African music offline with synchronized lock-screen lyrics, compact notification controls, fast background alerts, and seamless Google Sign-In.'}
+                ? 'Stream nyimbo za ku Malawi ndi mu Africa, sungani nyimbo za offline, werengani lyrics pa lock screen, ndipo gwiritsani ntchito Repeat, Play/Pause ndi Next m’chidziwitso cha foni.'
+                : 'Stream independent Malawian and African music offline with synchronized lock-screen lyrics, compact Repeat & Play/Pause notification controls, real location detection, and seamless Google Sign-In.'}
             </p>
           </div>
         </div>
@@ -223,11 +224,11 @@ export const DownloadAppView: React.FC = () => {
                 : 'Save releases and play local phone audio privately inside Offline Playing.',
             },
             {
-              icon: Heart,
+              icon: Repeat,
               title: isNy ? 'Lock-Screen Controls' : 'Compact Lock Controls',
               desc: isNy
-                ? 'Like, Repeat, Play/Pause, ndi Next pa chidziwitso cha foni.'
-                : 'Like, Repeat, Play/Pause, and Next controls right on your notification bar.',
+                ? 'Repeat, Play/Pause, ndi Next pa chidziwitso cha foni.'
+                : 'Repeat, Play/Pause, and Next controls right on your notification bar.',
             },
             {
               icon: Bell,

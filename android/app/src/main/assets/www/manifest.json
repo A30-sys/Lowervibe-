@@ -11,6 +11,17 @@
   "theme_color": "#0A0B0A",
   "background_color": "#0A0B0A",
   "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "app.web.lowervibemusic.app",
+      "url": "https://lowervibemusic.web.app/download"
+    },
+    {
+      "platform": "webapp",
+      "url": "https://lowervibemusic.web.app/manifest.json"
+    }
+  ],
   "launch_handler": {
     "client_mode": ["focus-existing", "auto"]
   },

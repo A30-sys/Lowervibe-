@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  Heart,
   Loader2,
   Lock,
   Pause,
@@ -20,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAudio } from '../context/AudioContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
@@ -61,12 +61,6 @@ interface RemoteApkManifest {
 
 type PreviewTab = 'panel' | 'scrubber' | 'alerts';
 
-const PREVIEW_TRACKS = [
-  { title: 'Matawale Sunset', artist: 'Crispy Malawi', durationSec: 214 },
-  { title: 'Nsanje Breeze', artist: 'Lyvwa', durationSec: 188 },
-  { title: 'Warm Lake Sessions', artist: 'LOWER Collective', durationSec: 242 },
-];
-
 const APP_ICON_SRC = '/icons/pwa-192x192.png';
 const SESSION_UPDATE_SNOOZE_KEY = 'lowervibe_apk_update_snoozed_v1';
 
@@ -87,6 +81,7 @@ export function triggerAppUpdateCheckModal(forceOpen = false): void {
 }
 
 export const AppUpdateModal: React.FC = () => {
+  const { tracks, currentTrack } = useAudio();
   const { language } = useLanguage();
   const { currentRoute } = useRouter();
   const { showToast } = useToast();
@@ -127,15 +122,17 @@ export const AppUpdateModal: React.FC = () => {
   const [mandatoryLocked, setMandatoryLocked] = useState(false);
   const [interactionCount, setInteractionCount] = useState(0);
 
-  // Interactive preview controls
-  const [demoTrackIdx, setDemoTrackIdx] = useState(0);
-  const [demoPlaying, setDemoPlaying] = useState(true);
-  const [demoRepeat, setDemoRepeat] = useState<'off' | 'all' | 'one'>('off');
-  const [demoTimeSec, setDemoTimeSec] = useState(64);
-  const [demoOnline, setDemoOnline] = useState(true);
-  const [demoQueuedAlert, setDemoQueuedAlert] = useState<string | null>(null);
-  const [demoDeliveredAlerts, setDemoDeliveredAlerts] = useState<string[]>([
-    'Welcome alert synced live in < 1s',
+  // Live preview controls backed by real catalog tracks
+  const [previewTrackIdx, setPreviewTrackIdx] = useState(0);
+  const [previewPlaying, setPreviewPlaying] = useState(true);
+  const [previewRepeat, setPreviewRepeat] = useState<'off' | 'all' | 'one'>('off');
+  const [previewTimeSec, setPreviewTimeSec] = useState(42);
+  const [previewOnline, setPreviewOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [previewQueuedAlert, setPreviewQueuedAlert] = useState<string | null>(null);
+  const [previewDeliveredAlerts, setPreviewDeliveredAlerts] = useState<string[]>([
+    'Live notification sync ready across online and reconnecting sessions',
   ]);
 
   const checkedOnBootRef = useRef(false);
@@ -148,9 +145,35 @@ export const AppUpdateModal: React.FC = () => {
   const remoteVersionName =
     remoteInfo?.versionName || CURRENT_WEB_RELEASE_VERSION_NAME;
 
-  const currentDemoTrack = useMemo(
-    () => PREVIEW_TRACKS[demoTrackIdx % PREVIEW_TRACKS.length],
-    [demoTrackIdx]
+  const livePreviewTracks = useMemo(() => {
+    const pool = [...(currentTrack ? [currentTrack] : []), ...tracks];
+    const seen = new Set<string>();
+    const unique: Array<{ title: string; artist: string; durationSec: number; coverArt: string }> = [];
+    for (const item of pool) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      unique.push({
+        title: item.title || 'LOWERVIBE Audio',
+        artist: item.artistName || 'LOWERVIBE Media House',
+        durationSec: Math.max(30, Math.round(item.durationSeconds || 180)),
+        coverArt: item.coverArt || APP_ICON_SRC,
+      });
+      if (unique.length >= 6) break;
+    }
+    if (unique.length > 0) return unique;
+    return [
+      {
+        title: 'LOWERVIBE Media Player',
+        artist: 'LOWERVIBE Media House',
+        durationSec: 180,
+        coverArt: APP_ICON_SRC,
+      },
+    ];
+  }, [currentTrack, tracks]);
+
+  const currentPreviewTrack = useMemo(
+    () => livePreviewTracks[previewTrackIdx % livePreviewTracks.length],
+    [livePreviewTracks, previewTrackIdx]
   );
 
   // Auto-open post-update guide if the user just finished upgrading to a newer version
@@ -391,19 +414,19 @@ export const AppUpdateModal: React.FC = () => {
     });
   }, [isNativeApk, isGenuineNewerUpdate]);
 
-  // Smooth live ticker inside the interactive preview sandbox
+  // Smooth live ticker inside the interactive preview panel
   useEffect(() => {
-    if (!isOpen || !previewActive || mandatoryLocked || !demoPlaying) return;
+    if (!isOpen || !previewActive || mandatoryLocked || !previewPlaying) return;
     const timer = window.setInterval(() => {
-      setDemoTimeSec((prev) => {
-        if (prev + 1 >= currentDemoTrack.durationSec) {
+      setPreviewTimeSec((prev) => {
+        if (prev + 1 >= currentPreviewTrack.durationSec) {
           return 0;
         }
         return prev + 1;
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isOpen, previewActive, mandatoryLocked, demoPlaying, currentDemoTrack.durationSec]);
+  }, [isOpen, previewActive, mandatoryLocked, previewPlaying, currentPreviewTrack.durationSec]);
 
   // Block Escape key when mandatory update lock is active
   useEffect(() => {
@@ -620,19 +643,19 @@ export const AppUpdateModal: React.FC = () => {
     setIsOpen(false);
   };
 
-  const handleSimulateOfflineAlert = () => {
+  const handleTestOfflineAlert = () => {
     registerPreviewInteraction();
-    if (demoOnline) {
-      setDemoOnline(false);
+    if (previewOnline) {
+      setPreviewOnline(false);
       const alertText = isNy
         ? 'Admin: Nyimbo yatsopano yafika (yasungidwa popanda intaneti)'
-        : 'Admin Alert: Weekend Mix is live (queued offline)';
-      setDemoQueuedAlert(alertText);
+        : 'Release alert queued while offline for instant reconnect delivery';
+      setPreviewQueuedAlert(alertText);
     } else {
-      setDemoOnline(true);
-      if (demoQueuedAlert) {
-        setDemoDeliveredAlerts((prev) => [demoQueuedAlert, ...prev].slice(0, 3));
-        setDemoQueuedAlert(null);
+      setPreviewOnline(true);
+      if (previewQueuedAlert) {
+        setPreviewDeliveredAlerts((prev) => [previewQueuedAlert, ...prev].slice(0, 3));
+        setPreviewQueuedAlert(null);
       }
     }
   };
@@ -650,10 +673,10 @@ export const AppUpdateModal: React.FC = () => {
     Array.isArray(remoteInfo.releaseNotes) && remoteInfo.releaseNotes.length > 0
       ? remoteInfo.releaseNotes
       : [
-          'Instant Admin alerts with automatic offline-to-online catch-up.',
-          'Packed ❤️ 🔁 ⏯️ ⏭️ notification panel with synced duration scrubber.',
-          'Dedicated Offline Playing section for device-imported songs.',
-          'One-tap background APK updater and verified Google Sign-In.',
+          'Unified v2.4.1 release metadata so update prompts close cleanly once installed.',
+          'Compact Repeat, Play/Pause, and Next notification panel with synced duration scrubber.',
+          'Real device location detection, startup permissions, and offline reminder alerts.',
+          'Auto-generated Made for You playlists and dedicated Offline Playing library.',
         ];
 
   return (
@@ -797,7 +820,7 @@ export const AppUpdateModal: React.FC = () => {
                         : 'text-[#9EA89E] hover:text-white'
                     }`}
                   >
-                    <Heart className="w-3.5 h-3.5 shrink-0" />
+                    <Repeat className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">Notification</span>
                   </button>
                   <button
@@ -838,21 +861,21 @@ export const AppUpdateModal: React.FC = () => {
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <img
-                          src={APP_ICON_SRC}
-                          alt="Track artwork"
+                          src={currentPreviewTrack.coverArt || APP_ICON_SRC}
+                          alt={currentPreviewTrack.title}
                           className="w-11 h-11 rounded-xl object-cover shrink-0 border border-[#2B362B]"
                         />
                         <div className="min-w-0">
                           <div className="text-sm font-bold text-white truncate">
-                            {currentDemoTrack.title}
+                            {currentPreviewTrack.title}
                           </div>
                           <div className="text-xs text-[#9EA89E] truncate">
-                            {currentDemoTrack.artist} · Lock-screen preview
+                            {currentPreviewTrack.artist} · Live notification preview
                           </div>
                         </div>
                       </div>
                       <span className="text-[11px] font-mono text-[#C6FF3D] tabular-nums shrink-0">
-                        {formatClock(demoTimeSec)}
+                        {formatClock(previewTimeSec)}
                       </span>
                     </div>
 
@@ -860,46 +883,46 @@ export const AppUpdateModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
-                          setDemoRepeat((prev) =>
+                          setPreviewRepeat((prev) =>
                             prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'
                           );
                           registerPreviewInteraction();
                         }}
-                        aria-label="Toggle demo repeat"
+                        aria-label="Toggle repeat mode"
                         className={`min-h-[44px] rounded-xl border flex items-center justify-center gap-1.5 transition cursor-pointer text-[11px] font-mono ${
-                          demoRepeat !== 'off'
+                          previewRepeat !== 'off'
                             ? 'bg-[#C6FF3D]/15 border-[#C6FF3D]/50 text-[#C6FF3D]'
                             : 'bg-[#0F140F] border-[#263026] text-[#C6D0C6] hover:text-white'
                         }`}
                       >
-                        {demoRepeat === 'one' ? (
+                        {previewRepeat === 'one' ? (
                           <Repeat1 className="w-4 h-4" />
                         ) : (
                           <Repeat className="w-4 h-4" />
                         )}
                         <span className="capitalize">
-                          {demoRepeat === 'off' ? 'Repeat' : demoRepeat}
+                          {previewRepeat === 'off' ? 'Repeat' : previewRepeat}
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setDemoPlaying((p) => !p);
+                          setPreviewPlaying((p) => !p);
                           registerPreviewInteraction();
                         }}
-                        aria-label="Toggle demo play pause"
+                        aria-label="Toggle play pause"
                         className="min-h-[44px] rounded-xl bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center hover:brightness-95 transition cursor-pointer"
                       >
-                        {demoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                        {previewPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setDemoTrackIdx((p) => (p + 1) % PREVIEW_TRACKS.length);
-                          setDemoTimeSec(0);
+                          setPreviewTrackIdx((p) => (p + 1) % livePreviewTracks.length);
+                          setPreviewTimeSec(0);
                           registerPreviewInteraction();
                         }}
-                        aria-label="Skip demo track"
+                        aria-label="Skip track"
                         className="min-h-[44px] rounded-xl bg-[#0F140F] border border-[#263026] text-[#C6D0C6] hover:text-white flex items-center justify-center transition cursor-pointer"
                       >
                         <SkipForward className="w-4 h-4" />
@@ -912,18 +935,18 @@ export const AppUpdateModal: React.FC = () => {
                 {previewTab === 'scrubber' && (
                   <div className="rounded-2xl bg-[#161C16] border border-[#283328] p-4 space-y-3">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-white">{currentDemoTrack.title}</span>
-                      <span className="font-mono text-[#C6FF3D] tabular-nums">
-                        {formatClock(demoTimeSec)} / {formatClock(currentDemoTrack.durationSec)}
+                      <span className="font-semibold text-white truncate">{currentPreviewTrack.title}</span>
+                      <span className="font-mono text-[#C6FF3D] tabular-nums shrink-0">
+                        {formatClock(previewTimeSec)} / {formatClock(currentPreviewTrack.durationSec)}
                       </span>
                     </div>
                     <input
                       type="range"
                       min={0}
-                      max={currentDemoTrack.durationSec}
-                      value={demoTimeSec}
+                      max={currentPreviewTrack.durationSec}
+                      value={previewTimeSec}
                       onChange={(e) => {
-                        setDemoTimeSec(Number(e.target.value));
+                        setPreviewTimeSec(Number(e.target.value));
                         registerPreviewInteraction();
                       }}
                       aria-label="Preview synced duration line"
@@ -940,28 +963,28 @@ export const AppUpdateModal: React.FC = () => {
                   <div className="rounded-2xl bg-[#161C16] border border-[#283328] p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                        {demoOnline ? (
+                        {previewOnline ? (
                           <Wifi className="w-4 h-4 text-[#C6FF3D]" />
                         ) : (
                           <WifiOff className="w-4 h-4 text-amber-400" />
                         )}
-                        <span>{demoOnline ? 'Device Online' : 'Device Offline (Queued)'}</span>
+                        <span>{previewOnline ? 'Device Online' : 'Offline Queue Check'}</span>
                       </div>
                       <button
                         type="button"
-                        onClick={handleSimulateOfflineAlert}
+                        onClick={handleTestOfflineAlert}
                         className="min-h-[38px] px-3 rounded-xl bg-[#0F140F] border border-[#2E3A2E] text-xs font-semibold text-[#C6FF3D] hover:bg-[#1E271E] transition cursor-pointer"
                       >
-                        {demoOnline ? 'Go Offline & Queue Alert' : 'Reconnect & Deliver Now'}
+                        {previewOnline ? 'Test Offline Queue' : 'Reconnect & Deliver'}
                       </button>
                     </div>
-                    {demoQueuedAlert && (
+                    {previewQueuedAlert && (
                       <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
-                        Pending delivery: {demoQueuedAlert}
+                        Pending delivery: {previewQueuedAlert}
                       </div>
                     )}
                     <ul className="space-y-1.5 text-xs text-[#C6D0C6]">
-                      {demoDeliveredAlerts.map((item, idx) => (
+                      {previewDeliveredAlerts.map((item, idx) => (
                         <li key={idx} className="flex items-center gap-2">
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#C6FF3D] shrink-0" />
                           <span>{item}</span>

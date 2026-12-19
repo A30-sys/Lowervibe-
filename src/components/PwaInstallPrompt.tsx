@@ -153,7 +153,7 @@ export const PwaInstallPrompt: React.FC = () => {
           downloadUrl: '/downloads/lowervibe-v2.apk',
           mode: 'direct',
           sizeBytes: Number(head.headers.get('content-length') || 0) || null,
-          versionLabel: 'v2.3.1',
+          versionLabel: `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
         });
         return;
       }
@@ -172,7 +172,7 @@ export const PwaInstallPrompt: React.FC = () => {
             downloadUrl: '/downloads/lowervibe-v2.manifest.json',
             mode: 'chunked-manifest',
             sizeBytes: typeof manifest.sizeBytes === 'number' ? manifest.sizeBytes : null,
-            versionLabel: manifest.versionName ? `v${manifest.versionName}` : 'v2.3.1',
+            versionLabel: manifest.versionName ? `v${manifest.versionName}` : `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
             manifest,
           });
           return;
@@ -193,7 +193,7 @@ export const PwaInstallPrompt: React.FC = () => {
           sizeBytes: Number(jsonHead.headers.get('content-length') || 0)
             ? Math.round(Number(jsonHead.headers.get('content-length') || 0) * 0.74)
             : null,
-          versionLabel: 'v2.3.1',
+          versionLabel: `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
         });
         return;
       }
@@ -206,7 +206,7 @@ export const PwaInstallPrompt: React.FC = () => {
       downloadUrl: null,
       mode: 'none',
       sizeBytes: null,
-      versionLabel: 'v2.3.1',
+      versionLabel: `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
     });
   }, []);
 
@@ -734,8 +734,8 @@ export const PwaInstallPrompt: React.FC = () => {
 
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
               {isNy
-                ? 'Tsitsani fayilo yeniyeni ya LOWERVIBE V.2 APK pa foni yanu ya Android. Ikugwira ntchito popanda browser, imasunga nyimbo popanda intaneti, ndipo ili ndi lock-screen lyrics, Like & Repeat m’chidziwitso.'
-                : 'Install the official standalone LOWERVIBE V.2 Android APK directly on your phone — works independently of any browser version with built-in offline playback, lock-screen synced lyrics, Like & Repeat notification controls, and device song scanner.'}
+                ? 'Tsitsani fayilo yeniyeni ya LOWERVIBE V.2 APK pa foni yanu ya Android. Ikugwira ntchito popanda browser, imasunga nyimbo popanda intaneti, ndipo ili ndi lock-screen lyrics, Repeat, Play/Pause ndi Next m’chidziwitso.'
+                : 'Install the official standalone LOWERVIBE V.2 Android APK directly on your phone — works independently of any browser version with built-in offline playback, lock-screen synced lyrics, compact Repeat & Play/Pause notification controls, real location detection, and device song scanner.'}
             </p>
 
             <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--text)]">
@@ -745,7 +745,7 @@ export const PwaInstallPrompt: React.FC = () => {
               </div>
               <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
                 <Bell className="w-4 h-4 text-[var(--violet)] shrink-0" />
-                <span>{isNy ? 'Like & Repeat Lockscreen' : 'Lock-Screen Controls'}</span>
+                <span>{isNy ? 'Repeat & Lockscreen' : 'Lock-Screen Controls'}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />

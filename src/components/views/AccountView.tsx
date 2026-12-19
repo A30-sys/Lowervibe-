@@ -87,6 +87,7 @@ import { getShortArtistShareUrl, getTrustedShareOrigin } from '../../utils/share
 import { EqPreset } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
 import { playNotificationSound } from '../../utils/notificationSound';
+import { CURRENT_WEB_RELEASE_VERSION_NAME } from '../../utils/apkUpdateState';
 import {
   DetectedLocation,
   detectRealDeviceLocation,
@@ -2636,8 +2637,8 @@ export const AccountView: React.FC = () => {
                 <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
                   {isNy
-                    ? `Fufuzani Zosintha za APK (v${getInstalledNativeAppVersionName() || '2.3.1'})`
-                    : `Check for App Update (v${getInstalledNativeAppVersionName() || '2.3.1'})`}
+                    ? `Fufuzani Zosintha za APK (v${getInstalledNativeAppVersionName() || CURRENT_WEB_RELEASE_VERSION_NAME})`
+                    : `Check for App Update (v${getInstalledNativeAppVersionName() || CURRENT_WEB_RELEASE_VERSION_NAME})`}
                 </span>
                 <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
               </button>

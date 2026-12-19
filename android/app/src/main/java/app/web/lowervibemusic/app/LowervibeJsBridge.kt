@@ -8,10 +8,10 @@ import android.webkit.JavascriptInterface
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
-    fun getAppVersion(): String = "2.3.2"
+    fun getAppVersion(): String = "2.4.1"
 
     @JavascriptInterface
-    fun getVersionCode(): Int = 7
+    fun getVersionCode(): Int = 8
 
     private fun dispatchServiceIntent(intent: Intent) {
         runCatching {

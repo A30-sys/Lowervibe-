@@ -172,7 +172,7 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.3.2" else stripped
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.4.1" else stripped
     }
 
     private fun resolveExternalBrowserPackage(): String? {

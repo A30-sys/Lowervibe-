@@ -1425,7 +1425,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
           url: `${origin}/download`,
           downloadUrl: `${origin}/download`,
           installUrl: `${origin}/download`,
-          softwareVersion: '2.3.1',
+          softwareVersion: '2.4.1',
           fileFormat: 'application/vnd.android.package-archive',
           description: meta.description,
           image: defaultImage,

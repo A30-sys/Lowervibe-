@@ -428,7 +428,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [artworkRightsChecked, setArtworkRightsChecked] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [isPurgingDemoData, setIsPurgingDemoData] = useState(false);
+  const [isClearingCatalog, setIsClearingCatalog] = useState(false);
   const [firestoreGenres, setFirestoreGenres] = useState<FirestoreGenre[]>([]);
 
   // Notification & Live Update Generator State
@@ -735,8 +735,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handlePurgeAllDemoData = async () => {
-    setIsPurgingDemoData(true);
+  const handleClearCatalog = async () => {
+    setIsClearingCatalog(true);
     try {
       for (const colName of ['tracks', 'artists', 'activities', 'claims']) {
         const snap = await getDocs(collection(db, colName));
@@ -754,7 +754,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     } catch (err: any) {
       showToast(err?.message || 'Could not clear catalog.');
     } finally {
-      setIsPurgingDemoData(false);
+      setIsClearingCatalog(false);
       setConfirmPurgeCatalog(false);
     }
   };
@@ -846,7 +846,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         };
         try {
           await setDoc(doc(db, 'artists', artistId), newArtistObj);
-        } catch {}
+        } catch (artistErr: any) {
+          console.warn('Could not save new artist profile:', artistErr);
+          showToast(
+            artistErr?.message
+              ? `Track continuing, but artist profile could not be saved: ${artistErr.message}`
+              : 'Track continuing, but artist profile could not be saved yet.'
+          );
+        }
       }
 
       const finalGenre = normalizeGenreCategory(uploadGenre.trim() || 'Afro Chillout');
@@ -1062,7 +1069,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           if (!token) return;
           const ctrl = new AbortController();
           const tid = window.setTimeout(() => ctrl.abort(), 3500);
-          await fetch('/api/push/send-broadcast', {
+          const pushRes = await fetch('/api/push/send-broadcast', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -1076,9 +1083,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               artworkUrl: safeArt || '',
             }),
             signal: ctrl.signal,
-          }).catch(() => {});
+          });
           window.clearTimeout(tid);
-        } catch {}
+          if (!pushRes.ok) {
+            console.warn('Web Push broadcast returned non-OK status:', pushRes.status);
+          }
+        } catch (pushErr) {
+          console.warn('Background Web Push fan-out unavailable:', pushErr);
+        }
       })();
 
       setBroadcastTitle('');
@@ -2896,9 +2908,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
-                      <div className="font-bold text-[var(--text)]">2. Paste HTML in Firebase Console</div>
+                      <div className="font-bold text-[var(--text)]">2. Configure Firebase Console Templates</div>
                       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                        Open Firebase Console → Authentication → Templates, switch Email Verification &amp; Password Reset to HTML, paste the <span className="font-mono">%LINK%</span> templates, and set Action URL to <span className="font-mono">{origin}/auth/action</span>.
+                        Open Firebase Console → Authentication → Templates, enter plain text with the <span className="font-mono">%LINK%</span> placeholder (Firebase&apos;s built-in editor does not render full HTML layouts), and set Action URL to <span className="font-mono">{origin}/auth/action</span>. Full styled HTML sends through your connected Gmail SMTP above.
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <button
@@ -4095,11 +4107,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--danger)]/15 border border-[var(--danger)]/40">
                   <button
                     type="button"
-                    onClick={handlePurgeAllDemoData}
-                    disabled={isPurgingDemoData}
+                    onClick={handleClearCatalog}
+                    disabled={isClearingCatalog}
                     className="px-3 py-1.5 rounded-xl bg-[var(--danger)] text-white text-xs font-bold cursor-pointer"
                   >
-                    {isPurgingDemoData ? 'Clearing...' : 'Confirm Clear All'}
+                    {isClearingCatalog ? 'Clearing...' : 'Confirm Clear All'}
                   </button>
                   <button
                     type="button"
@@ -7005,7 +7017,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           try {
                             const text = await file.text();
                             setUploadLyrics(text);
-                          } catch {}
+                          } catch (fileErr) {
+                            console.warn('Could not read lyrics file:', fileErr);
+                            showToast('Could not read that lyrics file. Use UTF-8 .lrc or .txt.');
+                          }
                           e.target.value = '';
                         }}
                       />
