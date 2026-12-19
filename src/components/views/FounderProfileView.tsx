@@ -790,14 +790,7 @@ export const FounderProfileView: React.FC = () => {
                   <strong className="text-[#181613] font-semibold tabular-nums">
                     {totalCatalogDurationLabel}
                   </strong>{' '}
-                  {isNy ? 'nyimbo' : 'audio'}
-                </span>
-                <span className="text-[#CFC6B4]">·</span>
-                <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                  <strong className="text-[#181613] font-semibold tabular-nums">
-                    {publishedAlbumsCount}
-                  </strong>{' '}
-                  {isNy ? 'alubamu' : 'releases'}
+                  {isNy ? 'nyimbo' : 'music runtime'}
                 </span>
                 <span className="text-[#CFC6B4]">·</span>
                 <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>

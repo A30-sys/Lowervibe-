@@ -88,13 +88,27 @@ import { EqPreset } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallback';
 import { playNotificationSound } from '../../utils/notificationSound';
 import {
+  DetectedLocation,
+  detectRealDeviceLocation,
+  getSavedDetectedLocation,
+} from '../../services/locationService';
+import {
+  cancelNativeOfflineReminder,
   getInstalledNativeAppVersionName,
+  getNativeOfflineReminderConfig,
+  getNativePermissionStatus,
   isRunningInsideNativeAndroidApk,
+  NativePermissionStatus,
+  requestAllStartupPermissions,
+  requestLocationPermission,
+  scheduleNativeOfflineReminder,
 } from '../../services/nativeAndroidBridge';
+import { sumTracksDurationSeconds } from '../../utils/formatters';
 import { triggerAppUpdateCheckModal } from '../AppUpdateModal';
 import { triggerPostUpdateGuideModal } from '../../utils/apkUpdateState';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
+import { CatalogRuntimeBadge } from '../common/CatalogRuntimeBadge';
 import { SafeImage } from '../SafeImage';
 
 function maskEmailAddress(email?: string): string {
@@ -259,6 +273,31 @@ export const AccountView: React.FC = () => {
     setSelectedCountry,
     playTrack,
   } = useAudio();
+
+  const [detectedLoc, setDetectedLoc] = useState<DetectedLocation | null>(() =>
+    getSavedDetectedLocation()
+  );
+  const [locBusy, setLocBusy] = useState(false);
+  const [permStatus, setPermStatus] = useState<NativePermissionStatus | null>(() =>
+    isRunningInsideNativeAndroidApk() ? getNativePermissionStatus() : null
+  );
+  const [reminderEnabled, setReminderEnabled] = useState<boolean>(() => {
+    const cfg = getNativeOfflineReminderConfig();
+    return cfg ? cfg.enabled : true;
+  });
+  const [reminderHours, setReminderHours] = useState<number>(() => {
+    const cfg = getNativeOfflineReminderConfig();
+    return cfg ? cfg.delayHours : 6;
+  });
+
+  useEffect(() => {
+    const onLoc = (e: Event) => {
+      const detail = (e as CustomEvent<DetectedLocation>).detail;
+      if (detail?.country) setDetectedLoc(detail);
+    };
+    window.addEventListener('lowervibe:location-updated', onLoc);
+    return () => window.removeEventListener('lowervibe:location-updated', onLoc);
+  }, []);
 
   const {
     fcmStatus,
@@ -2636,6 +2675,157 @@ export const AccountView: React.FC = () => {
         </SettingsGroup>
       </div>
 
+      {/* LOCATION, DEVICE PERMISSIONS & OFFLINE REMINDERS */}
+      <section className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-base font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-[var(--accent-text)]" />
+              <span>{isNy ? 'Malo, Zilolezo & Chikumbutso' : 'Location, Permissions & Offline Reminder'}</span>
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              {isNy
+                ? 'Sinthani malo anu enieni ndi chikumbutso chamnyimbo chopanda intaneti.'
+                : 'Keep your real region accurate, manage APK device access, and set offline listening reminders.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={locBusy}
+            onClick={async () => {
+              setLocBusy(true);
+              try {
+                if (isRunningInsideNativeAndroidApk()) {
+                  requestLocationPermission();
+                }
+                const res = await detectRealDeviceLocation({ forceRefresh: true, timeoutMs: 9000 });
+                if (res) {
+                  setDetectedLoc(res);
+                  if (res.country && res.country !== 'Global') setSelectedCountry(res.country);
+                  showNotice(
+                    isNy ? `Malo apezeka: ${res.displayLabel}` : `Location detected: ${res.displayLabel}`,
+                    'ok'
+                  );
+                } else {
+                  showNotice(
+                    isNy
+                      ? 'Onani GPS ndi chilolezo cha malo pa chipangizo chanu.'
+                      : 'Enable location permission to detect your city and country.',
+                    'ok'
+                  );
+                }
+                if (isRunningInsideNativeAndroidApk()) {
+                  window.setTimeout(() => setPermStatus(getNativePermissionStatus()), 600);
+                }
+              } finally {
+                setLocBusy(false);
+              }
+            }}
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 shrink-0"
+          >
+            <MapPin className={`w-3.5 h-3.5 ${locBusy ? 'animate-pulse' : ''}`} />
+            <span>{locBusy ? (isNy ? 'Ikufufuza...' : 'Detecting...') : (isNy ? 'Pezani Malo Anga' : 'Detect My Location')}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              {isNy ? 'Malo Opezeka' : 'Detected Location'}
+            </div>
+            <div className="text-sm font-bold text-[var(--text)]">
+              {detectedLoc?.displayLabel || editCountry || 'Not detected yet'}
+            </div>
+            {detectedLoc?.latitude !== undefined && detectedLoc?.longitude !== undefined && (
+              <div className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                {detectedLoc.latitude.toFixed(3)}, {detectedLoc.longitude.toFixed(3)} · {detectedLoc.source.replace('_', ' ')}
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                {isNy ? 'Chikumbutso cha Offline' : 'Offline Listening Reminder'}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !reminderEnabled;
+                  setReminderEnabled(next);
+                  if (isRunningInsideNativeAndroidApk()) {
+                    if (next) scheduleNativeOfflineReminder(reminderHours);
+                    else cancelNativeOfflineReminder();
+                  }
+                  showNotice(
+                    next
+                      ? `Reminder scheduled every ${reminderHours}h offline.`
+                      : 'Offline reminders paused.',
+                    'ok'
+                  );
+                }}
+                className={`min-h-[36px] px-3 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                  reminderEnabled
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                    : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)]'
+                }`}
+              >
+                {reminderEnabled ? (isNy ? 'Yayatsidwa' : 'On') : (isNy ? 'Yazimitsidwa' : 'Off')}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[4, 6, 12, 24].map((hrs) => (
+                <button
+                  key={hrs}
+                  type="button"
+                  onClick={() => {
+                    setReminderHours(hrs);
+                    setReminderEnabled(true);
+                    if (isRunningInsideNativeAndroidApk()) {
+                      scheduleNativeOfflineReminder(hrs);
+                    }
+                    showNotice(
+                      isNy
+                        ? `Chikumbutso chidzafika pambuyo pa maola ${hrs}.`
+                        : `Reminder set for ${hrs} hours of inactivity.`,
+                      'ok'
+                    );
+                  }}
+                  className={`min-h-[38px] px-3 rounded-xl text-xs font-mono font-bold transition cursor-pointer ${
+                    reminderEnabled && reminderHours === hrs
+                      ? 'bg-[var(--accent)]/15 border border-[var(--accent)] text-[var(--accent-text)]'
+                      : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {hrs}h
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {isRunningInsideNativeAndroidApk() && (
+          <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
+              <span>Location: <strong className={permStatus?.location ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.location ? 'Allowed' : 'Ask'}</strong></span>
+              <span>Alerts: <strong className={permStatus?.notifications ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.notifications ? 'Allowed' : 'Ask'}</strong></span>
+              <span>Audio: <strong className={permStatus?.audio ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.audio ? 'Allowed' : 'Ask'}</strong></span>
+              <span>Photos/Video: <strong className={permStatus?.images && permStatus?.video ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.images && permStatus?.video ? 'Allowed' : 'Ask'}</strong></span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                requestAllStartupPermissions();
+                window.setTimeout(() => setPermStatus(getNativePermissionStatus()), 800);
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] transition cursor-pointer shrink-0"
+            >
+              {isNy ? 'Funsani Zilolezo' : 'Request All Permissions'}
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* PACKED COMPANY & PLATFORM OVERVIEW CARD */}
       <section className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
@@ -2689,9 +2879,13 @@ export const AccountView: React.FC = () => {
               <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
                 {isNy ? 'Mbiri ya Nyimbo' : 'Platform Catalog'}
               </div>
-              <div className="font-semibold text-[var(--text)] tabular-nums mt-0.5">
-                {tracks.filter((tr) => !tr.isDraft).length} {isNy ? 'nyimbo' : 'songs'} · {artists.length}{' '}
-                {isNy ? 'oimba' : 'artists'}
+              <div className="font-semibold text-[var(--text)] tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+                <CatalogRuntimeBadge
+                  variant="inline"
+                  totalSeconds={sumTracksDurationSeconds(tracks.filter((tr) => !tr.isDraft))}
+                />
+                <span aria-hidden="true">·</span>
+                <span>{artists.length} {isNy ? 'oimba' : 'artists'}</span>
               </div>
             </div>
           </div>

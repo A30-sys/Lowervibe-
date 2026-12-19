@@ -13,8 +13,8 @@ import { pickFreshIntroTrendingTracks, recordIntroTrackId } from '../utils/mixEn
 import { BRAND_LOGO_SRC, LowerVibeLogo } from './brand/LowerVibeLogo';
 import { SafeImage } from './SafeImage';
 
-const OPENING_STAGE_DURATION_MS = 8000;
-const OPENING_STAGE_FAST_DURATION_MS = 8000;
+const OPENING_STAGE_DURATION_MS = 4800;
+const OPENING_STAGE_FAST_DURATION_MS = 3200;
 const SCENE_INDEX_STORAGE_KEY = 'lowervibe_opening_scene_idx_v2';
 
 interface OpeningScenePreset {
@@ -431,9 +431,9 @@ export const InitialLoader: React.FC = () => {
             }`}
           />
 
-          {/* Official LOWERVIBE Brand Logo with Loading Glitch Effect */}
+          {/* Official LOWERVIBE Brand Logo — full unclipped wordmark with smooth warmup reveal */}
           <div
-            className={`relative z-10 w-52 h-16 sm:w-64 sm:h-[74px] rounded-2xl bg-white border border-white/30 shadow-[0_24px_64px_rgba(0,0,0,0.65)] flex items-center justify-center overflow-hidden px-3 animate-lv-beat-in ${
+            className={`relative z-10 w-[min(286px,82vw)] h-[84px] sm:w-[320px] sm:h-[92px] rounded-2xl bg-white border border-white/30 shadow-[0_24px_64px_rgba(0,0,0,0.62)] flex items-center justify-center overflow-hidden px-5 py-2.5 animate-lv-beat-in ${
               !isConstrainedMotion ? 'lv-logo-glitch-wrap' : ''
             }`}
           >
@@ -441,7 +441,7 @@ export const InitialLoader: React.FC = () => {
               src={BRAND_LOGO_SRC}
               alt="LOWERVIBE"
               draggable={false}
-              className={`w-full h-full object-cover object-[50%_52.5%] scale-[1.3] pointer-events-none select-none ${
+              className={`w-full h-full object-contain object-center pointer-events-none select-none ${
                 !isConstrainedMotion ? 'lv-logo-glitch-base' : ''
               }`}
             />
@@ -452,21 +452,21 @@ export const InitialLoader: React.FC = () => {
                   alt=""
                   aria-hidden="true"
                   draggable={false}
-                  className="lv-logo-glitch-a object-cover object-[50%_52.5%] scale-[1.3]"
+                  className="lv-logo-glitch-a object-contain object-center px-5 py-2.5"
                 />
                 <img
                   src={BRAND_LOGO_SRC}
                   alt=""
                   aria-hidden="true"
                   draggable={false}
-                  className="lv-logo-glitch-b object-cover object-[50%_52.5%] scale-[1.3]"
+                  className="lv-logo-glitch-b object-contain object-center px-5 py-2.5"
                 />
               </>
             )}
           </div>
         </div>
 
-        <p className="text-xs sm:text-sm font-semibold tracking-[0.08em] uppercase text-[var(--text-dim)]">
+        <p className="text-xs sm:text-sm font-semibold tracking-[0.06em] text-[var(--text-dim)]">
           {t('intro_tagline', 'Independent African Music')}
         </p>
 

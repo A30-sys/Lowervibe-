@@ -55,6 +55,16 @@ export interface LowervibeAndroidNativeInterface {
   getInAppUpdateState?: () => string;
   startNativeGoogleLogin?: (originUrl: string, nonce: string, isAdminHint: boolean) => void;
   consumePendingGoogleAuthResult?: () => string;
+  requestAllStartupPermissions?: () => void;
+  requestLocationPermission?: () => void;
+  requestMediaUploadPermissions?: (kind?: string) => void;
+  getLastKnownLocation?: () => string;
+  requestDeviceLocation?: () => void;
+  getPermissionStatus?: () => string;
+  recordPlaybackActivity?: () => void;
+  scheduleOfflineReminder?: (delayHours: number) => void;
+  cancelOfflineReminder?: () => void;
+  getOfflineReminderConfig?: () => string;
 }
 
 declare global {
@@ -66,6 +76,7 @@ declare global {
     __lvOnNativeUpdateState?: (payloadJson: string) => void;
     __lvOnNativeGoogleAuthResult?: (payloadJson: string) => void;
     __lvOnNativeNetworkOnline?: () => void;
+    __lvOnNativeLocation?: (payloadJson: string) => void;
   }
 }
 
@@ -500,3 +511,202 @@ export function signInGoogleViaNativeApkBridge(
     }
   });
 }
+
+export interface NativeLocationPayload {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  provider?: string;
+  timestampMs?: number;
+}
+
+export interface NativePermissionStatus {
+  notifications: boolean;
+  location: boolean;
+  audio: boolean;
+  images: boolean;
+  video: boolean;
+}
+
+export interface NativeOfflineReminderConfig {
+  enabled: boolean;
+  delayHours: number;
+  lastActivityMs: number;
+}
+
+export function requestAllStartupPermissions(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.requestAllStartupPermissions;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function requestLocationPermission(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.requestLocationPermission;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function requestMediaUploadPermissions(
+  kind: 'images' | 'video' | 'audio' | 'all' = 'all'
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.requestMediaUploadPermissions;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid, kind);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getNativePermissionStatus(): NativePermissionStatus | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.LowervibeAndroid?.getPermissionStatus?.();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<NativePermissionStatus>;
+    return {
+      notifications: Boolean(parsed.notifications),
+      location: Boolean(parsed.location),
+      audio: Boolean(parsed.audio),
+      images: Boolean(parsed.images),
+      video: Boolean(parsed.video),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getNativeLastKnownLocation(): NativeLocationPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.LowervibeAndroid?.getLastKnownLocation?.();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<NativeLocationPayload>;
+    if (
+      typeof parsed.latitude === 'number' &&
+      typeof parsed.longitude === 'number' &&
+      Number.isFinite(parsed.latitude) &&
+      Number.isFinite(parsed.longitude)
+    ) {
+      return {
+        latitude: parsed.latitude,
+        longitude: parsed.longitude,
+        accuracy: typeof parsed.accuracy === 'number' ? parsed.accuracy : undefined,
+        provider: typeof parsed.provider === 'string' ? parsed.provider : undefined,
+        timestampMs: typeof parsed.timestampMs === 'number' ? parsed.timestampMs : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function requestNativeDeviceLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.requestDeviceLocation;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeNativeLocation(
+  handler: (payload: NativeLocationPayload | null) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prev = window.__lvOnNativeLocation;
+  window.__lvOnNativeLocation = (payloadJson: string) => {
+    try {
+      const parsed = JSON.parse(payloadJson) as Partial<NativeLocationPayload>;
+      if (
+        typeof parsed.latitude === 'number' &&
+        typeof parsed.longitude === 'number' &&
+        Number.isFinite(parsed.latitude) &&
+        Number.isFinite(parsed.longitude)
+      ) {
+        handler({
+          latitude: parsed.latitude,
+          longitude: parsed.longitude,
+          accuracy: typeof parsed.accuracy === 'number' ? parsed.accuracy : undefined,
+          provider: typeof parsed.provider === 'string' ? parsed.provider : undefined,
+          timestampMs: typeof parsed.timestampMs === 'number' ? parsed.timestampMs : undefined,
+        });
+      } else {
+        handler(null);
+      }
+    } catch {
+      handler(null);
+    }
+    prev?.(payloadJson);
+  };
+  return () => {
+    window.__lvOnNativeLocation = prev;
+  };
+}
+
+export function recordNativePlaybackActivity(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.LowervibeAndroid?.recordPlaybackActivity?.();
+  } catch {}
+}
+
+export function scheduleNativeOfflineReminder(delayHours: number = 6): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.scheduleOfflineReminder;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid, delayHours);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function cancelNativeOfflineReminder(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.LowervibeAndroid?.cancelOfflineReminder?.();
+  } catch {}
+}
+
+export function getNativeOfflineReminderConfig(): NativeOfflineReminderConfig | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.LowervibeAndroid?.getOfflineReminderConfig?.();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<NativeOfflineReminderConfig>;
+    return {
+      enabled: Boolean(parsed.enabled),
+      delayHours:
+        typeof parsed.delayHours === 'number' && Number.isFinite(parsed.delayHours)
+          ? parsed.delayHours
+          : 6,
+      lastActivityMs:
+        typeof parsed.lastActivityMs === 'number' && Number.isFinite(parsed.lastActivityMs)
+          ? parsed.lastActivityMs
+          : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+

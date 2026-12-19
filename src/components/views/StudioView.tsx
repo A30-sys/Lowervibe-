@@ -83,12 +83,13 @@ import {
   resolveAutoApproveAtMillis,
   resolveDemoUrlFromApplication,
 } from '../../utils/artistApplicationUtils';
-import { formatTime } from '../../utils/formatters';
+import { formatTime, sumTracksDurationSeconds } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { triggerHaptic } from '../../utils/haptics';
 import { parseLrc } from '../../utils/lrcParser';
 import { isRunningInsideNativeAndroidApk } from '../../services/nativeAndroidBridge';
 import { openPwaInstallPrompt } from '../../utils/pwaManifest';
+import { CatalogRuntimeBadge } from '../common/CatalogRuntimeBadge';
 import { GenreSelectOrCustom } from '../common/GenreSelectOrCustom';
 import { MoodSelectOrCustom } from '../common/MoodSelectOrCustom';
 import { RegionSelect } from '../common/RegionSelect';
@@ -2633,11 +2634,12 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
       {activeTab === 'overview' && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)]">
-              <div className="text-xs text-[var(--text-muted)]">{translate('studio_published_songs')}</div>
-              <div className="text-2xl font-extrabold text-[var(--text)] mt-1 tabular-nums">
-                {publishedTracks.length}
-              </div>
+            <div className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] flex flex-col justify-center">
+              <CatalogRuntimeBadge
+                variant="card"
+                totalSeconds={sumTracksDurationSeconds(publishedTracks)}
+                label={isNy ? 'Nthawi yonse ya nyimbo' : 'Published runtime'}
+              />
             </div>
             <div className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] relative">
               <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">

@@ -198,7 +198,7 @@ export const AlbumPublicPageView: React.FC = () => {
 
   const handleShareAlbum = async () => {
     const shareTitle = `${album.title} (${albumTypeLabel}) by ${album.artistName} — LOWERVIBE`;
-    const shareText = `Stream "${album.title}" (${albumTracks.length} songs) by ${album.artistName} on LOWERVIBE:`;
+    const shareText = `Stream "${album.title}" by ${album.artistName} on LOWERVIBE:`;
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });

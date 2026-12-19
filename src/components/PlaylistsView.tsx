@@ -21,12 +21,15 @@ import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import { matchesLocationFilter } from '../data/regions';
 import { getOfflineCacheStats } from '../services/audioStorage';
+import { getSavedDetectedLocation } from '../services/locationService';
 import { Playlist, Track } from '../types';
 import { DEFAULT_ARTWORK_SVG } from '../utils/artworkFallback';
+import { buildLowervibeAutoPlaylists } from '../utils/autoPlaylists';
 import { analyzeCollectionForDisplay } from '../utils/collectionDescriptions';
 import { formatTotalDuration, sumTracksDurationSeconds } from '../utils/formatters';
 import { triggerHaptic } from '../utils/haptics';
 import { TrackRow } from './TrackRow';
+import { CatalogRuntimeBadge } from './common/CatalogRuntimeBadge';
 import { CollectionOptionsMenu } from './common/CollectionOptionsMenu';
 import { GenreSelectOrCustom } from './common/GenreSelectOrCustom';
 import {
@@ -72,9 +75,26 @@ export const PlaylistsView: React.FC = () => {
     return () => window.removeEventListener('lowervibe:offline-cache-changed', syncCached);
   }, []);
 
-  // Deduplicated live playlists (Firestore public + current user's personal playlists)
+  // Automatic LOWERVIBE curated mixes generated directly from the live catalog
+  const detectedLocation = useMemo(() => getSavedDetectedLocation(), [selectedCountry]);
+  const autoPlaylists = useMemo(
+    () =>
+      buildLowervibeAutoPlaylists({
+        tracks,
+        selectedCountry,
+        detectedCity: detectedLocation?.city,
+        likedTrackIds: currentUser?.likedTrackIds,
+        language,
+      }),
+    [tracks, selectedCountry, detectedLocation?.city, currentUser?.likedTrackIds, language]
+  );
+
+  // Deduplicated live playlists (Auto + Firestore public + current user's personal playlists)
   const allPlaylists: Playlist[] = useMemo(() => {
     const map = new Map<string, Playlist>();
+    autoPlaylists.forEach((entry) => {
+      if (entry.playlist?.id) map.set(entry.playlist.id, entry.playlist);
+    });
     playlists.forEach((p) => {
       if (p?.id) map.set(p.id, p);
     });
@@ -84,7 +104,7 @@ export const PlaylistsView: React.FC = () => {
       }
     });
     return Array.from(map.values());
-  }, [playlists, currentUser?.playlists]);
+  }, [autoPlaylists, playlists, currentUser?.playlists]);
 
   const [locationScope, setLocationScope] = useState<'local' | 'global'>(() =>
     selectedCountry && selectedCountry !== 'Global' ? 'local' : 'global'
@@ -467,12 +487,87 @@ export const PlaylistsView: React.FC = () => {
         </form>
       )}
 
+      {/* LOWERVIBE Auto-Playlists (Built Automatically) */}
+      {autoPlaylists.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold font-heading text-[var(--text)]">
+                {isNy ? 'Mindandanda Yodzipangira ya LOWERVIBE' : 'Made for You · Auto-Playlists'}
+              </h2>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {isNy
+                  ? 'Zimapangidwa zokha kuchokera ku nyimbo za pa LOWERVIBE.'
+                  : 'Created automatically from live releases, genres, and your location.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {autoPlaylists.map((entry) => {
+              const isSelectedAuto = selectedPlaylist?.id === entry.playlist.id;
+              return (
+                <div
+                  key={entry.playlist.id}
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setSelectedPlaylistId(entry.playlist.id);
+                    setIsEditingSelectedDesc(false);
+                  }}
+                  className={`group p-3.5 rounded-2xl border flex items-center gap-3.5 cursor-pointer transition active:scale-[0.99] ${
+                    isSelectedAuto
+                      ? 'bg-[var(--surface-2)] border-[var(--accent)]/60 shadow-sm'
+                      : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)]">
+                    <PlaylistArtworkCollage
+                      tracks={entry.tracks}
+                      alt={entry.playlist.name}
+                      className="w-full h-full"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold truncate">
+                      {entry.tag}
+                    </div>
+                    <h3 className="text-xs sm:text-[13px] font-extrabold font-heading text-[var(--text)] truncate">
+                      {entry.playlist.name}
+                    </h3>
+                    <CatalogRuntimeBadge
+                      variant="inline"
+                      totalSeconds={sumTracksDurationSeconds(entry.tracks)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Play ${entry.playlist.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('confirm');
+                      playTrackList(entry.tracks, 0);
+                      showToast(
+                        isNy ? `Ikuyimba ${entry.playlist.name}` : `Playing ${entry.playlist.name}`,
+                        'success'
+                      );
+                    }}
+                    className="w-11 h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shrink-0 hover:brightness-95 active:scale-95 transition cursor-pointer shadow-sm"
+                  >
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Two column layout: Left playlist cards, Right selected tracks */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Playlists Selector */}
         <div className="space-y-3">
           <h3 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-heading">
-            {isNy ? 'Mindandanda' : 'Playlists'} ({filteredAndSortedPlaylists.length})
+            {isNy ? 'Mindandanda' : 'Playlists'}
           </h3>
 
           {filteredAndSortedPlaylists.length === 0 ? (

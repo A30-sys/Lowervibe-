@@ -109,4 +109,54 @@ class LowervibeJsBridge(private val context: Context) {
     fun consumePendingGoogleAuthResult(): String {
         return (context as? MainActivity)?.consumePendingGoogleAuthResult() ?: ""
     }
+
+    @JavascriptInterface
+    fun requestAllStartupPermissions() {
+        (context as? MainActivity)?.requestAllStartupPermissions()
+    }
+
+    @JavascriptInterface
+    fun requestLocationPermission() {
+        (context as? MainActivity)?.requestLocationPermission()
+    }
+
+    @JavascriptInterface
+    fun requestMediaUploadPermissions(kind: String?) {
+        (context as? MainActivity)?.requestMediaUploadPermissions(kind ?: "all")
+    }
+
+    @JavascriptInterface
+    fun getPermissionStatus(): String {
+        return (context as? MainActivity)?.getPermissionStatusJson() ?: "{}"
+    }
+
+    @JavascriptInterface
+    fun getLastKnownLocation(): String {
+        return (context as? MainActivity)?.getLastKnownLocationJson() ?: ""
+    }
+
+    @JavascriptInterface
+    fun requestDeviceLocation() {
+        (context as? MainActivity)?.requestDeviceLocation()
+    }
+
+    @JavascriptInterface
+    fun recordPlaybackActivity() {
+        LowervibeReminderReceiver.recordActivityAndSchedule(context)
+    }
+
+    @JavascriptInterface
+    fun scheduleOfflineReminder(delayHours: Int) {
+        LowervibeReminderReceiver.schedule(context, delayHours)
+    }
+
+    @JavascriptInterface
+    fun cancelOfflineReminder() {
+        LowervibeReminderReceiver.cancel(context)
+    }
+
+    @JavascriptInterface
+    fun getOfflineReminderConfig(): String {
+        return LowervibeReminderReceiver.getConfigJson(context)
+    }
 }

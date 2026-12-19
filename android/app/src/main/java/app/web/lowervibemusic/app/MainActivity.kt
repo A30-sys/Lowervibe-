@@ -16,6 +16,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -64,6 +67,9 @@ class MainActivity : Activity() {
         private const val REQ_PICK_AUDIO_PERM = 102
         private const val REQ_SCAN_AUDIO_PERM = 103
         private const val REQ_FILE_CHOOSER = 104
+        private const val REQ_STARTUP_ALL_PERMS = 105
+        private const val REQ_LOCATION_PERM = 106
+        private const val REQ_MEDIA_UPLOAD_PERM = 107
     }
 
     private lateinit var rootContainer: FrameLayout
@@ -71,6 +77,8 @@ class MainActivity : Activity() {
     private var splashOverlay: FrameLayout? = null
     private var splashAnimSet: AnimatorSet? = null
     private var splashDismissed = false
+    private var startupPermsRequestedThisLaunch = false
+    private var pendingFileAcceptTypes: Array<String> = emptyArray()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var authPopupDialog: Dialog? = null
     private var authPopupWebView: WebView? = null
@@ -299,6 +307,210 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun hasLocationPermission(): Boolean {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun getPermissionStatusJson(): String {
+        val notifOk = LowervibeNotificationHelper.hasNotificationPermission(applicationContext)
+        val locOk = hasLocationPermission()
+        val audioOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        val imagesOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+        } else {
+            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        val videoOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        return JSONObject().apply {
+            put("notifications", notifOk)
+            put("location", locOk)
+            put("audio", audioOk)
+            put("images", imagesOk)
+            put("video", videoOk)
+        }.toString()
+    }
+
+    fun requestAllStartupPermissions() {
+        runOnUiThread {
+            if (startupPermsRequestedThisLaunch) return@runOnUiThread
+            val missing = ArrayList<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.READ_MEDIA_AUDIO)
+                }
+                if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.READ_MEDIA_IMAGES)
+                }
+                if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.READ_MEDIA_VIDEO)
+                }
+            } else {
+                if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                }
+            }
+            if (!hasLocationPermission()) {
+                missing.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                missing.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            if (missing.isNotEmpty()) {
+                startupPermsRequestedThisLaunch = true
+                runCatching { requestPermissions(missing.distinct().toTypedArray(), REQ_STARTUP_ALL_PERMS) }
+            }
+        }
+    }
+
+    fun requestLocationPermission() {
+        runOnUiThread {
+            if (hasLocationPermission()) {
+                requestDeviceLocation()
+                return@runOnUiThread
+            }
+            runCatching {
+                requestPermissions(
+                    arrayOf(
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ),
+                    REQ_LOCATION_PERM
+                )
+            }
+        }
+    }
+
+    fun requestMediaUploadPermissions(kind: String = "all") {
+        runOnUiThread {
+            val missing = ArrayList<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                when (kind.lowercase()) {
+                    "images" -> missing.add(Manifest.permission.READ_MEDIA_IMAGES)
+                    "video" -> missing.add(Manifest.permission.READ_MEDIA_VIDEO)
+                    "audio" -> missing.add(Manifest.permission.READ_MEDIA_AUDIO)
+                    else -> {
+                        missing.add(Manifest.permission.READ_MEDIA_IMAGES)
+                        missing.add(Manifest.permission.READ_MEDIA_VIDEO)
+                        missing.add(Manifest.permission.READ_MEDIA_AUDIO)
+                    }
+                }
+            } else {
+                missing.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            val toRequest = missing.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (toRequest.isNotEmpty()) {
+                runCatching { requestPermissions(toRequest.toTypedArray(), REQ_MEDIA_UPLOAD_PERM) }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun findBestLastKnownLocation(): Location? {
+        if (!hasLocationPermission()) return null
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        var best: Location? = null
+        val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+        for (provider in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (best == null || loc.accuracy < best.accuracy || loc.time > best.time + 10 * 60 * 1000L) {
+                best = loc
+            }
+        }
+        return best
+    }
+
+    private fun locationToJson(loc: Location): String {
+        return JSONObject().apply {
+            put("latitude", loc.latitude)
+            put("longitude", loc.longitude)
+            put("accuracy", loc.accuracy.toDouble())
+            put("provider", loc.provider.orEmpty())
+            put("timestampMs", loc.time)
+        }.toString()
+    }
+
+    fun getLastKnownLocationJson(): String {
+        return findBestLastKnownLocation()?.let { locationToJson(it) } ?: ""
+    }
+
+    @SuppressLint("MissingPermission")
+    fun requestDeviceLocation() {
+        runOnUiThread {
+            if (!hasLocationPermission()) {
+                safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation('{}');")
+                return@runOnUiThread
+            }
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@runOnUiThread
+            val last = findBestLastKnownLocation()
+            val ageMs = last?.let { System.currentTimeMillis() - it.time } ?: Long.MAX_VALUE
+            if (last != null && ageMs < 15 * 60 * 1000L) {
+                val payload = locationToJson(last)
+                safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
+                return@runOnUiThread
+            }
+
+            val provider = when {
+                runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.NETWORK_PROVIDER
+                runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.GPS_PROVIDER
+                else -> LocationManager.PASSIVE_PROVIDER
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    lm.getCurrentLocation(provider, null, mainExecutor) { loc ->
+                        val resolved = loc ?: findBestLastKnownLocation()
+                        val payload = resolved?.let { locationToJson(it) } ?: "{}"
+                        safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
+                    }
+                }.onFailure {
+                    val payload = last?.let { locationToJson(it) } ?: "{}"
+                    safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
+                }
+            } else {
+                var delivered = false
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        if (delivered) return
+                        delivered = true
+                        runCatching { lm.removeUpdates(this) }
+                        val payload = locationToJson(location)
+                        safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                    override fun onProviderEnabled(provider: String) {}
+                    override fun onProviderDisabled(provider: String) {}
+                }
+                runCatching {
+                    lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                    mainHandler.postDelayed({
+                        if (!delivered) {
+                            delivered = true
+                            runCatching { lm.removeUpdates(listener) }
+                            val payload = findBestLastKnownLocation()?.let { locationToJson(it) } ?: "{}"
+                            safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
+                        }
+                    }, 6000L)
+                }.onFailure {
+                    val payload = last?.let { locationToJson(it) } ?: "{}"
+                    safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
+                }
+            }
+        }
+    }
+
     fun requestAndScanDeviceAudio() {
         runOnUiThread {
             val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -322,7 +534,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
-            REQ_PICK_AUDIO_PERM -> launchAudioFilePicker()
+            REQ_PICK_AUDIO_PERM -> launchSmartFilePicker(pendingFileAcceptTypes)
             REQ_NOTIF_PERM -> {
                 if (granted) {
                     LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
@@ -336,6 +548,23 @@ class MainActivity : Activity() {
                 } else {
                     val js = "window.__lvOnNativeAudioScanDenied && window.__lvOnNativeAudioScanDenied('permission_denied');"
                     safeEvalJs(js)
+                }
+            }
+            REQ_LOCATION_PERM -> {
+                if (hasLocationPermission()) {
+                    requestDeviceLocation()
+                } else {
+                    safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation('{}');")
+                }
+            }
+            REQ_STARTUP_ALL_PERMS -> {
+                if (LowervibeNotificationHelper.hasNotificationPermission(applicationContext)) {
+                    LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
+                    LowervibeNotificationHelper.scheduleBackgroundSync(applicationContext, immediateOnNetwork = true)
+                    LowervibeNotificationHelper.triggerImmediateSyncAsync(applicationContext)
+                }
+                if (hasLocationPermission()) {
+                    requestDeviceLocation()
                 }
             }
         }
@@ -526,18 +755,40 @@ class MainActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun launchAudioFilePicker() {
+    private fun launchSmartFilePicker(acceptTypes: Array<String>) {
+        val cleaned = acceptTypes.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val wantsImage = cleaned.any { it.contains("image") }
+        val wantsVideo = cleaned.any { it.contains("video") }
+        val wantsAudio = cleaned.any { it.contains("audio") || it.contains("mp3") || it.contains("wav") || it.contains("m4a") || it.contains("flac") }
+
+        val primaryType = when {
+            wantsImage && !wantsAudio && !wantsVideo -> "image/*"
+            wantsVideo && !wantsAudio && !wantsImage -> "video/*"
+            wantsAudio && !wantsImage && !wantsVideo -> "audio/*"
+            else -> "*/*"
+        }
+        val chooserTitle = when (primaryType) {
+            "image/*" -> "Choose Photo"
+            "video/*" -> "Choose Video"
+            "audio/*" -> "Choose Songs"
+            else -> "Choose File"
+        }
+
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "audio/*"
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf("audio/mpeg", "audio/mp4", "audio/x-wav", "audio/wav", "audio/flac", "audio/aac", "audio/ogg", "audio/*")
-            )
+            type = primaryType
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, primaryType == "audio/*")
+            if (primaryType == "audio/*") {
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf("audio/mpeg", "audio/mp4", "audio/x-wav", "audio/wav", "audio/flac", "audio/aac", "audio/ogg", "audio/*")
+                )
+            } else if (primaryType == "image/*") {
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/webp", "image/*"))
+            }
         }
         try {
-            startActivityForResult(Intent.createChooser(intent, "Choose Songs"), REQ_FILE_CHOOSER)
+            startActivityForResult(Intent.createChooser(intent, chooserTitle), REQ_FILE_CHOOSER)
         } catch (_: Exception) {
             filePathCallback?.onReceiveValue(null)
             filePathCallback = null
@@ -557,21 +808,26 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#080A08"))
             isClickable = true
             isFocusable = true
+            clipChildren = false
+            clipToPadding = false
         }
 
         val centerStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(28), dp(24), dp(28), dp(24))
             layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
         }
 
         val emblemBox = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(116), dp(116)).apply {
-                bottomMargin = dp(20)
+            layoutParams = LinearLayout.LayoutParams(dp(118), dp(118)).apply {
+                bottomMargin = dp(22)
             }
         }
 
@@ -581,7 +837,7 @@ class MainActivity : Activity() {
                 setColor(Color.TRANSPARENT)
                 setStroke(dp(3), Color.parseColor("#FFC6FF3D"))
             }
-            layoutParams = FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(118), dp(118), Gravity.CENTER)
         }
 
         val innerDisc = FrameLayout(this).apply {
@@ -621,7 +877,7 @@ class MainActivity : Activity() {
             }
             barsRow.addView(bar)
             val anim = ObjectAnimator.ofFloat(bar, View.SCALE_Y, 0.55f, 1.18f).apply {
-                duration = 520L + (index * 85L)
+                duration = 560L + (index * 85L)
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
                 interpolator = AccelerateDecelerateInterpolator()
@@ -635,35 +891,32 @@ class MainActivity : Activity() {
         emblemBox.addView(innerDisc)
 
         val pulseX = ObjectAnimator.ofFloat(outerHalo, View.SCALE_X, 0.94f, 1.07f).apply {
-            duration = 900L
+            duration = 960L
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
             interpolator = AccelerateDecelerateInterpolator()
         }
         val pulseY = ObjectAnimator.ofFloat(outerHalo, View.SCALE_Y, 0.94f, 1.07f).apply {
-            duration = 900L
+            duration = 960L
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.REVERSE
             interpolator = AccelerateDecelerateInterpolator()
         }
 
-        val allSplashAnims = ArrayList<android.animation.Animator>().apply {
-            add(pulseX)
-            add(pulseY)
-            addAll(barAnimators)
-        }
-        splashAnimSet = AnimatorSet().apply {
-            playTogether(allSplashAnims)
-            start()
-        }
-
         val brandLabel = TextView(this).apply {
             text = "LOWERVIBE"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             letterSpacing = 0.14f
             gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(dp(18), 0, dp(18), 0)
+            alpha = 0f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
         val subLabel = TextView(this).apply {
@@ -671,9 +924,37 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#FFC6FF3D"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.18f
+            letterSpacing = 0.16f
             gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, 0)
+            maxLines = 1
+            setPadding(dp(16), dp(8), dp(16), 0)
+            alpha = 0f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val labelFade = ObjectAnimator.ofFloat(brandLabel, View.ALPHA, 0f, 1f).apply {
+            duration = 460L
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val subFade = ObjectAnimator.ofFloat(subLabel, View.ALPHA, 0f, 1f).apply {
+            duration = 540L
+            startDelay = 120L
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+
+        val allSplashAnims = ArrayList<android.animation.Animator>().apply {
+            add(pulseX)
+            add(pulseY)
+            add(labelFade)
+            add(subFade)
+            addAll(barAnimators)
+        }
+        splashAnimSet = AnimatorSet().apply {
+            playTogether(allSplashAnims)
+            start()
         }
 
         centerStack.addView(emblemBox)
@@ -686,15 +967,20 @@ class MainActivity : Activity() {
     private fun dismissSplashOverlay() {
         if (splashDismissed) return
         splashDismissed = true
-        val overlay = splashOverlay ?: return
+        val overlay = splashOverlay
+        if (overlay == null) {
+            mainHandler.postDelayed({ requestAllStartupPermissions() }, 650L)
+            return
+        }
         runOnUiThread {
             overlay.animate()
                 .alpha(0f)
-                .setDuration(260L)
+                .setDuration(320L)
                 .withEndAction {
                     runCatching { splashAnimSet?.cancel() }
                     runCatching { rootContainer.removeView(overlay) }
                     splashOverlay = null
+                    mainHandler.postDelayed({ requestAllStartupPermissions() }, 650L)
                 }
                 .start()
         }
@@ -988,16 +1274,39 @@ class MainActivity : Activity() {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
 
-                val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Manifest.permission.READ_MEDIA_AUDIO
+                val acceptTypes = fileChooserParams?.acceptTypes ?: emptyArray()
+                pendingFileAcceptTypes = acceptTypes
+                val lowered = acceptTypes.joinToString(",").lowercase()
+                val missing = ArrayList<String>()
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    if (lowered.contains("image")) {
+                        if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+                            missing.add(Manifest.permission.READ_MEDIA_IMAGES)
+                        }
+                    }
+                    if (lowered.contains("video")) {
+                        if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
+                            missing.add(Manifest.permission.READ_MEDIA_VIDEO)
+                        }
+                    }
+                    if (lowered.contains("audio") || missing.isEmpty()) {
+                        if (!lowered.contains("image") && !lowered.contains("video")) {
+                            if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                missing.add(Manifest.permission.READ_MEDIA_AUDIO)
+                            }
+                        }
+                    }
                 } else {
-                    Manifest.permission.READ_EXTERNAL_STORAGE
+                    if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                        missing.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    }
                 }
 
-                if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
-                    launchAudioFilePicker()
+                if (missing.isEmpty()) {
+                    launchSmartFilePicker(acceptTypes)
                 } else {
-                    runCatching { requestPermissions(arrayOf(perm), REQ_PICK_AUDIO_PERM) }.onFailure {
+                    runCatching { requestPermissions(missing.distinct().toTypedArray(), REQ_PICK_AUDIO_PERM) }.onFailure {
                         this@MainActivity.filePathCallback?.onReceiveValue(null)
                         this@MainActivity.filePathCallback = null
                     }
@@ -1139,6 +1448,11 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        LowervibeReminderReceiver.restoreAfterBootOrUpdate(applicationContext)
+    }
+
     override fun onResume() {
         super.onResume()
         isUiAlive = true
@@ -1158,6 +1472,8 @@ class MainActivity : Activity() {
         isUiAlive = true
         LowervibeUpdateManager.attachActivity(this)
         LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
+        LowervibeReminderReceiver.ensureReminderChannel(applicationContext)
+        LowervibeReminderReceiver.restoreAfterBootOrUpdate(applicationContext)
         LowervibeNotificationHelper.scheduleBackgroundSync(applicationContext, immediateOnNetwork = true)
         if (isNetworkConnected() && LowervibeNotificationHelper.hasNotificationPermission(applicationContext)) {
             LowervibeNotificationHelper.triggerImmediateSyncAsync(applicationContext)

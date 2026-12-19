@@ -468,8 +468,8 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                             triggerHaptic('confirm');
                             showToast(
                               language === 'ny'
-                                ? `Pulatifomu yakonzedwa · nyimbo ${result.trackCount}`
-                                : `Platform synced · ${result.trackCount} songs ready`,
+                                ? 'Pulatifomu yakonzedwa bwino'
+                                : 'Platform synced · catalog ready',
                               'success'
                             );
                           }

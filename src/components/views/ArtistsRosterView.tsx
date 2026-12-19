@@ -7,9 +7,10 @@ import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
 import { Artist, Track } from '../../types';
 import { DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
-import { formatNumber } from '../../utils/formatters';
+import { formatNumber, getTrackDurationSeconds } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
 import { artistMatchesTag, extractArtistTags, normalizeTagLabel } from '../../utils/tags';
+import { CatalogRuntimeBadge } from '../common/CatalogRuntimeBadge';
 import { VerifiedArtistBadge } from '../common/VerifiedArtistBadge';
 import { SafeImage } from '../SafeImage';
 
@@ -30,16 +31,25 @@ export const ArtistsRosterView: React.FC = () => {
     [tracks]
   );
 
-  // Pre-compute song counts, track lists, and real plays per artist in O(T)
-  const { trackCountById, trackCountByName, totalPlaysById, tracksByArtistId } = useMemo(() => {
+  // Pre-compute track runtime, track lists, and real plays per artist in O(T)
+  const {
+    trackCountById,
+    totalSecondsById,
+    totalSecondsByName,
+    totalPlaysById,
+    tracksByArtistId,
+  } = useMemo(() => {
     const byId = new Map<string, number>();
-    const byName = new Map<string, number>();
+    const secsById = new Map<string, number>();
+    const secsByName = new Map<string, number>();
     const playsById = new Map<string, number>();
     const tracksMap = new Map<string, Track[]>();
 
     for (const tr of publicTracks) {
+      const dur = getTrackDurationSeconds(tr);
       if (tr.artistId) {
         byId.set(tr.artistId, (byId.get(tr.artistId) || 0) + 1);
+        secsById.set(tr.artistId, (secsById.get(tr.artistId) || 0) + dur);
         playsById.set(tr.artistId, (playsById.get(tr.artistId) || 0) + (tr.plays || 0));
         const list = tracksMap.get(tr.artistId) || [];
         list.push(tr);
@@ -47,12 +57,13 @@ export const ArtistsRosterView: React.FC = () => {
       }
       const lowerName = (tr.artistName || '').trim().toLowerCase();
       if (lowerName) {
-        byName.set(lowerName, (byName.get(lowerName) || 0) + 1);
+        secsByName.set(lowerName, (secsByName.get(lowerName) || 0) + dur);
       }
     }
     return {
       trackCountById: byId,
-      trackCountByName: byName,
+      totalSecondsById: secsById,
+      totalSecondsByName: secsByName,
       totalPlaysById: playsById,
       tracksByArtistId: tracksMap,
     };
@@ -244,9 +255,9 @@ export const ArtistsRosterView: React.FC = () => {
             const artistLikes = Array.isArray(artist.likedByUserIds)
               ? new Set(artist.likedByUserIds.filter(Boolean)).size
               : artist.likesCount || 0;
-            const artistTrackCount = Math.max(
-              trackCountById.get(artist.id) || 0,
-              trackCountByName.get((artist.name || '').trim().toLowerCase()) || 0
+            const artistTotalSeconds = Math.max(
+              totalSecondsById.get(artist.id) || 0,
+              totalSecondsByName.get((artist.name || '').trim().toLowerCase()) || 0
             );
 
             return (
@@ -346,13 +357,18 @@ export const ArtistsRosterView: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between gap-2">
-                  <div className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
-                    <span className="text-[var(--text)] font-bold">{artistTrackCount}</span>{' '}
-                    {isNy ? 'nyimbo' : artistTrackCount === 1 ? 'song' : 'songs'} ·{' '}
-                    <span className="text-[var(--text)] font-bold">
-                      {formatNumber(artist.followersCount || 0)}
-                    </span>{' '}
-                    {t('followers', 'followers')}
+                  <div className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums flex items-center gap-1.5 flex-wrap min-w-0">
+                    <CatalogRuntimeBadge
+                      variant="inline"
+                      totalSeconds={artistTotalSeconds}
+                    />
+                    <span aria-hidden="true">·</span>
+                    <span className="whitespace-nowrap">
+                      <span className="text-[var(--text)] font-bold">
+                        {formatNumber(artist.followersCount || 0)}
+                      </span>{' '}
+                      {t('followers', 'followers')}
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">

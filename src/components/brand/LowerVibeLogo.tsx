@@ -9,8 +9,7 @@ interface LowerVibeLogoProps {
   onClick?: () => void;
 }
 
-export const BRAND_LOGO_SRC =
-  '/assets/aistudio/hf_20261027_065809_f2446c35-920d-4d5a-a97a-dcfad0262ef1_802ab9c5.png';
+export const BRAND_LOGO_SRC = '/assets/lowervibe-wordmark.png';
 
 export const LowerVibeMark: React.FC<{
   className?: string;
@@ -102,10 +101,10 @@ export const LowerVibeLogo: React.FC<LowerVibeLogoProps> = ({
   onClick,
 }) => {
   const frameSizes: Record<NonNullable<LowerVibeLogoProps['size']>, string> = {
-    sm: 'h-7 w-[112px] px-1.5 rounded-lg',
-    md: 'h-8 sm:h-9 w-[126px] sm:w-[144px] px-2 rounded-xl',
-    lg: 'h-12 w-[196px] px-2.5 rounded-2xl',
-    hero: 'h-16 sm:h-20 w-[260px] sm:w-[320px] px-3 rounded-2xl',
+    sm: 'h-7 w-[118px] px-2.5 py-1 rounded-lg',
+    md: 'h-9 sm:h-10 w-[142px] sm:w-[158px] px-3 py-1.5 rounded-xl',
+    lg: 'h-14 w-[224px] px-4 py-2 rounded-2xl',
+    hero: 'h-20 sm:h-24 w-[min(320px,84vw)] px-5 py-2.5 rounded-2xl',
   };
 
   return (
@@ -123,7 +122,7 @@ export const LowerVibeLogo: React.FC<LowerVibeLogoProps> = ({
           src={BRAND_LOGO_SRC}
           alt="LOWERVIBE"
           draggable={false}
-          className={`w-full h-full object-cover object-[50%_52.5%] scale-[1.32] pointer-events-none select-none ${
+          className={`w-full h-full object-contain object-center pointer-events-none select-none ${
             isGlitching ? 'lv-logo-glitch-base' : ''
           }`}
         />
@@ -134,14 +133,14 @@ export const LowerVibeLogo: React.FC<LowerVibeLogoProps> = ({
               alt=""
               aria-hidden="true"
               draggable={false}
-              className="lv-logo-glitch-a object-cover object-[50%_52.5%] scale-[1.32]"
+              className="lv-logo-glitch-a object-contain object-center"
             />
             <img
               src={BRAND_LOGO_SRC}
               alt=""
               aria-hidden="true"
               draggable={false}
-              className="lv-logo-glitch-b object-cover object-[50%_52.5%] scale-[1.32]"
+              className="lv-logo-glitch-b object-contain object-center"
             />
           </>
         )}

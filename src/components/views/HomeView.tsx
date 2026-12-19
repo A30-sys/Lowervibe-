@@ -9,6 +9,7 @@ import {
   Info,
   ListMusic,
   Loader2,
+  MapPin,
   Music2,
   Pause,
   Play,
@@ -30,6 +31,11 @@ import { matchesLocationFilter } from '../../data/regions';
 import { useDayNightCadence } from '../../hooks/useDayNightCadence';
 import { useLongPress } from '../../hooks/useLongPress';
 import { usePlatformSync } from '../../hooks/usePlatformSync';
+import {
+  DetectedLocation,
+  detectRealDeviceLocation,
+  getSavedDetectedLocation,
+} from '../../services/locationService';
 import { Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
@@ -350,9 +356,53 @@ export const HomeView: React.FC<HomeViewProps> = ({
     downloadTrackBatch,
     removeTracksOfflineBatch,
     selectedCountry,
+    setSelectedCountry,
     visitSeed: audioVisitSeed,
     refreshVisitMix,
   } = useAudio();
+  const [detectedLocation, setDetectedLocation] = useState<DetectedLocation | null>(() =>
+    getSavedDetectedLocation()
+  );
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
+
+  useEffect(() => {
+    const onLocUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<DetectedLocation>).detail;
+      if (detail?.country) setDetectedLocation(detail);
+    };
+    window.addEventListener('lowervibe:location-updated', onLocUpdate);
+    return () => window.removeEventListener('lowervibe:location-updated', onLocUpdate);
+  }, []);
+
+  const handleRefreshLocation = async () => {
+    if (isDetectingLocation) return;
+    triggerHaptic('tap');
+    setIsDetectingLocation(true);
+    try {
+      const found = await detectRealDeviceLocation({ forceRefresh: true, timeoutMs: 9000 });
+      if (found) {
+        setDetectedLocation(found);
+        if (found.country && found.country !== 'Global') {
+          setSelectedCountry(found.country);
+        }
+        showToast(
+          language === 'ny'
+            ? `Malo anu apezeka: ${found.displayLabel}`
+            : `Location updated: ${found.displayLabel}`,
+          'success'
+        );
+      } else {
+        showToast(
+          language === 'ny'
+            ? 'Talephera kupeza malo. Onani GPS kapena chilolezo cha malo.'
+            : 'Could not detect GPS location. Check location permission.',
+          'info'
+        );
+      }
+    } finally {
+      setIsDetectingLocation(false);
+    }
+  };
   const { isOnline } = useOfflineQueue();
   const { currentUser, toggleFollowArtist } = useAuth();
   const { language, t } = useLanguage();
@@ -1013,12 +1063,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-[var(--text)]">
               {getLocalizedGreeting(language, currentUser?.name)}
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-              {t('music_feed_for', 'Music feed for {country}', {
-                country: selectedCountry || 'Africa',
-              })}
-              {activityParts.length > 0 ? ` · ${activityParts.join(' · ')}` : ''}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[var(--text-muted)]">
+              <button
+                type="button"
+                onClick={handleRefreshLocation}
+                disabled={isDetectingLocation}
+                className="inline-flex items-center gap-1.5 min-h-[34px] text-left hover:text-[var(--accent-text)] transition cursor-pointer disabled:opacity-70"
+                title={language === 'ny' ? 'Sinthani malo anu' : 'Detect my real location'}
+              >
+                <MapPin className={`w-3.5 h-3.5 text-[var(--accent-text)] shrink-0 ${isDetectingLocation ? 'animate-pulse' : ''}`} />
+                <span className="font-semibold text-[var(--text)]">
+                  {detectedLocation?.displayLabel || selectedCountry || 'Africa'}
+                </span>
+              </button>
+              {activityParts.length > 0 && (
+                <span>· {activityParts.join(' · ')}</span>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">

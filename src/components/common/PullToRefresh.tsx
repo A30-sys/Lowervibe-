@@ -323,8 +323,8 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({ children, disabled
       const count = lastResultSummary?.trackCount ?? 0;
       if (count > 0) {
         return isNy
-          ? `Nyimbo ${count} · nyimbo ikupitilira`
-          : `${count} songs synced · audio unbroken`;
+          ? 'Zonse zakonzedwa · nyimbo ikupitilira'
+          : 'Catalog synced · audio unbroken';
       }
       return isNy ? 'Zonse zasinthidwa bwino' : 'Everything up to date';
     }

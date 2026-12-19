@@ -2,8 +2,8 @@ import {
   ArrowRight,
   Bell,
   CheckCircle2,
-  Heart,
   ListMusic,
+  Repeat,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -35,12 +35,12 @@ const GUIDE_STEPS: GuideStep[] = [
     title: 'Packed Lock-Screen Player',
     titleNy: 'Player ya pa Chidziwitso',
     summary:
-      'Your device notification panel now shows Like, Repeat, Play/Pause, and Next right alongside a live synced duration bar.',
+      'Your device notification panel now shows Repeat, Play/Pause, and Next right alongside a live synced duration bar.',
     summaryNy:
-      'Chidziwitso cha pa foni tsopano chili ndi Like, Repeat, Play/Pause ndi Next pamodzi ndi mzere wa nthawi woyenda bwino.',
-    tip: 'Play any song and pull down your notification shade to try it instantly.',
-    tipNy: 'Imbani nyimbo iliyonse ndikuwona pa chidziwitso cha foni yanu.',
-    Icon: Heart,
+      'Chidziwitso cha pa foni tsopano chili ndi Repeat, Play/Pause ndi Next pamodzi ndi mzere wa nthawi woyenda bwino.',
+    tip: 'Play any song and pull down your notification shade to try Repeat mode instantly.',
+    tipNy: 'Imbani nyimbo iliyonse ndikuwona Repeat pa chidziwitso cha foni yanu.',
+    Icon: Repeat,
   },
   {
     title: 'Instant Offline-Ready Admin Alerts',

@@ -130,7 +130,6 @@ export const AppUpdateModal: React.FC = () => {
   // Interactive preview controls
   const [demoTrackIdx, setDemoTrackIdx] = useState(0);
   const [demoPlaying, setDemoPlaying] = useState(true);
-  const [demoLiked, setDemoLiked] = useState(false);
   const [demoRepeat, setDemoRepeat] = useState<'off' | 'all' | 'one'>('off');
   const [demoTimeSec, setDemoTimeSec] = useState(64);
   const [demoOnline, setDemoOnline] = useState(true);
@@ -857,22 +856,7 @@ export const AppUpdateModal: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDemoLiked((p) => !p);
-                          registerPreviewInteraction();
-                        }}
-                        aria-label="Toggle demo like"
-                        className={`min-h-[44px] rounded-xl border flex items-center justify-center transition cursor-pointer ${
-                          demoLiked
-                            ? 'bg-rose-500/15 border-rose-500/50 text-rose-400'
-                            : 'bg-[#0F140F] border-[#263026] text-[#C6D0C6] hover:text-white'
-                        }`}
-                      >
-                        <Heart className={`w-4 h-4 ${demoLiked ? 'fill-current' : ''}`} />
-                      </button>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -882,7 +866,7 @@ export const AppUpdateModal: React.FC = () => {
                           registerPreviewInteraction();
                         }}
                         aria-label="Toggle demo repeat"
-                        className={`min-h-[44px] rounded-xl border flex items-center justify-center gap-1 transition cursor-pointer text-[11px] font-mono ${
+                        className={`min-h-[44px] rounded-xl border flex items-center justify-center gap-1.5 transition cursor-pointer text-[11px] font-mono ${
                           demoRepeat !== 'off'
                             ? 'bg-[#C6FF3D]/15 border-[#C6FF3D]/50 text-[#C6FF3D]'
                             : 'bg-[#0F140F] border-[#263026] text-[#C6D0C6] hover:text-white'
@@ -893,6 +877,9 @@ export const AppUpdateModal: React.FC = () => {
                         ) : (
                           <Repeat className="w-4 h-4" />
                         )}
+                        <span className="capitalize">
+                          {demoRepeat === 'off' ? 'Repeat' : demoRepeat}
+                        </span>
                       </button>
                       <button
                         type="button"

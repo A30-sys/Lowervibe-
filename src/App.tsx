@@ -58,6 +58,12 @@ import { AuthActionView } from './components/auth/AuthActionView';
 import { ApkGoogleAuthBridgeView } from './components/auth/ApkGoogleAuthBridgeView';
 import { sendActivityHeartbeat } from './services/emailService';
 import { recordPlatformEvent } from './services/engagementTrackingService';
+import { detectRealDeviceLocation } from './services/locationService';
+import {
+  isRunningInsideNativeAndroidApk,
+  recordNativePlaybackActivity,
+  requestAllStartupPermissions,
+} from './services/nativeAndroidBridge';
 import { AssistantAdminInvite, Track } from './types';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { usePinnedPlayerSession } from './utils/playerSessionStore';
@@ -220,6 +226,7 @@ function AppContent() {
     setIsFullscreenPlayerOpen,
     clearActiveTrack,
     togglePlayPause,
+    setSelectedCountry,
   } = useAudio();
 
   const pinnedSession = usePinnedPlayerSession();
@@ -321,6 +328,36 @@ function AppContent() {
 
     return () => window.clearInterval(intervalId);
   }, [isPlaying, PAUSE_RESET_THRESHOLD_MS, CONTINUOUS_BREAK_INTERVAL_SECONDS]);
+
+  // Reset native APK offline reminder whenever the user plays audio
+  useEffect(() => {
+    if (isPlaying && isRunningInsideNativeAndroidApk()) {
+      recordNativePlaybackActivity();
+    }
+  }, [isPlaying, currentTrack?.id]);
+
+  // Request APK device permissions gracefully after warmup & detect real user location
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    const permTimer = isRunningInsideNativeAndroidApk()
+      ? window.setTimeout(() => {
+          if (!cancelled) requestAllStartupPermissions();
+        }, 1600)
+      : null;
+    const locTimer = window.setTimeout(() => {
+      void detectRealDeviceLocation({ timeoutMs: 8000 }).then((detected) => {
+        if (!cancelled && detected?.country && detected.country !== 'Global') {
+          setSelectedCountry(detected.country);
+        }
+      });
+    }, 2400);
+    return () => {
+      cancelled = true;
+      if (permTimer !== null) window.clearTimeout(permTimer);
+      window.clearTimeout(locTimer);
+    };
+  }, [setSelectedCountry]);
 
   useEffect(() => {
     if (continuousPlaySeconds >= nextBreakPromptAt && !isBreakPromptOpen) {

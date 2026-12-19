@@ -18,11 +18,12 @@ import { useRouter } from '../context/RouterContext';
 import { useToast } from '../context/ToastContext';
 import { Artist } from '../types';
 import { DEFAULT_AVATAR_SVG } from '../utils/artworkFallback';
-import { formatNumber, formatTime, getTrackDurationSeconds, getTrackLikeCount, isTrackLikedByUser } from '../utils/formatters';
+import { formatNumber, formatTime, getTrackDurationSeconds, getTrackLikeCount, isTrackLikedByUser, sumTracksDurationSeconds } from '../utils/formatters';
 import { translateGenreCategory } from '../utils/genreCategories';
 import { triggerHaptic } from '../utils/haptics';
 import { getShortArtistShareUrl } from '../utils/shareLinks';
 import { extractArtistTags, getTrackSubTags, trackMatchesTag } from '../utils/tags';
+import { CatalogRuntimeBadge } from './common/CatalogRuntimeBadge';
 import { VerifiedArtistBadge } from './common/VerifiedArtistBadge';
 
 interface ArtistProfileModalProps {
@@ -318,9 +319,11 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
                 <h3 className="text-xs font-extrabold font-heading text-[var(--text)]">
                   {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
                 </h3>
-                <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-                  {artistTracks.length} {artistTracks.length === 1 ? t('song_singular', 'release') : isNy ? 'nyimbo' : 'releases'}
-                </span>
+                <CatalogRuntimeBadge
+                  variant="artist"
+                  totalSeconds={sumTracksDurationSeconds(artistTracks)}
+                  label={isNy ? 'nyimbo' : 'music'}
+                />
               </div>
               <p className="text-[14px] text-[var(--text-dim)] leading-relaxed whitespace-pre-line">
                 {artist.bio}

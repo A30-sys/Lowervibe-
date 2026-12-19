@@ -42,10 +42,13 @@ import {
   StorageQuotaInfo,
 } from '../../services/audioStorage';
 import { Playlist, Track } from '../../types';
+import { getSavedDetectedLocation } from '../../services/locationService';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
+import { buildLowervibeAutoPlaylists } from '../../utils/autoPlaylists';
 import { analyzeCollectionForDisplay } from '../../utils/collectionDescriptions';
-import { formatTime, isLocalOfflineTrack } from '../../utils/formatters';
+import { formatTime, isLocalOfflineTrack, sumTracksDurationSeconds } from '../../utils/formatters';
 import { translateGenreCategory } from '../../utils/genreCategories';
+import { CatalogRuntimeBadge } from '../common/CatalogRuntimeBadge';
 import {
   CollectionDetailModal,
   CollectionDetailTarget,
@@ -78,6 +81,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
     artists,
     playlists,
     savedTrackIds,
+    selectedCountry,
     playHistory,
     currentTrack,
     isPlaying,
@@ -374,6 +378,19 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
       .forEach((p) => map.set(p.id, p));
     return Array.from(map.values());
   }, [currentUser, playlists]);
+
+  const detectedLocation = useMemo(() => getSavedDetectedLocation(), [selectedCountry]);
+  const autoPlaylists = useMemo(
+    () =>
+      buildLowervibeAutoPlaylists({
+        tracks,
+        selectedCountry,
+        detectedCity: detectedLocation?.city,
+        likedTrackIds: currentUser?.likedTrackIds,
+        language,
+      }),
+    [tracks, selectedCountry, detectedLocation?.city, currentUser?.likedTrackIds, language]
+  );
 
   const activePlaylist = useMemo(
     () => myPlaylists.find((p) => p.id === selectedPlaylistId) || null,
@@ -711,7 +728,72 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
 
       {/* PLAYLISTS (Create, Reorder Up/Down, Remove Track, Rename, Public/Private, Share, Delete) */}
       {activeTab === 'playlists' && (
-        <div className="space-y-4">
+        <div className="space-y-5">
+          {autoPlaylists.length > 0 && (
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-sm font-extrabold font-heading text-[var(--text)]">
+                  {isNy ? 'Mindandanda Yodzipangira ya LOWERVIBE' : 'Made for You · Auto-Playlists'}
+                </h2>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {isNy
+                    ? 'Zimapangidwa zokha kuchokera ku nyimbo za pa LOWERVIBE ndi malo anu.'
+                    : 'Created automatically from live LOWERVIBE releases, genres, and your location.'}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {autoPlaylists.map((entry) => (
+                  <div
+                    key={entry.playlist.id}
+                    onClick={() => {
+                      playTrackList(entry.tracks, 0);
+                      showToast(
+                        isNy ? `Ikuyimba ${entry.playlist.name}` : `Playing ${entry.playlist.name}`,
+                        'success'
+                      );
+                    }}
+                    className="group p-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)]/55 flex items-center gap-3.5 cursor-pointer transition active:scale-[0.99]"
+                  >
+                    <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-[var(--border)] bg-[var(--surface-2)]">
+                      <PlaylistArtworkCollage
+                        tracks={entry.tracks}
+                        alt={entry.playlist.name}
+                        className="w-full h-full"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold truncate">
+                        {entry.tag}
+                      </div>
+                      <h3 className="text-xs sm:text-[13px] font-extrabold font-heading text-[var(--text)] truncate">
+                        {entry.playlist.name}
+                      </h3>
+                      <CatalogRuntimeBadge
+                        variant="inline"
+                        totalSeconds={sumTracksDurationSeconds(entry.tracks)}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Play ${entry.playlist.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playTrackList(entry.tracks, 0);
+                        showToast(
+                          isNy ? `Ikuyimba ${entry.playlist.name}` : `Playing ${entry.playlist.name}`,
+                          'success'
+                        );
+                      }}
+                      className="w-11 h-11 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center shrink-0 hover:brightness-95 active:scale-95 transition cursor-pointer shadow-sm"
+                    >
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {!currentUser ? (
             <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)]">
               <EmptyBox

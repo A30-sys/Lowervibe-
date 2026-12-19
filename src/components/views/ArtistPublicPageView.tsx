@@ -40,6 +40,7 @@ import { DEFAULT_AVATAR_SVG, DEFAULT_BANNER_SVG } from '../../utils/artworkFallb
 import { triggerHaptic } from '../../utils/haptics';
 import { applyArtistSeoMeta, resetDefaultSeoMeta } from '../../utils/seoMeta';
 import { extractArtistTags, getTrackSubTags, trackMatchesTag } from '../../utils/tags';
+import { CatalogRuntimeBadge } from '../common/CatalogRuntimeBadge';
 import {
   CollectionDetailModal,
   CollectionDetailTarget,
@@ -439,9 +440,11 @@ export const ArtistPublicPageView: React.FC = () => {
                 {formatNumber(followersCount)} {isNy ? 'otsatira' : 'followers'}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {artistTracks.length} {artistTracks.length === 1 ? t('song_singular', 'release') : isNy ? 'nyimbo' : 'releases'}
-              </span>
+              <CatalogRuntimeBadge
+                variant="artist"
+                totalSeconds={sumTracksDurationSeconds(artistTracks)}
+                label={isNy ? 'nyimbo' : 'music'}
+              />
             </div>
 
             {/* Interactive Sub-Genre & Mood Tag Filter Strip */}
@@ -450,13 +453,13 @@ export const ArtistPublicPageView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedTag('')}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     !selectedTag
                       ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-bold'
                       : 'bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
                   }`}
                 >
-                  {t('all', 'All')} ({artistTracks.length})
+                  {t('all', 'All')}
                 </button>
                 {artistTags.map((tagItem) => {
                   const isActive = selectedTag.toLowerCase() === tagItem.key;
@@ -468,16 +471,13 @@ export const ArtistPublicPageView: React.FC = () => {
                         setSelectedTag(isActive ? '' : tagItem.tag);
                         if (activeTab === 'about') setActiveTab('popular');
                       }}
-                      className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
+                      className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
                         isActive
                           ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-bold'
                           : 'bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-text)]'
                       }`}
                     >
                       <span>{tagItem.kind === 'genre' ? translateGenreCategory(tagItem.tag, language) : `#${tagItem.tag}`}</span>
-                      {tagItem.count > 0 && (
-                        <span className="text-[10px] font-mono opacity-75">{tagItem.count}</span>
-                      )}
                     </button>
                   );
                 })}
@@ -606,9 +606,9 @@ export const ArtistPublicPageView: React.FC = () => {
       <div className="flex items-center gap-2 border-b border-[var(--border)] overflow-x-auto scrollbar-none">
         {[
           { id: 'popular' as const, label: isNy ? 'Zotchuka' : 'Popular' },
-          { id: 'releases' as const, label: `${isNy ? 'Nyimbo' : 'Releases'} (${filteredArtistTracks.length})` },
+          { id: 'releases' as const, label: isNy ? 'Nyimbo' : 'Releases' },
           ...(artistAlbums.length > 0
-            ? [{ id: 'albums' as const, label: `${t('albums_and_eps', 'Albums & EPs')} (${artistAlbums.length})` }]
+            ? [{ id: 'albums' as const, label: t('albums_and_eps', 'Albums & EPs') }]
             : []),
           { id: 'about' as const, label: t('artist_about', 'About') },
         ].map((tab) => (

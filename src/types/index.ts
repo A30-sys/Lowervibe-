@@ -586,6 +586,7 @@ export interface Playlist {
   plays?: number;
   likes?: number;
   likedByUserIds?: string[];
+  isSystemAuto?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
