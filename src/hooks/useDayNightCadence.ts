@@ -250,7 +250,7 @@ function buildDailyComebackSlots(params: {
         ? `Catch ${tHighlight} and community collections before tonight’s Night Session.`
         : 'Evening playlists and fresh independent tracks are waiting for your commute home.',
       artworkUrl: (trendingLead || nightLead)?.coverArt,
-      actionRoute: '/playlists',
+      actionRoute: '/library?tab=playlists',
     },
     {
       id: 'night_session',

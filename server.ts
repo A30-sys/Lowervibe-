@@ -7603,6 +7603,13 @@ async function startServer() {
       });
     }
 
+    app.all('/api/*', (req, res) => {
+      res.status(404).json({
+        ok: false,
+        error: `API endpoint not found: ${req.method} ${req.path}`,
+      });
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
@@ -7810,6 +7817,13 @@ async function startServer() {
         } catch {
           res.sendFile(distIndexPath);
         }
+      });
+
+      app.all('/api/*', (req, res) => {
+        res.status(404).json({
+          ok: false,
+          error: `API endpoint not found: ${req.method} ${req.path}`,
+        });
       });
 
       app.get('*', async (req, res) => {

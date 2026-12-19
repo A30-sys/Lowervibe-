@@ -212,6 +212,14 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   if (cleanPath === '/library') {
     return { route: 'library', params: {}, pathname: cleanPath, searchQuery, hash };
   }
+  if (cleanPath === '/playlists') {
+    const nextSearch = searchQuery.includes('tab=')
+      ? searchQuery
+      : searchQuery
+      ? `${searchQuery}&tab=playlists`
+      : '?tab=playlists';
+    return { route: 'library', params: {}, pathname: '/library', searchQuery: nextSearch, hash };
+  }
   if (cleanPath === '/artistcreator' || cleanPath === '/studio') {
     return { route: 'studio', params: {}, pathname: cleanPath, searchQuery, hash };
   }

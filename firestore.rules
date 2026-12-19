@@ -1408,7 +1408,10 @@ service cloud.firestore {
     match /assistant_admins/{assistantId} {
       allow get: if isValidId(assistantId) && (
         isAdmin()
-        || (isGoogleVerifiedUser() && request.auth.token.email.lower() == existing().email.lower())
+        || (isGoogleVerifiedUser() && (
+          assistantId == assistantEmailKey()
+          || (resource != null && request.auth.token.email.lower() == existing().email.lower())
+        ))
       );
       allow list: if isAdmin();
       allow create, update: if isValidId(assistantId) && isAdmin() && isValidAssistantAdminWrite(incoming(), assistantId);
