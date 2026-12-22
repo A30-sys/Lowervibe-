@@ -4,13 +4,18 @@
  * mandatory update enforcement after previewing once, and post-update walkthrough guide.
  */
 
-import { getInstalledNativeAppVersionCode, isRunningInsideNativeAndroidApk } from '../services/nativeAndroidBridge';
+import {
+  getInstalledNativeAppVersionCode,
+  getInstalledNativeAppVersionName,
+  isRunningInsideNativeAndroidApk,
+} from '../services/nativeAndroidBridge';
 
 const APK_INSTALLED_HINT_KEY = 'lowervibe_apk_installed_hint_v1';
 const APK_KNOWN_VERSION_CODE_KEY = 'lowervibe_apk_known_version_code_v1';
 const APK_KNOWN_VERSION_NAME_KEY = 'lowervibe_apk_known_version_name_v1';
 const UPDATE_TRIAL_USED_PREFIX = 'lowervibe_update_trial_used_v1_';
 const UPDATE_MANDATORY_PREFIX = 'lowervibe_update_mandatory_v1_';
+const UPDATE_NOTIFIED_VERSION_KEY = 'lowervibe_update_notified_version_code_v1';
 const POST_UPDATE_GUIDE_SEEN_KEY = 'lowervibe_post_update_guide_seen_code_v1';
 
 export const CURRENT_WEB_RELEASE_VERSION_CODE = 8;
@@ -89,7 +94,9 @@ export function getKnownInstalledAppInfo(): {
   knownVersionCode: number;
   knownVersionName: string;
 } {
-  const nativeCode = isRunningInsideNativeAndroidApk() ? getInstalledNativeAppVersionCode() || 0 : 0;
+  const isNative = isRunningInsideNativeAndroidApk();
+  const nativeCode = isNative ? getInstalledNativeAppVersionCode() || 0 : 0;
+  const nativeName = isNative ? getInstalledNativeAppVersionName() : null;
   const storedHint = safeGet(APK_INSTALLED_HINT_KEY) === 'true';
   const storedCode = Number(safeGet(APK_KNOWN_VERSION_CODE_KEY) || '0');
   const storedName = safeGet(APK_KNOWN_VERSION_NAME_KEY) || CURRENT_WEB_RELEASE_VERSION_NAME;
@@ -98,7 +105,7 @@ export function getKnownInstalledAppInfo(): {
     return {
       hasLocalRecord: true,
       knownVersionCode: nativeCode,
-      knownVersionName: storedName,
+      knownVersionName: nativeName || storedName,
     };
   }
 
@@ -113,7 +120,8 @@ export async function detectInstalledAndroidApkViaBrowser(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (isRunningInsideNativeAndroidApk()) {
     const nativeCode = getInstalledNativeAppVersionCode() || CURRENT_WEB_RELEASE_VERSION_CODE;
-    recordAppInstalledOrDownloaded(nativeCode, CURRENT_WEB_RELEASE_VERSION_NAME);
+    const nativeName = getInstalledNativeAppVersionName() || CURRENT_WEB_RELEASE_VERSION_NAME;
+    recordAppInstalledOrDownloaded(nativeCode, nativeName);
     return true;
   }
 
@@ -206,6 +214,28 @@ export function openAppUpdateExperience(options?: {
       },
     })
   );
+}
+
+export function hasNotifiedUpdateForVersion(versionCode: number): boolean {
+  if (!versionCode || versionCode <= 0) return false;
+  const lastNotified = Number(safeGet(UPDATE_NOTIFIED_VERSION_KEY) || '0');
+  return lastNotified >= versionCode;
+}
+
+export function markUpdateNotifiedForVersion(versionCode: number): void {
+  if (!versionCode || versionCode <= 0) return;
+  const lastNotified = Number(safeGet(UPDATE_NOTIFIED_VERSION_KEY) || '0');
+  if (versionCode > lastNotified) {
+    safeSet(UPDATE_NOTIFIED_VERSION_KEY, String(versionCode));
+  }
+}
+
+export function clearUpdateNotifiedState(installedVersionCode: number): void {
+  if (!installedVersionCode || installedVersionCode <= 0) return;
+  const lastNotified = Number(safeGet(UPDATE_NOTIFIED_VERSION_KEY) || '0');
+  if (lastNotified > 0 && installedVersionCode >= lastNotified) {
+    safeRemove(UPDATE_NOTIFIED_VERSION_KEY);
+  }
 }
 
 export function triggerPostUpdateGuideModal(versionName?: string): void {

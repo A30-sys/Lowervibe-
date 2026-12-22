@@ -8,10 +8,10 @@ import android.webkit.JavascriptInterface
 class LowervibeJsBridge(private val context: Context) {
 
     @JavascriptInterface
-    fun getAppVersion(): String = "2.4.1"
+    fun getAppVersion(): String = LowervibeNotificationHelper.getInstalledVersionName(context)
 
     @JavascriptInterface
-    fun getVersionCode(): Int = 8
+    fun getVersionCode(): Int = LowervibeNotificationHelper.getInstalledVersionCode(context)
 
     private fun dispatchServiceIntent(intent: Intent) {
         runCatching {
@@ -98,6 +98,11 @@ class LowervibeJsBridge(private val context: Context) {
     @JavascriptInterface
     fun getInAppUpdateState(): String {
         return LowervibeUpdateManager.getStateJson()
+    }
+
+    @JavascriptInterface
+    fun cancelUpdateNotification() {
+        LowervibeNotificationHelper.cancelObsoleteUpdateNotifications(context)
     }
 
     @JavascriptInterface

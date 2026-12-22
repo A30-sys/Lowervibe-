@@ -53,6 +53,7 @@ export interface LowervibeAndroidNativeInterface {
   startInAppApkUpdate?: (manifestUrl: string, directApkUrl: string) => void;
   cancelInAppApkUpdate?: () => void;
   getInAppUpdateState?: () => string;
+  cancelUpdateNotification?: () => void;
   startNativeGoogleLogin?: (originUrl: string, nonce: string, isAdminHint: boolean) => void;
   consumePendingGoogleAuthResult?: () => string;
   requestAllStartupPermissions?: () => void;
@@ -132,6 +133,13 @@ export function cancelNativeInAppApkUpdate(): void {
   if (typeof window === 'undefined') return;
   try {
     window.LowervibeAndroid?.cancelInAppApkUpdate?.();
+  } catch {}
+}
+
+export function cancelNativeUpdateNotification(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.LowervibeAndroid?.cancelUpdateNotification?.();
   } catch {}
 }
 

@@ -26,22 +26,27 @@ import { useToast } from '../context/ToastContext';
 import { recordPlatformEvent } from '../services/engagementTrackingService';
 import {
   cancelNativeInAppApkUpdate,
+  cancelNativeUpdateNotification,
   getInstalledNativeAppVersionCode,
   getInstalledNativeAppVersionName,
   hasNativeInAppApkUpdater,
   isRunningInsideNativeAndroidApk,
   NativeUpdateProgress,
   readNativeInAppUpdateState,
+  showNativeAndroidSystemNotification,
   startNativeInAppApkUpdate,
   subscribeNativeUpdateState,
 } from '../services/nativeAndroidBridge';
 import {
   clearUpdateLocksUpToVersion,
+  clearUpdateNotifiedState,
   CURRENT_WEB_RELEASE_VERSION_CODE,
   CURRENT_WEB_RELEASE_VERSION_NAME,
   getKnownInstalledAppInfo,
+  hasNotifiedUpdateForVersion,
   hasUsedUpdateTrial,
   isUpdateMandatoryForVersion,
+  markUpdateNotifiedForVersion,
   markUpdateTrialUsed,
   recordAppInstalledOrDownloaded,
   shouldShowPostUpdateGuide,
@@ -138,6 +143,7 @@ export const AppUpdateModal: React.FC = () => {
   const checkedOnBootRef = useRef(false);
   const guideCheckedRef = useRef(false);
   const userInitiatedInstallRef = useRef(false);
+  const checkingRef = useRef(false);
 
   const remoteVersionCode = Number(
     remoteInfo?.versionCode || CURRENT_WEB_RELEASE_VERSION_CODE
@@ -224,7 +230,8 @@ export const AppUpdateModal: React.FC = () => {
 
   const checkForUpdate = useCallback(
     async (manualTrigger: boolean, forceOpen = false) => {
-      if (checkingRemote) return;
+      if (checkingRef.current) return;
+      checkingRef.current = true;
       setCheckingRemote(true);
 
       try {
@@ -307,15 +314,68 @@ export const AppUpdateModal: React.FC = () => {
         setIsGenuineNewerUpdate(hasNewerVersion);
         syncTrialLockState(remoteCode || CURRENT_WEB_RELEASE_VERSION_CODE, hasNewerVersion);
 
-        // If user is already on the latest version, clear any leftover locks/installing spinner immediately
+        // If user is already on the latest version, clear any leftover locks/installing spinner & cancel notifications immediately
         if (!hasNewerVersion) {
           userInitiatedInstallRef.current = false;
-          clearUpdateLocksUpToVersion(Math.max(currentCode, remoteCode));
+          const upToDateCode = Math.max(currentCode, remoteCode);
+          clearUpdateLocksUpToVersion(upToDateCode);
+          clearUpdateNotifiedState(upToDateCode);
+          cancelNativeUpdateNotification();
+          try {
+            sessionStorage.removeItem(SESSION_UPDATE_SNOOZE_KEY);
+          } catch {}
           setProgressState({ stage: 'idle', percent: 0, message: '' });
         }
 
         const isMandatoryNow =
           hasNewerVersion && isUpdateMandatoryForVersion(remoteCode, currentCode);
+
+        if (hasNewerVersion) {
+          const remoteLabel = resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME;
+          const firstNote =
+            Array.isArray(resolvedManifest.releaseNotes) && resolvedManifest.releaseNotes[0]
+              ? String(resolvedManifest.releaseNotes[0]).trim()
+              : '';
+          if (!hasNotifiedUpdateForVersion(remoteCode)) {
+            markUpdateNotifiedForVersion(remoteCode);
+            const notifTitle = isNy
+              ? `Zosintha za LOWERVIBE v${remoteLabel} Zafika`
+              : `LOWERVIBE v${remoteLabel} Update Available`;
+            const notifBody = firstNote
+              ? `${firstNote} ${isNy ? 'Dinani kuti muike tsopano.' : 'Tap to install now.'}`
+              : isNy
+              ? 'Mtundu watsopano wa LOWERVIBE wakonzeka. Dinani kuti muike.'
+              : 'A new LOWERVIBE release is ready to install.';
+
+            if (isNativeApk) {
+              showNativeAndroidSystemNotification({
+                id: `apk-update-v${remoteCode}`,
+                title: notifTitle,
+                body: notifBody,
+                route: '/?checkUpdate=1',
+                type: 'app_update',
+              });
+            } else if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              Notification.permission === 'granted' &&
+              getKnownInstalledAppInfo().hasLocalRecord
+            ) {
+              try {
+                const n = new Notification(notifTitle, {
+                  body: notifBody,
+                  icon: APP_ICON_SRC,
+                  tag: 'lowervibe-app-update',
+                });
+                n.onclick = () => {
+                  window.focus();
+                  setIsOpen(true);
+                  n.close();
+                };
+              } catch {}
+            }
+          }
+        }
 
         if (hasNewerVersion || forceOpen || isMandatoryNow) {
           let snoozedVersion = '';
@@ -325,6 +385,13 @@ export const AppUpdateModal: React.FC = () => {
           if (manualTrigger || forceOpen || isMandatoryNow || snoozedVersion !== String(remoteCode)) {
             setPreviewActive(false);
             setIsOpen(true);
+          } else if (hasNewerVersion) {
+            showToast(
+              isNy
+                ? `Zosintha za LOWERVIBE v${resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME} zikukuyembekezerani.`
+                : `LOWERVIBE v${resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME} update is ready.`,
+              'info'
+            );
           }
         } else {
           // Ensure stale modal closes automatically once the update is actually done
@@ -339,13 +406,14 @@ export const AppUpdateModal: React.FC = () => {
           }
         }
       } finally {
+        checkingRef.current = false;
         setCheckingRemote(false);
       }
     },
     [
-      checkingRemote,
       installedVersionCode,
       installedVersionName,
+      isNativeApk,
       isNy,
       showToast,
       syncTrialLockState,
@@ -373,13 +441,25 @@ export const AppUpdateModal: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [isNativeApk, currentRoute.route, checkForUpdate]);
 
-  // Manual / Chrome top-banner trigger event
+  // Manual / Chrome top-banner trigger event & ?checkUpdate=1 notification deep link
   useEffect(() => {
     const onCheckEvent = (e: Event) => {
       const detail = (e as CustomEvent<{ source?: string; forceOpen?: boolean }>).detail;
       void checkForUpdate(true, Boolean(detail?.forceOpen));
     };
     window.addEventListener('lowervibe:check-app-update', onCheckEvent);
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('checkUpdate') === '1') {
+        params.delete('checkUpdate');
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+        void checkForUpdate(true, false);
+      }
+    } catch {}
+
     return () => window.removeEventListener('lowervibe:check-app-update', onCheckEvent);
   }, [checkForUpdate]);
 
@@ -534,10 +614,14 @@ export const AppUpdateModal: React.FC = () => {
           : 'Update downloaded — open LOWERVIBE-v2.apk to finish installing.',
       });
 
-      recordAppInstalledOrDownloaded(remoteVersionCode, remoteVersionName);
-      clearUpdateLocksUpToVersion(remoteVersionCode);
-      setMandatoryLocked(false);
-      setTrialUsed(false);
+      // Only record installed hint on external web browsers; inside the native APK wait until
+      // PackageInfo reports the new versionCode so cancelled installs keep reminding properly.
+      if (!isNativeApk) {
+        recordAppInstalledOrDownloaded(remoteVersionCode, remoteVersionName);
+        clearUpdateLocksUpToVersion(remoteVersionCode);
+        setMandatoryLocked(false);
+        setTrialUsed(false);
+      }
 
       const a = document.createElement('a');
       a.href = downloadHref;
@@ -557,10 +641,12 @@ export const AppUpdateModal: React.FC = () => {
         'success'
       );
 
-      // Show post-update guide after Chrome finishes handing off the APK
-      window.setTimeout(() => {
-        triggerPostUpdateGuideModal(remoteVersionName);
-      }, 900);
+      // Only show the post-update guide immediately on web browsers; native APK shows it after install
+      if (!isNativeApk) {
+        window.setTimeout(() => {
+          triggerPostUpdateGuideModal(remoteVersionName);
+        }, 900);
+      }
     } catch (err) {
       userInitiatedInstallRef.current = false;
       setProgressState({

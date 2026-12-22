@@ -97,10 +97,7 @@ import {
   cancelNativeOfflineReminder,
   getInstalledNativeAppVersionName,
   getNativeOfflineReminderConfig,
-  getNativePermissionStatus,
   isRunningInsideNativeAndroidApk,
-  NativePermissionStatus,
-  requestAllStartupPermissions,
   requestLocationPermission,
   scheduleNativeOfflineReminder,
 } from '../../services/nativeAndroidBridge';
@@ -279,9 +276,6 @@ export const AccountView: React.FC = () => {
     getSavedDetectedLocation()
   );
   const [locBusy, setLocBusy] = useState(false);
-  const [permStatus, setPermStatus] = useState<NativePermissionStatus | null>(() =>
-    isRunningInsideNativeAndroidApk() ? getNativePermissionStatus() : null
-  );
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(() => {
     const cfg = getNativeOfflineReminderConfig();
     return cfg ? cfg.enabled : true;
@@ -2676,18 +2670,18 @@ export const AccountView: React.FC = () => {
         </SettingsGroup>
       </div>
 
-      {/* LOCATION, DEVICE PERMISSIONS & OFFLINE REMINDERS */}
+      {/* LOCATION & OFFLINE REMINDERS */}
       <section className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
               <MapPin className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Malo, Zilolezo & Chikumbutso' : 'Location, Permissions & Offline Reminder'}</span>
+              <span>{isNy ? 'Malo & Chikumbutso' : 'Location & Offline Reminder'}</span>
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
               {isNy
                 ? 'Sinthani malo anu enieni ndi chikumbutso chamnyimbo chopanda intaneti.'
-                : 'Keep your real region accurate, manage APK device access, and set offline listening reminders.'}
+                : 'Keep your real region accurate and set offline listening reminders.'}
             </p>
           </div>
           <button
@@ -2714,9 +2708,6 @@ export const AccountView: React.FC = () => {
                       : 'Enable location permission to detect your city and country.',
                     'ok'
                   );
-                }
-                if (isRunningInsideNativeAndroidApk()) {
-                  window.setTimeout(() => setPermStatus(getNativePermissionStatus()), 600);
                 }
               } finally {
                 setLocBusy(false);
@@ -2804,27 +2795,6 @@ export const AccountView: React.FC = () => {
             </div>
           </div>
         </div>
-
-        {isRunningInsideNativeAndroidApk() && (
-          <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
-              <span>Location: <strong className={permStatus?.location ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.location ? 'Allowed' : 'Ask'}</strong></span>
-              <span>Alerts: <strong className={permStatus?.notifications ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.notifications ? 'Allowed' : 'Ask'}</strong></span>
-              <span>Audio: <strong className={permStatus?.audio ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.audio ? 'Allowed' : 'Ask'}</strong></span>
-              <span>Photos/Video: <strong className={permStatus?.images && permStatus?.video ? 'text-emerald-400' : 'text-amber-400'}>{permStatus?.images && permStatus?.video ? 'Allowed' : 'Ask'}</strong></span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                requestAllStartupPermissions();
-                window.setTimeout(() => setPermStatus(getNativePermissionStatus()), 800);
-              }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] transition cursor-pointer shrink-0"
-            >
-              {isNy ? 'Funsani Zilolezo' : 'Request All Permissions'}
-            </button>
-          </div>
-        )}
       </section>
 
       {/* PACKED COMPANY & PLATFORM OVERVIEW CARD */}

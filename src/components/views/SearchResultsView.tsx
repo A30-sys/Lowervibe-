@@ -103,6 +103,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
   const [rawQuery, setRawQuery] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [selectedTag, setSelectedTag] = useState(urlTag);
+  const [clearDissolveKey, setClearDissolveKey] = useState(0);
   const [activeCategory, setActiveCategory] = useState<'all' | 'tracks' | 'artists' | 'playlists' | 'genres'>('all');
 
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
@@ -345,11 +346,14 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
       <form onSubmit={handleSubmit} className="relative">
         <Search className="w-5 h-5 text-[var(--text-muted)] absolute left-4 top-1/2 -translate-y-1/2" />
         <input
+          key={clearDissolveKey}
           type="text"
           value={rawQuery}
           onChange={(e) => setRawQuery(e.target.value)}
           placeholder={t('search_placeholder', 'Search songs, artists, playlists, or genres...')}
-          className="w-full pl-12 pr-24 py-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-text)]"
+          className={`w-full pl-12 pr-24 py-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-text)] ${
+            clearDissolveKey > 0 ? 'lv-input-dissolve' : ''
+          }`}
         />
         {(rawQuery || selectedTag) && (
           <button
@@ -358,9 +362,11 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               setRawQuery('');
               setDebouncedQuery('');
               setSelectedTag('');
+              setClearDissolveKey((k) => k + 1);
               navigate('/search');
             }}
-            className="absolute right-20 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+            aria-label={isNy ? 'Chotsani mawu' : 'Clear search'}
+            className="absolute right-20 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer transition active:scale-90"
           >
             <X className="w-4 h-4" />
           </button>

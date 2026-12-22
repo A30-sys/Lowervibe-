@@ -1101,59 +1101,54 @@ html.light .lv-founder-theme {
 .lv-lyrics-active-card {
   background: linear-gradient(
     115deg,
-    rgba(239, 246, 255, 0.92) 0%,
-    rgba(219, 234, 254, 0.95) 52%,
-    rgba(239, 246, 255, 0.92) 100%
+    rgba(239, 246, 255, 0.94) 0%,
+    rgba(219, 234, 254, 0.96) 52%,
+    rgba(239, 246, 255, 0.94) 100%
   );
-  border-color: rgba(59, 130, 246, 0.45) !important;
+  border-color: rgba(59, 130, 246, 0.48) !important;
   box-shadow:
-    0 12px 30px -6px rgba(37, 99, 235, 0.34),
-    0 0 24px rgba(59, 130, 246, 0.28),
-    inset 0 0 22px rgba(96, 165, 250, 0.26);
+    0 10px 26px -6px rgba(37, 99, 235, 0.28),
+    inset 0 0 18px rgba(96, 165, 250, 0.22);
 }
 
 .lv-lyric-blue-shadow-beam {
   background: radial-gradient(
-    ellipse at center,
-    rgba(37, 99, 235, 0.48) 0%,
-    rgba(59, 130, 246, 0.34) 40%,
-    rgba(96, 165, 250, 0) 74%
+    ellipse 52% 68% at center,
+    rgba(37, 99, 235, 0.52) 0%,
+    rgba(59, 130, 246, 0.34) 38%,
+    rgba(96, 165, 250, 0.12) 62%,
+    rgba(96, 165, 250, 0) 80%
   );
-  filter: drop-shadow(0 0 20px rgba(37, 99, 235, 0.55));
-  transition: transform 90ms linear;
-  will-change: transform;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  contain: layout style paint;
 }
 
 .lv-lyrics-translation {
   animation: lv-lyrics-translation-in-kf 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transition:
-    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 260ms ease;
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms ease;
 }
 
 .lv-lyrics-word {
   display: inline-block;
   transition:
-    color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    text-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform, opacity;
+    color 180ms ease-out,
+    opacity 180ms ease-out,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .lv-lyrics-word-sung {
-  text-shadow:
-    0 2px 10px rgba(59, 130, 246, 0.55),
-    0 0 6px rgba(96, 165, 250, 0.48);
+  text-shadow: 0 1px 8px rgba(59, 130, 246, 0.42);
 }
 
 .lv-lyrics-word-active {
-  transform: translate3d(0, -1px, 0) scale(1.02);
+  transform: translate3d(0, -1px, 0) scale(1.025);
   text-shadow:
-    0 2px 14px rgba(37, 99, 235, 0.72),
-    0 0 22px rgba(59, 130, 246, 0.65),
-    0 4px 12px rgba(96, 165, 250, 0.52);
+    0 2px 12px rgba(37, 99, 235, 0.58),
+    0 0 14px rgba(96, 165, 250, 0.45);
 }
 
 /* Interactive Popover, Modal, Bottom Sheet & Drawer Animations */
@@ -1967,6 +1962,650 @@ html.battery-saver .lv-rem-wave-arc,
 html.battery-saver .lv-rem-play-pulse,
 html.battery-saver .lv-rem-spark {
   animation: none !important;
+}
+
+/* ==========================================================================
+   20 High Craft Transitions — GPU-accelerated platform motion library
+   1. 3D tilt               11. Input clear with dissolve
+   2. Number pop-in         12. Skeleton loader and reveal
+   3. Text state swaps      13. Text reveal
+   4. Confetti burst        14. Shimmer text
+   5. Gooey plus reveal     15. Organic shimmer
+   6. Icon swap             16. Dropdown menu morph
+   7. Success check         17. Toast open/close
+   8. Avatar group hover    18. Like button
+   9. Card stack hover      19. Learn more hover
+   10. Error state shake    20. Checkbox check
+   ========================================================================== */
+
+/* 1. 3D Tilt */
+.lv-tilt-3d {
+  transform-style: preserve-3d;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 280ms ease;
+  will-change: transform;
+}
+.lv-tilt-3d[data-tilting="true"] {
+  transition: transform 90ms linear, box-shadow 180ms ease;
+}
+
+/* 2. Number Pop-In */
+@keyframes lv-num-pop-kf {
+  0% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.lv-num-pop {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  animation: lv-num-pop-kf 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 3. Text State Swaps */
+@keyframes lv-text-swap-kf {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+.lv-text-swap {
+  display: inline-block;
+  animation: lv-text-swap-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 4. Confetti Burst */
+@keyframes lv-confetti-fly-kf {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.45) rotate(0deg);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(
+        calc(-50% + var(--lv-cf-x, 0px)),
+        calc(-50% + var(--lv-cf-y, -48px))
+      )
+      scale(1.05)
+      rotate(var(--lv-cf-r, 220deg));
+  }
+}
+.lv-confetti-particle {
+  position: fixed;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 9999;
+  animation: lv-confetti-fly-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 5. Gooey Plus Reveal */
+.lv-gooey-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.lv-gooey-trigger {
+  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 220ms ease,
+    box-shadow 220ms ease;
+}
+.lv-gooey-menu[data-open="true"] .lv-gooey-trigger {
+  transform: rotate(45deg) scale(1.06);
+}
+.lv-gooey-panel {
+  transform-origin: right center;
+  transition: opacity 220ms ease, transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.lv-gooey-menu[data-open="false"] .lv-gooey-panel {
+  opacity: 0;
+  transform: translateX(10px) scale(0.86);
+  pointer-events: none;
+}
+.lv-gooey-menu[data-open="true"] .lv-gooey-panel {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  pointer-events: auto;
+}
+@keyframes lv-gooey-item-kf {
+  0% {
+    opacity: 0;
+    transform: translateX(10px) scale(0.6);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+.lv-gooey-menu[data-open="true"] .lv-gooey-item {
+  animation: lv-gooey-item-kf 300ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.lv-gooey-menu[data-open="true"] .lv-gooey-item:nth-child(2) {
+  animation-delay: 40ms;
+}
+.lv-gooey-menu[data-open="true"] .lv-gooey-item:nth-child(3) {
+  animation-delay: 80ms;
+}
+.lv-gooey-menu[data-open="true"] .lv-gooey-item:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+/* 6. Icon Swap */
+@keyframes lv-icon-swap-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-32deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+.lv-icon-swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: lv-icon-swap-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 7. Success Check */
+@keyframes lv-check-pop-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-18deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.18) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes lv-check-stroke-kf {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.lv-check-draw {
+  animation: lv-check-pop-kf 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.lv-check-draw path,
+.lv-check-draw polyline {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 0;
+  animation: lv-check-stroke-kf 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 8. Avatar Group Hover */
+.lv-avatar-group {
+  display: inline-flex;
+  align-items: center;
+}
+.lv-avatar-group .lv-avatar-item {
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    margin 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease;
+  will-change: transform;
+}
+.lv-avatar-group:hover .lv-avatar-item:not(:first-child),
+.lv-avatar-group:focus-within .lv-avatar-item:not(:first-child) {
+  margin-left: 0.25rem;
+}
+.lv-avatar-group .lv-avatar-item:hover {
+  transform: translateY(-4px) scale(1.16);
+  z-index: 20;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.34);
+}
+
+/* 9. Card Stack Hover */
+.lv-card-stack .lv-stack-layer {
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
+  will-change: transform;
+}
+.group:hover .lv-card-stack .lv-stack-layer-back,
+.lv-card-stack:hover .lv-stack-layer-back {
+  transform: translateY(-5px) rotate(-2deg) scale(1.015);
+  opacity: 0.85;
+}
+.group:hover .lv-card-stack .lv-stack-layer-mid,
+.lv-card-stack:hover .lv-stack-layer-mid {
+  transform: translateY(-3px) rotate(1.4deg) scale(1.01);
+  opacity: 0.96;
+}
+.group:hover .lv-card-stack .lv-stack-layer-front,
+.lv-card-stack:hover .lv-stack-layer-front {
+  transform: translateY(-2px);
+}
+
+/* 10. Error State Shake */
+@keyframes lv-error-shake-kf {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  16% {
+    transform: translateX(-7px);
+  }
+  33% {
+    transform: translateX(6px);
+  }
+  50% {
+    transform: translateX(-5px);
+  }
+  67% {
+    transform: translateX(4px);
+  }
+  84% {
+    transform: translateX(-2px);
+  }
+}
+.lv-error-shake {
+  animation: lv-error-shake-kf 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+/* 11. Input Clear with Dissolve */
+@keyframes lv-input-dissolve-kf {
+  0% {
+    opacity: 0.25;
+    filter: blur(4px);
+    transform: translateX(-4px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateX(0);
+  }
+}
+.lv-input-dissolve {
+  animation: lv-input-dissolve-kf 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 12. Skeleton Loader and Reveal + 15. Organic Shimmer */
+@keyframes lv-organic-shimmer-kf {
+  0% {
+    background-position: -180% 0, 0 0;
+  }
+  100% {
+    background-position: 180% 0, 0 0;
+  }
+}
+.lv-skeleton-organic {
+  background-image:
+    linear-gradient(
+      110deg,
+      transparent 15%,
+      rgba(255, 255, 255, 0.09) 38%,
+      rgba(198, 255, 61, 0.08) 50%,
+      rgba(255, 255, 255, 0.09) 62%,
+      transparent 85%
+    ),
+    linear-gradient(135deg, var(--surface-2, #171917), var(--surface, #111311));
+  background-size: 240% 100%, 100% 100%;
+  animation: lv-organic-shimmer-kf 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+html.light .lv-skeleton-organic {
+  background-image:
+    linear-gradient(
+      110deg,
+      transparent 15%,
+      rgba(255, 255, 255, 0.65) 38%,
+      rgba(163, 217, 0, 0.14) 50%,
+      rgba(255, 255, 255, 0.65) 62%,
+      transparent 85%
+    ),
+    linear-gradient(135deg, var(--surface-2, #ebece8), var(--surface, #f6f7f4));
+}
+.lv-organic-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.lv-organic-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.09) 46%,
+    rgba(198, 255, 61, 0.07) 52%,
+    transparent 74%
+  );
+  background-size: 260% 100%;
+  animation: lv-organic-shimmer-kf 5.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes lv-content-reveal-kf {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+.lv-content-reveal {
+  animation: lv-content-reveal-kf 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 13. Text Reveal */
+@keyframes lv-text-reveal-kf {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+    clip-path: inset(0 0 100% 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    clip-path: inset(0 0 0 0);
+  }
+}
+.lv-text-reveal {
+  animation: lv-text-reveal-kf 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 14. Shimmer Text */
+@keyframes lv-shimmer-text-kf {
+  0% {
+    background-position: 200% center;
+  }
+  100% {
+    background-position: -200% center;
+  }
+}
+.lv-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    currentColor 0%,
+    var(--accent-text, #c6ff3d) 38%,
+    #ffffff 50%,
+    var(--accent-text, #c6ff3d) 62%,
+    currentColor 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: lv-shimmer-text-kf 3.2s linear infinite;
+}
+
+/* 16. Dropdown Menu Morph */
+@keyframes lv-dropdown-morph-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(-6px);
+    clip-path: inset(0 0 28% 0 round 16px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    clip-path: inset(0 0 0 0 round 16px);
+  }
+}
+@keyframes lv-dropdown-morph-out-kf {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.92) translateY(-4px);
+  }
+}
+.lv-dropdown-morph {
+  animation: lv-dropdown-morph-kf 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.lv-dropdown-morph-out {
+  animation: lv-dropdown-morph-out-kf 160ms ease-in both;
+}
+
+/* 17. Toast Open / Close */
+@keyframes lv-toast-enter-kf {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes lv-toast-exit-kf {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.92);
+  }
+}
+.lv-toast-enter {
+  animation: lv-toast-enter-kf 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.lv-toast-exit {
+  animation: lv-toast-exit-kf 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* 18. Like Button (Heart Spring + Ring Burst) */
+@keyframes lv-like-heart-kf {
+  0% {
+    transform: scale(1);
+  }
+  28% {
+    transform: scale(0.76);
+  }
+  58% {
+    transform: scale(1.36) rotate(-8deg);
+  }
+  80% {
+    transform: scale(0.94) rotate(3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+@keyframes lv-like-ring-kf {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+.lv-like-btn {
+  position: relative;
+}
+.lv-like-pop {
+  animation: lv-like-heart-kf 440ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.lv-like-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid rgb(244 63 94 / 0.75);
+  pointer-events: none;
+  animation: lv-like-ring-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 19. Learn More Hover */
+.lv-learn-more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.lv-learn-more::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lv-learn-more:hover::after,
+.lv-learn-more:focus-visible::after {
+  transform: scaleX(1);
+}
+.lv-learn-more .lv-learn-more-arrow {
+  display: inline-flex;
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.lv-learn-more:hover .lv-learn-more-arrow,
+.lv-learn-more:focus-visible .lv-learn-more-arrow {
+  transform: translateX(4px);
+}
+
+/* 20. Checkbox Check */
+@keyframes lv-checkbox-pop-kf {
+  0% {
+    transform: scale(0.84);
+  }
+  60% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.lv-checkbox-box {
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+.lv-checkbox-box[data-checked="true"] {
+  animation: lv-checkbox-pop-kf 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.lv-checkbox-mark path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  transition: stroke-dashoffset 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lv-checkbox-box[data-checked="true"] .lv-checkbox-mark path {
+  stroke-dashoffset: 0;
+}
+
+/* Accessibility & Battery Saver overrides for all 20 High Craft Transitions */
+@media (prefers-reduced-motion: reduce) {
+  .lv-tilt-3d,
+  .lv-num-pop,
+  .lv-text-swap,
+  .lv-confetti-particle,
+  .lv-gooey-trigger,
+  .lv-gooey-panel,
+  .lv-gooey-item,
+  .lv-icon-swap,
+  .lv-check-draw,
+  .lv-check-draw path,
+  .lv-check-draw polyline,
+  .lv-avatar-item,
+  .lv-stack-layer,
+  .lv-error-shake,
+  .lv-input-dissolve,
+  .lv-skeleton-organic,
+  .lv-organic-shimmer::after,
+  .lv-content-reveal,
+  .lv-text-reveal,
+  .lv-shimmer-text,
+  .lv-dropdown-morph,
+  .lv-dropdown-morph-out,
+  .lv-toast-enter,
+  .lv-toast-exit,
+  .lv-like-pop,
+  .lv-like-ring,
+  .lv-learn-more::after,
+  .lv-learn-more-arrow,
+  .lv-checkbox-box,
+  .lv-checkbox-mark path {
+    animation: none !important;
+    transition: none !important;
+  }
+  .lv-shimmer-text {
+    -webkit-text-fill-color: currentColor !important;
+    background: none !important;
+  }
+}
+
+html.reduced-motion .lv-num-pop,
+html.reduced-motion .lv-text-swap,
+html.reduced-motion .lv-confetti-particle,
+html.reduced-motion .lv-icon-swap,
+html.reduced-motion .lv-check-draw,
+html.reduced-motion .lv-error-shake,
+html.reduced-motion .lv-input-dissolve,
+html.reduced-motion .lv-skeleton-organic,
+html.reduced-motion .lv-organic-shimmer::after,
+html.reduced-motion .lv-content-reveal,
+html.reduced-motion .lv-text-reveal,
+html.reduced-motion .lv-shimmer-text,
+html.reduced-motion .lv-dropdown-morph,
+html.reduced-motion .lv-dropdown-morph-out,
+html.reduced-motion .lv-toast-enter,
+html.reduced-motion .lv-toast-exit,
+html.reduced-motion .lv-like-pop,
+html.reduced-motion .lv-like-ring,
+html.battery-saver .lv-num-pop,
+html.battery-saver .lv-text-swap,
+html.battery-saver .lv-confetti-particle,
+html.battery-saver .lv-icon-swap,
+html.battery-saver .lv-check-draw,
+html.battery-saver .lv-error-shake,
+html.battery-saver .lv-input-dissolve,
+html.battery-saver .lv-skeleton-organic,
+html.battery-saver .lv-organic-shimmer::after,
+html.battery-saver .lv-content-reveal,
+html.battery-saver .lv-text-reveal,
+html.battery-saver .lv-shimmer-text,
+html.battery-saver .lv-dropdown-morph,
+html.battery-saver .lv-dropdown-morph-out,
+html.battery-saver .lv-toast-enter,
+html.battery-saver .lv-toast-exit,
+html.battery-saver .lv-like-pop,
+html.battery-saver .lv-like-ring {
+  animation: none !important;
+  transition: none !important;
+}
+html.reduced-motion .lv-shimmer-text,
+html.battery-saver .lv-shimmer-text {
+  -webkit-text-fill-color: currentColor !important;
+  background: none !important;
 }
 
 

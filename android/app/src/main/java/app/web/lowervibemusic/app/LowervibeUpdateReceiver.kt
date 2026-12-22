@@ -27,10 +27,14 @@ class LowervibeUpdateReceiver : BroadcastReceiver() {
             .putBoolean(LowervibeUpdateManager.KEY_AWAITING_PERMISSION, false)
             .apply()
 
-        // Cancel background update progress notification if still shown
+        // Cancel background update progress & update-available notifications immediately after install
         runCatching {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(LowervibeUpdateManager.NOTIFICATION_ID)
+            nm.cancel(LowervibeNotificationHelper.UPDATE_AVAILABLE_NOTIFICATION_ID)
+        }
+        runCatching {
+            LowervibeNotificationHelper.cancelObsoleteUpdateNotifications(context.applicationContext)
         }
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {

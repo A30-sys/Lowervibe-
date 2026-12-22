@@ -32,6 +32,7 @@ import { auth } from '../../services/firebase';
 import { DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
+import { CraftCheckbox, triggerConfettiBurst } from '../common/HighCraftMotion';
 import { RegionSelect } from '../common/RegionSelect';
 
 const SIGNUP_STARTER_GENRES = [
@@ -214,6 +215,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     const res = await signInWithGoogle(true);
     if (res.success) {
       setLoading(false);
+      triggerConfettiBurst(undefined, 20);
       showToast(isNy ? 'Mwalowa ndi Google' : 'Signed in with Google');
       finishAuthSuccess();
     } else if (
@@ -625,7 +627,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           </div>
         </div>
         <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text)]">
+          <h1 className="lv-text-reveal text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text)]">
             {isNy ? 'Nyimbo zanu. Anthu anu.' : 'Your music. Your people.'}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
@@ -660,7 +662,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         )}
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-[var(--danger)]/10 border border-[var(--danger)]/35 text-[var(--danger)] text-xs space-y-2.5">
+          <div
+            key={error}
+            className="lv-error-shake p-3.5 rounded-xl bg-[var(--danger)]/10 border border-[var(--danger)]/35 text-[var(--danger)] text-xs space-y-2.5"
+          >
             <div className="flex items-start gap-2.5">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -829,15 +834,11 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="accent-[var(--accent)]"
-              />
-              <span>{t('auth_remember_device', 'Remember me on this device')}</span>
-            </label>
+            <CraftCheckbox
+              checked={rememberMe}
+              onChange={setRememberMe}
+              label={t('auth_remember_device', 'Remember me on this device')}
+            />
 
             <button
               type="submit"

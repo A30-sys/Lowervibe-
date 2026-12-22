@@ -219,6 +219,7 @@ class MainActivity : Activity() {
             append(cleanOrigin)
             append("/auth/apk-google?nonce=")
             append(Uri.encode(nonce))
+            append("&autostart=1")
             if (isAdminHint) {
                 append("&admin=1")
             }
@@ -271,9 +272,12 @@ class MainActivity : Activity() {
 
     private fun handleIntentIfGoogleCallback(incoming: Intent?): Boolean {
         val uri = incoming?.data ?: return false
-        if (!uri.scheme.equals("lowervibe", ignoreCase = true) ||
-            !uri.host.equals("auth-callback", ignoreCase = true)
-        ) {
+        val isCustomSchemeCallback = uri.scheme.equals("lowervibe", ignoreCase = true) &&
+            uri.host.equals("auth-callback", ignoreCase = true)
+        val isHttpsAppLinkCallback = uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals("lowervibemusic.web.app", ignoreCase = true) &&
+            uri.path?.startsWith("/auth/apk-callback") == true
+        if (!isCustomSchemeCallback && !isHttpsAppLinkCallback) {
             return false
         }
         val payload = JSONObject().apply {
@@ -453,17 +457,17 @@ class MainActivity : Activity() {
             val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return@runOnUiThread
             val last = findBestLastKnownLocation()
             val ageMs = last?.let { System.currentTimeMillis() - it.time } ?: Long.MAX_VALUE
-            if (last != null && ageMs < 15 * 60 * 1000L) {
+            if (last != null && ageMs < 3 * 60 * 1000L && last.accuracy <= 150f) {
                 val payload = locationToJson(last)
                 safeEvalJs("window.__lvOnNativeLocation && window.__lvOnNativeLocation(${JSONObject.quote(payload)});")
                 return@runOnUiThread
             }
 
             val provider = when {
-                runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
-                    LocationManager.NETWORK_PROVIDER
                 runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
                     LocationManager.GPS_PROVIDER
+                runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                    LocationManager.NETWORK_PROVIDER
                 else -> LocationManager.PASSIVE_PROVIDER
             }
 
@@ -1463,6 +1467,7 @@ class MainActivity : Activity() {
         }
         LowervibeUpdateManager.attachActivity(this)
         LowervibeUpdateManager.resumePendingInstallIfReady(this)
+        LowervibeNotificationHelper.cancelObsoleteUpdateNotifications(applicationContext)
         dispatchPendingGoogleAuthToJs()
     }
 
@@ -1472,6 +1477,7 @@ class MainActivity : Activity() {
         isUiAlive = true
         LowervibeUpdateManager.attachActivity(this)
         LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
+        LowervibeNotificationHelper.cancelObsoleteUpdateNotifications(applicationContext)
         LowervibeReminderReceiver.ensureReminderChannel(applicationContext)
         LowervibeReminderReceiver.restoreAfterBootOrUpdate(applicationContext)
         LowervibeNotificationHelper.scheduleBackgroundSync(applicationContext, immediateOnNetwork = true)

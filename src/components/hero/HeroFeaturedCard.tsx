@@ -10,6 +10,13 @@ import { formatTime, getTrackLikeCount, isLocalOfflineTrack, isTrackLikedByUser 
 import { translateGenreCategory } from '../../utils/genreCategories';
 import { pickFeaturedTrackForVisit, recordFeaturedTrackId } from '../../utils/mixEngine';
 import { getTrackSubTags } from '../../utils/tags';
+import {
+  LearnMoreLink,
+  PopNumber,
+  StateSwapText,
+  TiltCard,
+  triggerConfettiBurst,
+} from '../common/HighCraftMotion';
 import { LazySlideImage } from '../common/LazySlideImage';
 
 interface HeroFeaturedCardProps {
@@ -89,8 +96,15 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
     }
   };
 
-  const handleLike = () => {
+  const [likeBurstKey, setLikeBurstKey] = React.useState(0);
+
+  const handleLike = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const willLike = !isLiked;
     toggleLikeTrack(featuredTrack.id);
+    if (willLike) {
+      setLikeBurstKey((k) => k + 1);
+      triggerConfettiBurst(e.currentTarget, 14);
+    }
     showToast(
       isLiked
         ? t('removed_from_liked', 'Removed from Liked songs')
@@ -105,9 +119,10 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
     >
       <div className="p-5 sm:p-8 flex flex-col md:flex-row items-center gap-6 md:gap-8">
         {/* Hero Cover Art (clean artwork only — no overlaid badges or logos) */}
-        <div
+        <TiltCard
+          maxTilt={6}
           onClick={handlePlayHero}
-          className="lv-card-interactive w-full sm:w-64 md:w-72 aspect-square rounded-[22px] overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-lg cursor-pointer group"
+          className="lv-card-interactive lv-organic-shimmer w-full sm:w-64 md:w-72 aspect-square rounded-[22px] overflow-hidden shrink-0 border border-[var(--lv-border)] bg-[var(--lv-elevated)] shadow-lg cursor-pointer group"
         >
           <LazySlideImage
             src={featuredTrack.coverArt || DEFAULT_ARTWORK_SVG}
@@ -117,22 +132,21 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
             watermark
             watermarkCompact={false}
           />
-        </div>
+        </TiltCard>
 
         {/* Metadata & Primary CTA */}
         <div className="flex-1 min-w-0 space-y-4 text-center md:text-left w-full">
           <div className="flex items-center justify-center md:justify-start gap-2.5 flex-wrap">
-            <button
-              type="button"
+            <LearnMoreLink
               onClick={() => navigate('/charts')}
-              className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--lv-violet)] hover:underline inline-block cursor-pointer"
+              className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--lv-violet)]"
             >
-              {spotlightLabel} →
-            </button>
+              <span className="lv-shimmer-text">{spotlightLabel}</span>
+            </LearnMoreLink>
           </div>
 
           <div className="space-y-1.5">
-            <h1 className="text-2xl sm:text-4xl font-extrabold font-heading tracking-tight text-[var(--lv-text)] leading-tight line-clamp-2">
+            <h1 className="lv-text-reveal text-2xl sm:text-4xl font-extrabold font-heading tracking-tight text-[var(--lv-text)] leading-tight line-clamp-2">
               <button
                 type="button"
                 onClick={() => onOpenTrackDetails(featuredTrack)}
@@ -228,18 +242,24 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
             >
               {isCurrentLoading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-lv-spin text-[#0A0B0A]" />
-                  <span>{language === 'ny' ? 'Ikutsegula...' : 'Loading...'}</span>
+                  <span key="loading" className="lv-icon-swap">
+                    <Loader2 className="w-4 h-4 animate-lv-spin text-[#0A0B0A]" />
+                  </span>
+                  <StateSwapText text={language === 'ny' ? 'Ikutsegula...' : 'Loading...'} />
                 </>
               ) : isCurrentPlaying ? (
                 <>
-                  <Pause className="w-4 h-4 fill-[#0A0B0A]" />
-                  <span>{t('pause', 'Pause')}</span>
+                  <span key="pause" className="lv-icon-swap">
+                    <Pause className="w-4 h-4 fill-[#0A0B0A]" />
+                  </span>
+                  <StateSwapText text={t('pause', 'Pause')} />
                 </>
               ) : (
                 <>
-                  <Play className="w-4 h-4 fill-[#0A0B0A]" />
-                  <span>{t('play_now', 'Play now')}</span>
+                  <span key="play" className="lv-icon-swap">
+                    <Play className="w-4 h-4 fill-[#0A0B0A]" />
+                  </span>
+                  <StateSwapText text={t('play_now', 'Play now')} />
                 </>
               )}
             </button>
@@ -247,15 +267,21 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
             <button
               type="button"
               onClick={handleLike}
-              className={`px-4 rounded-2xl border transition active:scale-95 min-h-[48px] flex items-center justify-center gap-2 cursor-pointer text-xs font-mono font-bold ${
+              className={`lv-like-btn px-4 rounded-2xl border transition active:scale-95 min-h-[48px] flex items-center justify-center gap-2 cursor-pointer text-xs font-mono font-bold ${
                 isLiked
                   ? 'bg-rose-500/15 border-rose-500/35 text-rose-500'
                   : 'bg-[var(--lv-elevated)] border-[var(--lv-border)] text-[var(--lv-muted)] hover:text-[var(--lv-text)]'
               }`}
               aria-label={isLiked ? t('unlike', 'Unlike') : t('like', 'Like')}
             >
-              <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-500' : ''}`} />
-              <span>{likeCount}</span>
+              {likeBurstKey > 0 && isLiked && (
+                <span key={likeBurstKey} aria-hidden="true" className="lv-like-ring" />
+              )}
+              <Heart
+                key={`${likeBurstKey}-${isLiked ? '1' : '0'}`}
+                className={`w-4 h-4 ${isLiked ? 'fill-rose-500 lv-like-pop' : ''}`}
+              />
+              <PopNumber value={likeCount} />
             </button>
 
             <button

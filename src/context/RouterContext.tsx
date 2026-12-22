@@ -92,7 +92,7 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   if (cleanPath === '/auth/action' || cleanPath === '/__/auth/action') {
     return { route: 'auth_action', params: {}, pathname: cleanPath, searchQuery, hash };
   }
-  if (cleanPath === '/auth/apk-google') {
+  if (cleanPath === '/auth/apk-google' || cleanPath === '/auth/apk-callback') {
     return { route: 'apk_google_auth', params: {}, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath === '/download' || cleanPath === '/get-app' || cleanPath === '/app') {

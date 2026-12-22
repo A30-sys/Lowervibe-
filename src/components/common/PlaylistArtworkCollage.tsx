@@ -50,13 +50,13 @@ export const PlaylistArtworkCollage: React.FC<PlaylistArtworkCollageProps> = ({
   const hasStack = showStackedDepth && (tracks.length > 1 || artworks.length > 1);
 
   return (
-    <div className={`relative ${hasStack ? 'pt-2' : ''}`}>
+    <div className={`relative ${hasStack ? 'pt-2 lv-card-stack' : ''}`}>
       {/* Layered stacked card depth edges showing added song artworks underneath */}
       {hasStack && (
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-3 right-3 h-3 rounded-t-xl bg-[var(--surface-2)] border border-[var(--border)] opacity-60 overflow-hidden"
+            className="lv-stack-layer lv-stack-layer-back pointer-events-none absolute top-0 left-3 right-3 h-3 rounded-t-xl bg-[var(--surface-2)] border border-[var(--border)] opacity-60 overflow-hidden"
           >
             {artworks[1] && (
               <img
@@ -69,7 +69,7 @@ export const PlaylistArtworkCollage: React.FC<PlaylistArtworkCollageProps> = ({
           </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-1 left-1.5 right-1.5 h-3 rounded-t-xl bg-[var(--surface)] border border-[var(--border)] opacity-85 overflow-hidden"
+            className="lv-stack-layer lv-stack-layer-mid pointer-events-none absolute top-1 left-1.5 right-1.5 h-3 rounded-t-xl bg-[var(--surface)] border border-[var(--border)] opacity-85 overflow-hidden"
           >
             {artworks[2] && (
               <img
@@ -84,7 +84,7 @@ export const PlaylistArtworkCollage: React.FC<PlaylistArtworkCollageProps> = ({
       )}
 
       <div
-        className={`relative overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] ${className}`}
+        className={`lv-stack-layer lv-stack-layer-front relative overflow-hidden bg-[var(--surface-2)] border border-[var(--border)] ${className}`}
       >
         {artworks.length >= 4 ? (
           <div className="grid grid-cols-2 grid-rows-2 w-full h-full gap-[1.5px] bg-[var(--border)]">
@@ -184,7 +184,7 @@ export const ContributingArtworkStrip: React.FC<{
   if (chips.length === 0) return null;
 
   return (
-    <div className="flex items-center -space-x-2" aria-hidden="true">
+    <div className="lv-avatar-group flex items-center -space-x-2" aria-hidden="true">
       {chips.map((item) => (
         <SafeImage
           key={item.id}
@@ -192,7 +192,7 @@ export const ContributingArtworkStrip: React.FC<{
           alt={item.title}
           fallbackSrc={DEFAULT_ARTWORK_SVG}
           referrerPolicy="no-referrer"
-          containerClassName="w-5 h-5 rounded-full border-2 border-[var(--surface)] shadow-sm shrink-0"
+          containerClassName="lv-avatar-item w-5 h-5 rounded-full border-2 border-[var(--surface)] shadow-sm shrink-0"
           className="w-full h-full object-cover"
         />
       ))}

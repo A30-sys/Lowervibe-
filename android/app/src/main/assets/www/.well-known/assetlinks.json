@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.web.lowervibemusic.app",
+      "sha256_cert_fingerprints": [
+        "E1:AA:B6:29:CE:A6:1B:2B:6A:78:B7:40:9C:86:B7:B2:85:31:9D:87:56:56:09:CE:D7:BE:CF:2D:D0:FF:A7:52",
+        "4E:B5:9B:50:06:3A:33:C3:A3:9E:97:A2:13:D0:53:F2:0A:0A:58:48:44:A7:27:CE:87:75:46:93:D1:57:AC:94",
+        "FA:82:70:40:3D:74:76:77:9A:E6:1E:61:70:3E:AE:DF:87:DD:2C:0E:FC:C4:28:3F:83:4C:2C:9D:0B:2C:80:A7"
+      ]
+    }
+  }
+]

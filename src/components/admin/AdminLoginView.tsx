@@ -1,6 +1,5 @@
 import { ArrowLeft, CheckCircle2, Lock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
 import { useAuth } from '../../context/AuthContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
@@ -9,10 +8,10 @@ import {
   isVerifiedAdminGoogleSession,
   PRIMARY_ADMIN_EMAIL,
 } from '../../services/authService';
-import { auth, googleAuthProvider } from '../../services/firebase';
+import { auth } from '../../services/firebase';
 
 export const AdminLoginView: React.FC = () => {
-  const { signInAdminWithGoogle, currentUser } = useAuth();
+  const { signInAdminWithGoogle, signInWithGoogle, currentUser } = useAuth();
   const { navigate } = useRouter();
   const { showToast } = useToast();
 
@@ -78,14 +77,28 @@ export const AdminLoginView: React.FC = () => {
     setSuccessMessage('');
     setIsAssistantLoading(true);
     try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
-      const email = (cred.user.email || '').trim().toLowerCase();
+      const res = await signInWithGoogle(true);
+      if (!res.success) {
+        if (
+          res.errorCode === 'auth/popup-blocked' ||
+          (res.error && res.error.toLowerCase().includes('redirecting'))
+        ) {
+          setSuccessMessage(res.error || 'Redirecting to Google Sign-In...');
+          return;
+        }
+        if (res.errorCode !== 'auth/popup-closed-by-user') {
+          setErrorMessage(res.error || 'Could not complete Google sign-in.');
+        }
+        return;
+      }
+      const fbUser = auth.currentUser;
+      const email = (fbUser?.email || '').trim().toLowerCase();
       if (email === PRIMARY_ADMIN_EMAIL) {
         setSuccessMessage('Head Admin verified. Opening administration...');
         setTimeout(() => navigate('/administrationside'), 250);
         return;
       }
-      const invite = await fetchMyAssistantAdminRecord(cred.user);
+      const invite = fbUser ? await fetchMyAssistantAdminRecord(fbUser) : null;
       if (!invite) {
         setErrorMessage(
           `No active Assistant Admin invite found for ${email || 'this account'}. Ask ${PRIMARY_ADMIN_EMAIL} to invite your email first.`
@@ -140,15 +153,15 @@ export const AdminLoginView: React.FC = () => {
           )}
 
           {errorMessage && (
-            <div className="p-3.5 rounded-xl bg-[var(--danger)]/10 border border-[var(--danger)]/35 text-[var(--danger)] text-xs flex items-start gap-2">
+            <div className="p-3.5 rounded-xl bg-[var(--danger)]/10 border border-[var(--danger)]/35 text-[var(--danger)] text-xs flex items-start gap-2 lv-error-shake">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               <span className="font-semibold">{errorMessage}</span>
             </div>
           )}
 
           {successMessage && (
-            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs flex items-center gap-2 lv-content-reveal">
+              <CheckCircle2 className="w-4 h-4 shrink-0 lv-check-draw" />
               <span>{successMessage}</span>
             </div>
           )}

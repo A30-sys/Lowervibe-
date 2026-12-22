@@ -58,6 +58,7 @@ import {
   CollectionDetailTarget,
 } from '../common/CollectionDetailModal';
 import { CollectionOptionsMenu } from '../common/CollectionOptionsMenu';
+import { GooeyPlusButton } from '../common/HighCraftMotion';
 import { HeroSkeleton, ShelfSkeleton } from '../common/LoadingSkeleton';
 import { LazySlideImage } from '../common/LazySlideImage';
 import { LongPressDiv } from '../common/LongPressDiv';
@@ -1133,6 +1134,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   : 'Refresh'}
               </span>
             </button>
+            <GooeyPlusButton
+              ariaLabel={language === 'ny' ? 'Zochita zachangu' : 'Quick actions'}
+              actions={[
+                {
+                  id: 'library',
+                  label: language === 'ny' ? 'Laibulale' : 'Library',
+                  icon: <ListMusic className="w-3.5 h-3.5 text-[var(--accent-text)]" />,
+                  onClick: () => navigate('/library?tab=playlists'),
+                },
+                {
+                  id: 'upload',
+                  label: language === 'ny' ? 'Ikani' : 'Upload',
+                  icon: <Upload className="w-3.5 h-3.5 text-[var(--accent-text)]" />,
+                  onClick: () => navigate('/studio'),
+                },
+                {
+                  id: 'discover',
+                  label: language === 'ny' ? 'Pezani' : 'Discover',
+                  icon: <Disc3 className="w-3.5 h-3.5 text-[var(--accent-text)]" />,
+                  onClick: () => navigate('/discover'),
+                },
+              ]}
+            />
           </div>
         </div>
 

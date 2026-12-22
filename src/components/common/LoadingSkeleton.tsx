@@ -6,7 +6,7 @@ interface SkeletonProps {
 
 export const Skeleton: React.FC<SkeletonProps> = ({ className = '' }) => (
   <div
-    className={`shimmer-placeholder rounded-2xl bg-[var(--lv-elevated)] border border-[var(--lv-border)] ${className}`}
+    className={`lv-skeleton-organic rounded-2xl border border-[var(--lv-border)] ${className}`}
   />
 );
 

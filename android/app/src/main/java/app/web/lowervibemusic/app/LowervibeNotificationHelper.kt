@@ -39,10 +39,14 @@ object LowervibeNotificationHelper {
 
     const val JOB_ID_PERIODIC = 7071
     const val JOB_ID_NETWORK_RECOVERY = 7072
+    const val UPDATE_AVAILABLE_NOTIFICATION_ID = 2012
 
     private const val DEFAULT_PROJECT_ID = "lowervibemusic"
     private const val DEFAULT_DATABASE_ID = "ai-studio-lowervibe-b2e45d28-38e1-4e03-bbe9-11eddd11a756"
     private const val DEFAULT_ORIGIN = "https://lowervibemusic.web.app"
+    private const val UPDATE_MANIFEST_URL = "$DEFAULT_ORIGIN/downloads/lowervibe-v2.manifest.json"
+    private const val FALLBACK_VERSION_NAME = "2.4.1"
+    private const val FALLBACK_VERSION_CODE = 8
 
     private const val KEY_PROJECT_ID = "project_id"
     private const val KEY_API_KEY = "api_key"
@@ -59,8 +63,58 @@ object LowervibeNotificationHelper {
     private const val KEY_INSTALL_BASELINE_MS = "install_baseline_ms"
     private const val KEY_DELIVERED_IDS_JSON = "delivered_ids_json"
     private const val KEY_DELIVERED_SIGNATURES_JSON = "delivered_sigs_json"
+    private const val KEY_NOTIFIED_UPDATE_VERSION_CODE = "notified_update_version_code"
+    private const val KEY_LAST_REMOTE_UPDATE_CODE = "last_remote_update_code"
 
     private val bgExecutor = Executors.newCachedThreadPool()
+
+    fun getInstalledVersionCode(context: Context): Int {
+        return runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode
+            }
+        }.getOrDefault(FALLBACK_VERSION_CODE).coerceAtLeast(1)
+    }
+
+    fun getInstalledVersionName(context: Context): String {
+        return runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.versionName?.trim().takeIf { !it.isNullOrEmpty() } ?: FALLBACK_VERSION_NAME
+        }.getOrDefault(FALLBACK_VERSION_NAME)
+    }
+
+    fun cancelObsoleteUpdateNotifications(
+        context: Context,
+        installedVersionCode: Int = getInstalledVersionCode(context)
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastRemote = prefs.getInt(KEY_LAST_REMOTE_UPDATE_CODE, 0)
+        val lastNotified = prefs.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0)
+
+        // Cancel only when installed APK is genuinely up to date (or right after package replacement before next check)
+        val isUpToDate =
+            (lastRemote > 0 && installedVersionCode >= lastRemote) ||
+                (lastRemote <= 0 && (lastNotified <= 0 || installedVersionCode >= lastNotified))
+        if (isUpToDate) {
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(UPDATE_AVAILABLE_NOTIFICATION_ID)
+                if (installedVersionCode >= lastRemote && lastRemote > 0) {
+                    nm.cancel(LowervibeUpdateManager.NOTIFICATION_ID)
+                }
+            }
+            if (lastNotified > 0 && installedVersionCode >= lastNotified) {
+                prefs.edit()
+                    .putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0)
+                    .putInt(KEY_LAST_REMOTE_UPDATE_CODE, 0)
+                    .apply()
+            }
+        }
+    }
 
     fun hasNotificationPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
@@ -188,14 +242,16 @@ object LowervibeNotificationHelper {
     private fun downloadArtworkBitmap(rawUrl: String?): Bitmap? {
         val clean = rawUrl?.trim().orEmpty()
         if (!clean.startsWith("https://")) return null
+        var conn: HttpURLConnection? = null
         return runCatching {
-            val conn = (URL(clean).openConnection() as HttpURLConnection).apply {
+            val connection = (URL(clean).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 4000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
             }
-            conn.inputStream.use { stream ->
+            conn = connection
+            connection.inputStream.use { stream ->
                 val raw = BitmapFactory.decodeStream(stream) ?: return null
                 val maxDim = 512
                 if (raw.width > maxDim || raw.height > maxDim) {
@@ -210,7 +266,9 @@ object LowervibeNotificationHelper {
                     raw
                 }
             }
-        }.getOrNull()
+        }.getOrNull().also {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     fun showNotificationFromJs(context: Context, payloadJson: String) {
@@ -222,8 +280,38 @@ object LowervibeNotificationHelper {
                 val body = obj.optString("body").ifBlank { "New update waiting in LOWERVIBE." }
                 val route = sanitizeRoute(obj.optString("route"))
                 val imageUrl = obj.optString("imageUrl").ifBlank { null }
-                val sig = "${title.trim().lowercase()}|${body.trim().lowercase()}"
 
+                if (id.startsWith("apk-update-v")) {
+                    val targetCode = id.removePrefix("apk-update-v").toIntOrNull() ?: 0
+                    val installedCode = getInstalledVersionCode(context)
+                    if (targetCode > 0 && installedCode >= targetCode) {
+                        cancelObsoleteUpdateNotifications(context, installedCode)
+                        return@runCatching
+                    }
+                    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val alreadyNotified = prefs.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0)
+                    if (targetCode > 0 && targetCode <= alreadyNotified) {
+                        return@runCatching
+                    }
+                    if (targetCode > 0) {
+                        prefs.edit()
+                            .putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, targetCode)
+                            .putInt(KEY_LAST_REMOTE_UPDATE_CODE, targetCode)
+                            .apply()
+                    }
+                    postAndroidNotification(
+                        context = context,
+                        notifId = id,
+                        title = title,
+                        body = body,
+                        route = if (route == "/") "/?checkUpdate=1" else route,
+                        imageUrl = imageUrl,
+                        fixedAndroidId = UPDATE_AVAILABLE_NOTIFICATION_ID
+                    )
+                    return@runCatching
+                }
+
+                val sig = "${title.trim().lowercase()}|${body.trim().lowercase()}"
                 markIdDelivered(context, id, sig)
                 postAndroidNotification(context, id, title, body, route, imageUrl)
             }
@@ -236,7 +324,8 @@ object LowervibeNotificationHelper {
         title: String,
         body: String,
         route: String = "/",
-        imageUrl: String? = null
+        imageUrl: String? = null,
+        fixedAndroidId: Int? = null
     ) {
         if (!hasNotificationPermission(context)) return
         val nm = ensureAlertsChannel(context)
@@ -252,7 +341,7 @@ object LowervibeNotificationHelper {
             putExtra("resumeUrl", fullUrl)
         }
 
-        val reqCode = (notifId.hashCode() and 0x7FFFFFFF).coerceAtLeast(3000)
+        val reqCode = fixedAndroidId ?: (notifId.hashCode() and 0x7FFFFFFF).coerceAtLeast(3000)
         val pendingIntent = PendingIntent.getActivity(
             context,
             reqCode,
@@ -294,7 +383,7 @@ object LowervibeNotificationHelper {
                 .bigText(body)
         }
 
-        val androidNotifId = 10000 + (notifId.hashCode() and 0x0FFFFFFF)
+        val androidNotifId = fixedAndroidId ?: (10000 + (notifId.hashCode() and 0x0FFFFFFF))
         runCatching { nm.notify(androidNotifId, builder.build()) }
     }
 
@@ -370,41 +459,111 @@ object LowervibeNotificationHelper {
         }
     }
 
+    fun checkAndNotifyAppUpdate(context: Context): Boolean {
+        if (!isDeviceConnected(context)) return false
+        var conn: HttpURLConnection? = null
+        return try {
+            val installedCode = getInstalledVersionCode(context)
+            val url = URL("$UPDATE_MANIFEST_URL?t=${System.currentTimeMillis()}")
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 7000
+                instanceFollowRedirects = true
+                useCaches = false
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            conn = connection
+            if (connection.responseCode !in 200..299) return false
+            val raw = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
+            val manifest = JSONObject(raw)
+            val remoteCode = manifest.optInt("versionCode", 0)
+            if (remoteCode <= 0) return false
+            val remoteName = manifest.optString("versionName", FALLBACK_VERSION_NAME).ifBlank { FALLBACK_VERSION_NAME }
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putInt(KEY_LAST_REMOTE_UPDATE_CODE, remoteCode).apply()
+
+            if (installedCode >= remoteCode) {
+                cancelObsoleteUpdateNotifications(context, installedCode)
+                return true
+            }
+
+            if (!hasNotificationPermission(context)) return true
+            val alreadyNotified = prefs.getInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, 0)
+            if (remoteCode > alreadyNotified) {
+                val notesArr = manifest.optJSONArray("releaseNotes")
+                val firstNote = if (notesArr != null && notesArr.length() > 0) {
+                    notesArr.optString(0).trim()
+                } else {
+                    ""
+                }
+                val body = if (firstNote.isNotEmpty()) {
+                    "New version ready — $firstNote Tap to install."
+                } else {
+                    "A new LOWERVIBE v$remoteName update is ready. Tap to install now."
+                }
+                prefs.edit().putInt(KEY_NOTIFIED_UPDATE_VERSION_CODE, remoteCode).apply()
+                postAndroidNotification(
+                    context = context,
+                    notifId = "apk-update-v$remoteCode",
+                    title = "LOWERVIBE v$remoteName Update Available",
+                    body = body,
+                    route = "/?checkUpdate=1",
+                    imageUrl = null,
+                    fixedAndroidId = UPDATE_AVAILABLE_NOTIFICATION_ID
+                )
+            }
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
     private fun refreshFirebaseIdToken(apiKey: String, refreshToken: String): Pair<String, String>? {
         if (apiKey.isBlank() || refreshToken.isBlank()) return null
+        var conn: HttpURLConnection? = null
         return runCatching {
             val url = URL("https://securetoken.googleapis.com/v1/token?key=$apiKey")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 5000
                 readTimeout = 6000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             }
+            conn = connection
             val body = "grant_type=refresh_token&refresh_token=${Uri.encode(refreshToken)}"
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
-            if (conn.responseCode !in 200..299) return null
-            val resp = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body) }
+            if (connection.responseCode !in 200..299) return null
+            val resp = BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
             val json = JSONObject(resp)
             val nextId = json.optString("id_token")
             val nextRefresh = json.optString("refresh_token").ifBlank { refreshToken }
             if (nextId.isBlank()) null else (nextId to nextRefresh)
-        }.getOrNull()
+        }.getOrNull().also {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     private fun parseIsoToMs(raw: String?): Long {
         if (raw.isNullOrBlank()) return 0L
+        var normalized = raw.trim()
+        // Trim micro/nano seconds to milliseconds and normalize +00:00 -> Z for older Android APIs (API 23)
+        normalized = normalized.replace(Regex("(\\.\\d{3})\\d+"), "$1")
+        if (normalized.endsWith("+00:00")) {
+            normalized = normalized.removeSuffix("+00:00") + "Z"
+        }
         val formats = arrayOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ssXXX"
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
         )
         for (pattern in formats) {
             val parsed = runCatching {
                 SimpleDateFormat(pattern, Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
-                }.parse(raw)?.time
+                }.parse(normalized)?.time
             }.getOrNull()
             if (parsed != null && parsed > 0L) return parsed
         }
@@ -452,23 +611,33 @@ object LowervibeNotificationHelper {
     ): Pair<Int, JSONArray> {
         val encodedDb = Uri.encode(databaseId)
         val endpoint = "https://firestore.googleapis.com/v1/projects/$projectId/databases/$encodedDb/documents:runQuery"
-        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 5000
-            readTimeout = 7000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            if (!bearerToken.isNullOrBlank()) {
-                setRequestProperty("Authorization", "Bearer $bearerToken")
+        var conn: HttpURLConnection? = null
+        return try {
+            val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 5000
+                readTimeout = 7000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                if (!bearerToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $bearerToken")
+                }
             }
+            conn = connection
+            val payload = JSONObject().put("structuredQuery", structuredQuery).toString()
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(payload) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream ?: return status to JSONArray()
+            }
+            val raw = BufferedReader(InputStreamReader(stream)).use { it.readText() }
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray()
+            status to arr
+        } finally {
+            runCatching { conn?.disconnect() }
         }
-        val payload = JSONObject().put("structuredQuery", structuredQuery).toString()
-        OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
-        val status = conn.responseCode
-        val stream = if (status in 200..299) conn.inputStream else (conn.errorStream ?: return status to JSONArray())
-        val raw = BufferedReader(InputStreamReader(stream)).use { it.readText() }
-        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: JSONArray()
-        return status to arr
     }
 
     private fun buildNotificationsQuery(field: String, value: String, maxDocs: Int): JSONObject {
@@ -528,7 +697,9 @@ object LowervibeNotificationHelper {
 
     fun fetchAndDeliverMissedNotifications(context: Context): Boolean {
         if (!isDeviceConnected(context)) return false
-        if (!hasNotificationPermission(context)) return false
+        // Always check for new app updates & auto-cancel obsolete update alerts once installed
+        runCatching { checkAndNotifyAppUpdate(context) }
+        if (!hasNotificationPermission(context)) return true
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val projectId = prefs.getString(KEY_PROJECT_ID, DEFAULT_PROJECT_ID)?.ifBlank { DEFAULT_PROJECT_ID }

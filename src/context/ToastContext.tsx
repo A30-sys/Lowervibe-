@@ -38,9 +38,25 @@ interface ToastCardProps {
 
 const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
   const [isPaused, setIsPaused] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
   const remainingRef = useRef<number>(toast.duration || 3200);
   const startedAtRef = useRef<number>(Date.now());
   const timerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const closingRef = useRef(false);
+
+  const dismissSmoothly = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      onRemove(toast.id);
+    }, 220);
+  }, [onRemove, toast.id]);
 
   const scheduleRemoval = useCallback(
     (delayMs: number) => {
@@ -49,21 +65,22 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
       }
       startedAtRef.current = Date.now();
       timerRef.current = window.setTimeout(() => {
-        onRemove(toast.id);
+        dismissSmoothly();
       }, Math.max(200, delayMs));
     },
-    [onRemove, toast.id]
+    [dismissSmoothly]
   );
 
   useEffect(() => {
     scheduleRemoval(remainingRef.current);
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
     };
   }, [scheduleRemoval]);
 
   const handlePause = () => {
-    if (isPaused) return;
+    if (isPaused || closingRef.current) return;
     setIsPaused(true);
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
@@ -74,7 +91,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
   };
 
   const handleResume = () => {
-    if (!isPaused) return;
+    if (!isPaused || closingRef.current) return;
     setIsPaused(false);
     scheduleRemoval(remainingRef.current);
   };
@@ -98,7 +115,9 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
       onMouseLeave={handleResume}
       onTouchStart={handlePause}
       onTouchEnd={handleResume}
-      className={`pointer-events-auto relative overflow-hidden flex items-center gap-3 px-3.5 py-3 rounded-2xl shadow-[0_16px_38px_rgba(0,0,0,0.26)] backdrop-blur-xl border text-[13px] animate-slide-up transition-all bg-[var(--surface)]/95 text-[var(--text)] ${
+      className={`pointer-events-auto relative overflow-hidden flex items-center gap-3 px-3.5 py-3 rounded-2xl shadow-[0_16px_38px_rgba(0,0,0,0.26)] backdrop-blur-xl border text-[13px] transition-colors bg-[var(--surface)]/95 text-[var(--text)] ${
+        isClosing ? 'lv-toast-exit' : isError ? 'lv-toast-enter lv-error-shake' : 'lv-toast-enter'
+      } ${
         isError
           ? 'border-[var(--danger)]/45'
           : isInfo
@@ -140,9 +159,9 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
           {isError ? (
             <AlertTriangle className="w-4 h-4" />
           ) : isInfo ? (
-            <Info className="w-4 h-4" />
+            <Info className="w-4 h-4 lv-icon-swap" />
           ) : (
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4 lv-check-draw" />
           )}
         </div>
       )}
@@ -163,7 +182,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
           type="button"
           onClick={() => {
             toast.action?.onClick();
-            onRemove(toast.id);
+            dismissSmoothly();
           }}
           className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] hover:brightness-95 border border-[var(--border)] text-[var(--accent-text)] font-bold text-xs shrink-0 transition active:scale-95 cursor-pointer inline-flex items-center gap-1 min-h-[36px] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         >
@@ -174,7 +193,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
 
       <button
         type="button"
-        onClick={() => onRemove(toast.id)}
+        onClick={dismissSmoothly}
         className="min-h-[38px] min-w-[38px] -mr-1 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] transition shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         aria-label="Dismiss notification"
       >
@@ -193,7 +212,7 @@ const ToastCard: React.FC<ToastCardProps> = ({ toast, onRemove }) => {
         }`}
         style={{
           animationDuration: `${toast.duration || 3200}ms`,
-          animationPlayState: isPaused ? 'paused' : 'running',
+          animationPlayState: isPaused || isClosing ? 'paused' : 'running',
         }}
       />
     </div>

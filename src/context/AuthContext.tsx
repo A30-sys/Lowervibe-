@@ -534,14 +534,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (window.location.pathname === '/auth/apk-google') return;
 
     const coldApkPayload = hasNativeExternalGoogleLogin() ? consumeNativeGoogleAuthResult() : null;
-    if (coldApkPayload && (coldApkPayload.idToken || coldApkPayload.accessToken)) {
+    if (coldApkPayload?.error) {
+      console.warn('APK Google callback returned error:', coldApkPayload.error);
+    } else if (coldApkPayload && (coldApkPayload.idToken || coldApkPayload.accessToken)) {
       const cred = GoogleAuthProvider.credential(
         coldApkPayload.idToken || null,
         coldApkPayload.accessToken || null
       );
       void signInWithCredential(auth, cred)
         .then((userCred) => syncSignedInGoogleUserProfile(userCred.user, { termsAccepted: true }))
-        .catch(() => {});
+        .catch((err) => {
+          console.warn('APK Google credential sign-in failed:', err);
+        });
     }
 
     let pendingMeta: { isAdmin?: boolean; termsAccepted?: boolean } = {};
@@ -562,7 +566,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('Google redirect sign-in failed:', err);
+      });
   }, []);
 
   // Real Firebase Auth Listener + User Doc + Settings Subcollection Listener

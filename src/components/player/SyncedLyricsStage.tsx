@@ -58,9 +58,11 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const beamRef = useRef<HTMLSpanElement | null>(null);
   const manualPauseTimerRef = useRef<number | null>(null);
   const scrollAnimRafRef = useRef<number | null>(null);
   const latestCurrentTimeRef = useRef<number>(currentTime);
+  const activeTimingMetaRef = useRef<{ start: number; span: number; isInstrumental: boolean } | null>(null);
   const manualScrollPausedRef = useRef<boolean>(false);
 
   const [manualScrollPaused, setManualScrollPaused] = useState(false);
@@ -77,20 +79,43 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
     manualScrollPausedRef.current = manualScrollPaused;
   }, [manualScrollPaused]);
 
-  // Continuous RAF clock without restarting listeners on every timeupdate event
+  const applyOrbTransform = useCallback((pos: number, playing: boolean) => {
+    const beam = beamRef.current;
+    const meta = activeTimingMetaRef.current;
+    if (!beam || !meta || meta.isInstrumental) return;
+    const progress = Math.max(0, Math.min(1, (pos - meta.start) / meta.span));
+    // Glide smoothly from left edge (-32%) across to right edge (+122%) matched 1:1 to song line
+    const xPct = -32 + progress * 154;
+    // Gentle song-paced vertical float + scale breathing while playing
+    const beatWave = playing ? Math.sin(pos * 4.2) : 0;
+    const yPx = beatWave * 3.5;
+    const scaleY = 0.94 + Math.abs(beatWave) * 0.14;
+    const opacity = playing ? 0.78 + Math.sin(progress * Math.PI) * 0.22 : 0.45;
+    beam.style.transform = `translate3d(${xPct.toFixed(2)}%, ${yPx.toFixed(2)}px, 0) scaleY(${scaleY.toFixed(3)})`;
+    beam.style.opacity = opacity.toFixed(2);
+  }, []);
+
+  // Direct-DOM RAF clock for buttery 60/120fps blue orb movement + throttled React state (~10 Hz)
   useEffect(() => {
     if (!isPlaying || batterySaverActive) {
       setSmoothTime(latestCurrentTimeRef.current);
+      applyOrbTransform(latestCurrentTimeRef.current, false);
       return;
     }
 
     let rafId = 0;
     let mounted = true;
+    let lastReactTick = 0;
 
-    const tick = () => {
+    const tick = (now: number) => {
       if (!mounted) return;
       const enginePos = audioEngine.getCurrentTime();
-      setSmoothTime(enginePos > 0 ? enginePos : latestCurrentTimeRef.current);
+      const pos = enginePos > 0 ? enginePos : latestCurrentTimeRef.current;
+      applyOrbTransform(pos, true);
+      if (now - lastReactTick >= 95) {
+        lastReactTick = now;
+        setSmoothTime(pos);
+      }
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -99,7 +124,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
       mounted = false;
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isPlaying, batterySaverActive, trackId]);
+  }, [isPlaying, batterySaverActive, trackId, applyOrbTransform]);
 
   const effectiveTime = isPlaying && !batterySaverActive ? smoothTime : currentTime;
 
@@ -169,6 +194,26 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
 
     return { lineProgress, words };
   }, [parsedLyrics, activeLyricIndex, effectiveTime, duration]);
+
+  // Keep active line timing ref synchronized for direct-DOM RAF orb gliding
+  useEffect(() => {
+    if (!parsedLyrics.isSynced || activeLyricIndex < 0) {
+      activeTimingMetaRef.current = null;
+      return;
+    }
+    const lines = parsedLyrics.lines;
+    const line = lines[activeLyricIndex];
+    if (!line || line.isInstrumental) {
+      activeTimingMetaRef.current = { start: 0, span: 1, isInstrumental: true };
+      return;
+    }
+    const nextLine = lines[activeLyricIndex + 1];
+    const fallbackEnd = Math.max(duration || line.timeSeconds + 5, line.timeSeconds + 4);
+    const rawSpan = nextLine ? nextLine.timeSeconds - line.timeSeconds : fallbackEnd - line.timeSeconds;
+    const span = Math.max(1.2, Math.min(18, rawSpan));
+    activeTimingMetaRef.current = { start: line.timeSeconds, span, isInstrumental: false };
+    applyOrbTransform(audioEngine.getCurrentTime() || latestCurrentTimeRef.current, isPlaying && !batterySaverActive);
+  }, [parsedLyrics, activeLyricIndex, duration, isPlaying, batterySaverActive, applyOrbTransform]);
 
   // Detect beat break inside long instrumental gaps
   const isInBeatBreak = useMemo(() => {
@@ -411,12 +456,13 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
                     batterySaverActive ? '!filter-none' : ''
                   }`}
                 >
-                  {isActiveLine && (
+                  {isActiveLine && !isBeatLine && (
                     <span
+                      ref={beamRef}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 -left-1/3 w-2/3 lv-lyric-blue-shadow-beam"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-[68%] rounded-full lv-lyric-blue-shadow-beam"
                       style={{
-                        transform: `translate3d(${sweepPercent * 1.45}%, 0, 0)`,
+                        transform: `translate3d(${(-32 + sweepPercent * 1.54).toFixed(2)}%, 0, 0)`,
                       }}
                     />
                   )}

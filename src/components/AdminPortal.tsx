@@ -170,11 +170,11 @@ import {
   sanitizeSocialUrl,
 } from '../utils/socialLinks';
 import {
+  clearLegacyLocalFallbackEvents,
   fetchPlatformEngagementEvents,
   formatPlatformEventChannelLabel,
   formatPlatformEventTargetLabel,
   PlatformEngagementEvent,
-  readLocalFallbackEvents,
   subscribePlatformEngagementEvents,
 } from '../services/engagementTrackingService';
 import { getAppDownloadShareUrl } from '../utils/shareLinks';
@@ -322,9 +322,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [appStatusFilter, setAppStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [showEmailTemplateCustomizer, setShowEmailTemplateCustomizer] = useState(false);
   const [bookings, setBookings] = useState<FounderBooking[]>([]);
-  const [platformEvents, setPlatformEvents] = useState<PlatformEngagementEvent[]>(() =>
-    readLocalFallbackEvents()
-  );
+  const [platformEvents, setPlatformEvents] = useState<PlatformEngagementEvent[]>([]);
+  const [engagementSyncState, setEngagementSyncState] = useState<'idle' | 'syncing' | 'live' | 'error'>('idle');
+  const [engagementSyncError, setEngagementSyncError] = useState<string | null>(null);
+  const [engagementReloadTick, setEngagementReloadTick] = useState(0);
   const [engagementTypeFilter, setEngagementTypeFilter] = useState<'all' | 'download' | 'share'>('all');
   const [engagementChannelFilter, setEngagementChannelFilter] = useState<string>('all');
   const [engagementSearch, setEngagementSearch] = useState('');
@@ -1201,16 +1202,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           }
         );
 
+        clearLegacyLocalFallbackEvents();
+        setEngagementSyncState('syncing');
+        setEngagementSyncError(null);
         unsubEngagement = subscribePlatformEngagementEvents(
           350,
           (events) => {
             if (!cancelled) {
               setPlatformEvents(events);
+              setEngagementSyncState('live');
+              setEngagementSyncError(null);
             }
           },
-          () => {
+          (err) => {
             if (!cancelled) {
-              setPlatformEvents(readLocalFallbackEvents());
+              setPlatformEvents([]);
+              setEngagementSyncState('error');
+              setEngagementSyncError(
+                formatFirebaseError(
+                  err,
+                  'Could not load live Downloads & Shares telemetry from Firestore.'
+                )
+              );
             }
           }
         );
@@ -1242,7 +1255,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setUsersSyncState('idle');
         setReports([]);
         setBookings([]);
-        setPlatformEvents(readLocalFallbackEvents());
+        setPlatformEvents([]);
+        setEngagementSyncState('idle');
+        setEngagementSyncError(null);
       }
 
       getDoc(doc(db, 'admin_config', 'setup'))
@@ -1282,7 +1297,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         console.warn('Admin portal load notice:', e);
       }
     }
-  }, [currentUser?.id, currentUser?.email, emailVerified, isVerifiedAdminSession, usersReloadTick]);
+  }, [currentUser?.id, currentUser?.email, emailVerified, isVerifiedAdminSession, usersReloadTick, engagementReloadTick]);
 
   const handleLoadMoreUsers = async () => {
     if (!usersCursorRef.current || isLoadingMoreUsers || !isVerifiedAdminSession) return;
@@ -1602,26 +1617,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     const targetCounts = new Map<string, { title: string; targetType: string; downloads: number; shares: number; total: number }>();
 
     for (const ev of platformEvents) {
+      if (!ev || typeof ev !== 'object') continue;
+      const safeChannel = String(ev.channel || 'other');
+      const safeTargetType = String(ev.targetType || 'platform');
       if (ev.type === 'download') {
         downloads += 1;
-        if (ev.channel === 'apk_download' || ev.channel === 'apk_update') {
+        if (safeChannel === 'apk_download' || safeChannel === 'apk_update') {
           apkDownloads += 1;
         }
-        if (ev.channel === 'track_offline' || ev.channel === 'batch_offline') {
+        if (safeChannel === 'track_offline' || safeChannel === 'batch_offline') {
           offlineSaves += 1;
         }
       } else if (ev.type === 'share') {
         shares += 1;
       }
 
-      channelCounts.set(ev.channel, (channelCounts.get(ev.channel) || 0) + 1);
-      const plat = ev.platform || (ev.isNativeApk ? 'Android APK' : 'Web Browser');
+      channelCounts.set(safeChannel, (channelCounts.get(safeChannel) || 0) + 1);
+      const plat = String(ev.platform || (ev.isNativeApk ? 'Android APK' : 'Web Browser'));
       platformCounts.set(plat, (platformCounts.get(plat) || 0) + 1);
 
-      const targetKey = `${ev.targetType}:${ev.targetId || ev.targetTitle || 'platform'}`;
+      const targetKey = `${safeTargetType}:${ev.targetId || ev.targetTitle || 'platform'}`;
       const existing = targetCounts.get(targetKey) || {
-        title: ev.targetTitle || formatPlatformEventTargetLabel(ev.targetType),
-        targetType: ev.targetType,
+        title: String(ev.targetTitle || formatPlatformEventTargetLabel(safeTargetType)),
+        targetType: safeTargetType,
         downloads: 0,
         shares: 0,
         total: 0,
@@ -1646,10 +1664,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
     const searchLower = engagementSearch.trim().toLowerCase();
     const filteredEvents = platformEvents.filter((ev) => {
+      if (!ev || typeof ev !== 'object') return false;
       if (engagementTypeFilter !== 'all' && ev.type !== engagementTypeFilter) return false;
-      if (engagementChannelFilter !== 'all' && ev.channel !== engagementChannelFilter) return false;
+      if (engagementChannelFilter !== 'all' && String(ev.channel || '') !== engagementChannelFilter) return false;
       if (searchLower) {
-        const hay = `${ev.targetTitle || ''} ${ev.channel} ${ev.targetType} ${ev.platform || ''} ${ev.url || ''}`.toLowerCase();
+        const hay = `${ev.targetTitle || ''} ${ev.channel || ''} ${ev.targetType || ''} ${ev.platform || ''} ${ev.url || ''}`.toLowerCase();
         if (!hay.includes(searchLower)) return false;
       }
       return true;
@@ -1669,12 +1688,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const handleRefreshEngagement = async () => {
     setIsRefreshingEngagement(true);
+    setEngagementSyncState('syncing');
+    setEngagementSyncError(null);
     try {
       const fresh = await fetchPlatformEngagementEvents(350);
       setPlatformEvents(fresh);
-      showToast('Downloads & shares analytics refreshed.');
+      setEngagementSyncState('live');
+      setEngagementReloadTick((t) => t + 1);
+      showToast('Live downloads & shares telemetry refreshed.');
     } catch (err) {
-      showToast(formatFirebaseError(err, 'Could not refresh engagement analytics.'));
+      const msg = formatFirebaseError(err, 'Could not refresh engagement analytics.');
+      setEngagementSyncState('error');
+      setEngagementSyncError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsRefreshingEngagement(false);
     }
@@ -6491,6 +6517,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           </div>
 
+          {engagementSyncState === 'error' && engagementSyncError && (
+            <div
+              role="alert"
+              className="lv-error-shake p-4 rounded-2xl bg-[var(--danger)]/10 border border-[var(--danger)]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 text-xs text-[var(--danger)]">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold">Live Firestore telemetry unavailable</div>
+                  <div className="text-[var(--text-dim)]">{engagementSyncError}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isRefreshingEngagement}
+                onClick={() => void handleRefreshEngagement()}
+                className="min-h-[38px] px-4 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer shrink-0"
+              >
+                Retry Live Sync
+              </button>
+            </div>
+          )}
+
+          {engagementSyncState === 'syncing' && platformEvents.length === 0 && (
+            <div className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text-muted)] flex items-center gap-2">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--accent-text)]" />
+              <span>Syncing verified Downloads &amp; Shares events from Firestore...</span>
+            </div>
+          )}
+
           {/* 4 KPI Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
@@ -6706,12 +6762,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     engagementSummary.filteredEvents.slice(0, 120).map((ev) => (
                       <tr key={ev.id} className="hover:bg-[var(--surface-2)]/60 transition">
                         <td className="py-3 px-4 font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap tabular-nums">
-                          {new Date(ev.createdAt).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {(() => {
+                            const d = new Date(ev.createdAt);
+                            return Number.isNaN(d.getTime())
+                              ? '—'
+                              : d.toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                });
+                          })()}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <span

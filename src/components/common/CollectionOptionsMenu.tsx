@@ -178,8 +178,8 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
               }}
               className={`fixed inset-x-3 bottom-3 top-auto sm:inset-x-auto sm:bottom-auto sm:w-64 rounded-2xl bg-[var(--surface)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-0.5 ${
                 closing
-                  ? 'lv-sheet-out sm:lv-popover-out'
-                  : 'lv-sheet-in sm:lv-popover-in'
+                  ? 'lv-sheet-out sm:lv-dropdown-morph-out'
+                  : 'lv-sheet-in sm:lv-dropdown-morph'
               }`}
             >
               <div className="sm:hidden flex justify-center pt-1.5 pb-1" aria-hidden="true">
