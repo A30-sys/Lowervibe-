@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
-export type Language = 'en' | 'ny';
+export type Language = 'en';
 
 export interface LanguageOption {
   code: Language;
@@ -10,7 +10,6 @@ export interface LanguageOption {
 
 export const LANGUAGES: LanguageOption[] = [
   { code: 'en', label: 'English', native: 'English' },
-  { code: 'ny', label: 'Chichewa', native: 'Chichewa' },
 ];
 
 const TRANSLATIONS: Record<Language, Record<string, string>> = {
@@ -133,7 +132,7 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     featured_releases: 'New Releases',
     all_vibes: 'All Songs',
     vibe_frequencies: 'Browse by Genre',
-    vibe_subheading: 'Explore sounds across Malawi, Nigeria, and Africa',
+    vibe_subheading: 'Explore independent sounds from every corner of the world',
     submit_as_artist: 'Become an Artist',
 
     // Categorized Releases (AllTracksSection)
@@ -197,7 +196,7 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     timer_end_of_track: 'End of track',
 
     // Footer & Cookie & Mobile CTA
-    footer_tagline: 'Independent music from Malawi, Nigeria, and across Africa. Built for listeners and artists everywhere.',
+    footer_tagline: 'Independent music streaming from artists all over the world. Built for listeners and creators everywhere.',
     footer_explore: 'Explore',
     footer_search_music: 'Search music',
     footer_your_library: 'Your Library',
@@ -233,7 +232,7 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     share_via: 'Share via device',
     open_artist_profile: 'Open Artist Profile',
     artist_gate_title: 'Become an approved creator',
-    artist_gate_body: 'Upload tracks, view analytics, and earn from real Malawi & global streams once approved.',
+    artist_gate_body: 'Upload tracks, view analytics, and earn from real global streams once approved.',
     apply_in_studio: 'Apply in Artist Creator',
     celebration_title: 'Welcome to LOWERVIBE Creator!',
     celebration_body: 'Your artist account {name} is approved. Open Studio to upload your first song and install the Creator app.',
@@ -298,7 +297,7 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     view_public_profile: 'View public profile',
     browsing_as_guest: 'You are browsing as a guest',
     sign_in_profile: 'Sign in to your profile',
-    guest_profile_sub: 'Save liked songs, create playlists, follow Malawian and African artists, or upload your music.',
+    guest_profile_sub: 'Save liked songs, create playlists, follow artists worldwide, or upload your music.',
     followers: 'Followers',
     playlists_label: 'Playlists',
 
@@ -344,14 +343,14 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     recently_played_sub: 'Tracks from your recent listening sessions',
     trending_in_malawi: 'Trending in Malawi',
     trending_in_malawi_sub: 'Most played Malawian tracks right now',
-    regional_africa_title: 'Regional African Discovery',
-    regional_africa_sub: 'Fresh sounds across East, West, and Southern Africa',
+    regional_africa_title: 'Global Regional Discovery',
+    regional_africa_sub: 'Fresh sounds across Africa, Americas, Europe, Asia, Middle East, and Oceania',
     popular_music_title: 'Popular Music',
     popular_music_sub: 'Most streamed tracks across LOWERVIBE',
     featured_playlists_title: 'Featured Playlists',
     footer_about: 'About LOWERVIBE',
     about_title: 'About LOWERVIBE',
-    about_subtitle: 'Independent African music streaming built for Malawian and pan-African artists and listeners.',
+    about_subtitle: 'Independent global music streaming built for artists and listeners all over the world.',
     banner_dismiss: 'Dismiss',
     banner_retry: 'Retry upload',
     banner_essential_badge: 'Account & Service',
@@ -385,21 +384,21 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
 
     // Opening 6-second Experience
     intro_skip: 'Start listening',
-    intro_tagline: 'Independent African Music',
+    intro_tagline: 'Independent Global Music',
     intro_direct_artists: 'Direct to artists · Built for offline listening',
     intro_now_streaming: 'Trending right now',
     intro_offline_ready: 'Offline library ready',
     intro_ready_to_listen: 'Your sound is ready',
     intro_vibe_1_title: 'Afro-Soul Sunrise',
-    intro_vibe_1_sub: 'Warm acoustic melodies & fresh Malawi voices',
-    intro_vibe_2_title: 'Blantyre Bassline',
+    intro_vibe_1_sub: 'Warm acoustic melodies & fresh independent voices',
+    intro_vibe_2_title: 'Global Bassline',
     intro_vibe_2_sub: 'Trap, Dancehall & street-level energy',
-    intro_vibe_3_title: 'Lake Malawi Sunset',
+    intro_vibe_3_title: 'Sunset Frequencies',
     intro_vibe_3_sub: 'Amapiano log drums & sunlit grooves',
-    intro_vibe_4_title: 'Lilongwe Studio',
+    intro_vibe_4_title: 'Creator Studio',
     intro_vibe_4_sub: 'Independent creators, direct to every listener',
-    intro_vibe_5_title: 'Pan-African Pulse',
-    intro_vibe_5_sub: 'Sound moving from Malawi across the continent',
+    intro_vibe_5_title: 'Worldwide Pulse',
+    intro_vibe_5_sub: 'Sound moving from Malawi to listeners worldwide',
     intro_vibe_6_title: 'After-Hours Echo',
     intro_vibe_6_sub: 'R&B, chill sessions & late-night replay',
 
@@ -407,7 +406,7 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     founder_nav_title: 'Founder & Developer',
     founder_role_line: 'Founder, Owner & Lead Developer at LOWERVIBE Media House',
     founder_bio_default:
-      'John Innocent George, widely known as brownjnr, is the 18-year-old Malawian software developer and founder behind LOWERVIBE Media House. Born in Nsanje Boma, TA Ngabu and educated at Chekerere Community Day Secondary School, he builds mobile-first streaming technology that puts independent artists in Malawi and across Africa in direct control of their music, listeners, and revenue.',
+      'John Innocent George, widely known as brownjnr, is the 18-year-old Malawian software developer and founder behind LOWERVIBE Media House. Born in Nsanje Boma, TA Ngabu and educated at Chekerere Community Day Secondary School, he builds mobile-first streaming technology that puts independent artists in Malawi and all over the world in direct control of their music, listeners, and revenue.',
     founder_book_cta: 'Book John (brownjnr)',
     founder_upload_photo: 'Upload profile photo',
     founder_uploading_photo: 'Uploading photo...',
@@ -425,7 +424,7 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     founder_edit_socials: 'Edit social links',
     founder_no_socials_owner:
       'Tap "Edit social links" above to add your official Facebook, Instagram, TikTok, YouTube, WhatsApp, GitHub, or X profile URLs.',
-    founder_engineering_heading: 'Built from Nsanje Boma for the continent',
+    founder_engineering_heading: 'Built from Nsanje Boma for the world',
     founder_booking_steps_title: 'Direct Booking & Inquiries',
     founder_biography_heading: 'Professional Biography',
     founder_personal_mission_heading: 'Personal Mission',
@@ -447,439 +446,6 @@ const TRANSLATIONS: Record<Language, Record<string, string>> = {
     albums_shelf_sub: 'Full albums, EPs, and mixtapes from independent creators',
     album_play: 'Play album',
   },
-  ny: {
-    // Core Navigation (Chichewa)
-    home: 'Kunyumba',
-    search: 'Sakani',
-    library: 'Laibulale',
-    upload: 'Kwezani',
-    profile: 'Mbiri Yanga',
-    explore: 'Fufuzani',
-    trending: 'Zotchuka',
-    new_albums: 'Zatsopano',
-    artists: 'Oimba',
-    history: 'Mbiri Yakale',
-    playlists: 'Mindandanda',
-    share_as_artist: 'Kwezani Nyimbo',
-    search_placeholder: 'Sakani nyimbo, oimba, kapena mindandanda...',
-    install_app: 'Ikani Pulogalamu',
-    creator_app: 'Pulogalamu ya Woimba',
-    artist_creator: 'Sitolo ya Woimba',
-    sign_in: 'Lowani',
-    create_account: 'Pangani Akaunti',
-    all: 'Zonse',
-    cancel: 'Lekani',
-    close: 'Tsekani',
-    save: 'Sungani',
-    saving: 'Ikusunga...',
-    back: 'Bwererani',
-    next: 'Pitilizani',
-    share: 'Gawani',
-    follow: 'Tsatirani',
-    following: 'Mukutsatira',
-    unfollow: 'Siyani kutsatira',
-    like: 'Kondani',
-    unlike: 'Chotsani kukonda',
-    download: 'Tsitsani',
-    downloaded: 'Zatsitsidwa',
-    play_all: 'Lizani zonse',
-    see_all: 'Onani zonse',
-    verified: 'Wotsimikizika',
-    song_singular: 'nyimbo',
-    song_plural: 'nyimbo',
-    play_singular: 'yalira',
-    play_plural: 'zalira',
-    like_singular: 'okonda',
-    like_plural: 'okonda',
-    follower_singular: 'wotsatira',
-    follower_plural: 'otsatira',
-    listener: 'Womvera',
-    artist: 'Woimba',
-    admin: 'Woyang\'anira',
-
-    // Header & Notifications
-    notifications: 'Zidziwitso',
-    unread_count: 'Zosawerengedwa {count}',
-    all_caught_up: 'Mwawerenga zonse',
-    total_count: 'Zonse {count}',
-    mark_all_read: 'Chongani zonse',
-    enable_alerts_banner: 'Yatsani phokoso ndi zidziwitso za pafoni pa nyimbo zatsopano',
-    enable: 'Yatsani',
-    notif_tab_all: 'Zonse',
-    notif_tab_unread: 'Zosawerengedwa',
-    notif_tab_updates: 'Zatsopano',
-    no_unread_notifs: 'Palibe zidziwitso zatsopano',
-    no_updates_yet: 'Palibe zosintha pakadali pano',
-    no_notifs_yet: 'Palibe zidziwitso pakadali pano',
-    no_unread_desc: 'Mwawerenga zidziwitso zonse za oimba ndi akaunti yanu.',
-    no_notifs_desc: 'Kuvomerezedwa kwa situdiyo, nyimbo zatsopano ndi zosintha zionekera pano.',
-    open_artist_creator: 'Tsegulani Situdiyo →',
-    view_artist: 'Onani Woimba →',
-    open_arrow: 'Tsegulani →',
-    just_now: 'Tsopano lino',
-    minutes_ago: 'Mphindi {count} zapitazo',
-    hours_ago: 'Maola {count} apitazo',
-    active_alerts: 'Zidziwitso zofunikira tsopano',
-    mark_read: 'Chongani',
-    listening_session_label: 'Thanzi la makutu',
-    break_prompt_title: 'Nthawi yopuma pang\'ono',
-    break_prompt_body: 'Mwakhala mukumvera nyimbo mosalekeza kwa {duration}. Pumulitsani makutu kwa mphindi zochepa musanapitirize.',
-    take_short_break: 'Pumani pang\'ono',
-    continue_listening_btn: 'Pitilizani kumvera',
-    break_taken_toast: 'Nyimbo zaimitsidwa — pumulani pang\'ono.',
-
-    // Home & Discovery
-    music_feed_for: 'Nyimbo zochokera ku {country}',
-    liked_count_short: 'Zokondedwa {count}',
-    following_count_short: 'Otsatira {count}',
-    recently_played_count_short: 'Zomveredwa posachedwa {count}',
-    play_mix: 'Lizani zonse',
-    shuffling_tracks: 'Ikusakaniza nyimbo',
-    playing_top_mix: 'Ikuliza nyimbo zotchuka',
-    resume_song: 'Pitilizani kumvera',
-    time_left: 'Kwatsala {time}',
-    spotlight_suffix: 'Nyimbo za {genre}',
-    top_genre_playing: 'Nyimbo zabwino za {genre} zikulira tsopano',
-    public_playlists: 'Mindandanda ya anthu',
-    public_playlists_sub: 'Nyimbo zosankhidwa ndi omvera kuti mumvere',
-    picked_for_genres: 'Zosankhidwa malinga ndi zomwe mumakonda',
-    based_on_genres: 'Kutengera {genres}',
-    recommended_for_you: 'Zokuyenererani',
-    recommended_for_you_sub: 'Nyimbo zosakanizidwa zatsopano nthawi iliyonse mukatsegula',
-    mix_again: 'Sakanizaninso',
-    daily_mix: 'Nyimbo za Tsiku ndi Tsiku',
-    daily_mix_sub: 'Zosankhidwa malinga ndi mitundu yomwe mumamvera',
-    artists_to_follow: 'Oimba oti muwatsatire',
-    artists_to_follow_sub: 'Oimba odziyimira okha omwe akutulutsa nyimbo pa LOWERVIBE',
-    because_you_played: 'Chifukwa munamvera {title}',
-    similar_genre_sound: 'Mitundu ndi mamvekedwe ofanana',
-    from_followed_artists: 'Kuchokera kwa oimba omwe mumawatsatira',
-    latest_followed_sub: 'Nyimbo zatsopano za oimba omwe ali pa mndandanda wanu',
-    trending_in_country: 'Zotchuka ku {country}',
-    most_played_country: 'Nyimbo zomveredwa kwambiri ku {country}',
-    could_not_load_music: 'Sitinathe kutenga nyimbo',
-    try_again: 'Yesaninso',
-    no_songs_yet: 'Palibe nyimbo zokwezedwa pakadali pano',
-    no_songs_yet_sub: 'Kwezani nyimbo yoyamba pa LOWERVIBE kuti omvera ayambe kumvera nthawi yomweyo.',
-    upload_a_song: 'Kwezani nyimbo',
-    continue_listening: 'Pitirizani kumvera',
-    featured_releases: 'Nyimbo Zatsopano',
-    all_vibes: 'Nyimbo Zonse',
-    vibe_frequencies: 'Sankhani Mtundu wa Nyimbo',
-    vibe_subheading: 'Pezani nyimbo za ku Malawi, Nigeria ndi Africa yonse',
-    submit_as_artist: 'Khalani Woimba',
-
-    // Categorized Releases (AllTracksSection)
-    explore_by_category: 'Nyimbo pa Mitundu Yake',
-    explore_by_category_sub: 'Sankhani mtundu wa nyimbo kuti musapeze zovuta kufufuza',
-    genre_tracks_title: 'Nyimbo za {genre}',
-    tap_track_to_listen: 'Dinani nyimbo kapena mtundu uliwonse kuti muyambe kumvera',
-    tab_categories: 'Mitundu',
-    tab_charts: 'Zotchuka',
-    tab_most_played: 'Zomveredwa Kwambiri',
-    tab_newest: 'Zatsopano',
-    show_all_categories: 'Mitundu yonse',
-    nothing_matches_filter: 'Palibe nyimbo za mtundu uwu',
-    try_another_filter: 'Yesani kusankha mtundu wina pamwambapa.',
-    show_more_songs: 'Onetsani zina {count}',
-    added_to_liked: 'Zawonjezedwa ku zokondedwa',
-    removed_from_liked: 'Zachotsedwa ku zokondedwa',
-    playing_next_toast: 'Ikuliza "{title}" pambuyo pake',
-    play_next: 'Liza pambuyo pake',
-    plays_count: 'Yalira {count}',
-    songs_count_label: 'Nyimbo {count}',
-
-    // Hero, New Releases, Top Ten & Vibe Trends
-    featured_pick: 'Nyimbo Yosankhidwa',
-    play_now: 'Lizani tsopano',
-    view_artist_btn: 'Tsamba la woimba',
-    track_details: 'Zambiri za nyimbo',
-    new_releases_title: 'Zotuluka Zatsopano',
-    new_releases_sub: 'Nyimbo zatsopano zomwe zaikidwa pa LOWERVIBE',
-    top_ten_title: 'Nyimbo Zotsogola',
-    top_ten_sub: 'Nyimbo zomveredwa kwambiri pakadali pano',
-
-    // Player & Fullscreen Player
-    now_playing: 'Ikulira Tsopano',
-    play: 'Liza',
-    pause: 'Imitsani',
-    previous: 'Yam\'mbuyo',
-    next_track: 'Yotsatira',
-    repeat: 'Bwereza',
-    repeat_one: 'Bwereza 1',
-    repeat_all: 'Bwereza zonse',
-    shuffle: 'Sakanizani',
-    sleep_timer: 'Nthawi Yoimitsa',
-    up_next: 'Zikubwera',
-    lyrics: 'Mawu a Nyimbo',
-    expand_lyrics: 'Tamulani Mawu',
-    collapse_lyrics: 'Chepetsani Mawu',
-    synced_lyrics: 'Mawu Ogwirizana ndi Nthawi',
-    loading_lyrics: 'Ikufufuza mawu a nyimbo...',
-    sync_to_playing: 'Bwererani pa mzere wolira',
-    no_lyrics_yet: 'Palibe mawu a nyimboyi omwe apezeka pakali pano.',
-    story_behind_song: 'Nkhani ya nyimboyi',
-    audio_quality: 'Ubwino wa phokoso',
-    equalizer: 'Kukonza phokoso',
-    close_player: 'Tsekani',
-    expand_player: 'Kulitsani choleretsa',
-    add_to_playlist: 'Ikani m\'mndandanda',
-    queue_empty: 'Palibe nyimbo zotsatira',
-    timer_off: 'Zimitsidwa',
-    timer_minutes: 'Mphindi {min}',
-    timer_end_of_track: 'Nyimbo ikatha',
-
-    // Footer & Cookie & Mobile CTA
-    footer_tagline: 'Nyimbo zochokera ku Malawi, Nigeria ndi Africa yonse. Zapangidwira omvera ndi oimba kulikonse.',
-    footer_explore: 'Fufuzani',
-    footer_search_music: 'Sakani nyimbo',
-    footer_your_library: 'Laibulale Yanu',
-    footer_artists: 'Oimba',
-    footer_your_profile: 'Mbiri Yanu',
-    footer_legal: 'Malamulo',
-    footer_terms: 'Malamulo Ogwiritsira Ntchito',
-    footer_privacy: 'Chinsinsi cha Deta',
-    footer_copyright: 'Ufulu wa Nyimbo',
-    footer_contact: 'Lumikizanani Nafe',
-    footer_language: 'Chilankhulo',
-    footer_built_by: 'Yopangidwa ndi brownjnr',
-    cookie_notice: 'LOWERVIBE imagwiritsa ntchito malo osungira a pafoni pakumvera ndi kusunga nyimbo popanda intaneti.',
-    cookie_essential: 'Zofunikira zokha',
-    cookie_accept_all: 'Vomerezani zonse',
-    sticky_cta_title: 'Lowani pa LOWERVIBE kwaulere',
-    sticky_cta_sub: 'Sungani nyimbo, pangani mindandanda ndi kuwonjezera chiwerengero chenicheni',
-
-    // Install Prompt & Offline
-    install_headline: 'Ikani LOWERVIBE pa foni yanu',
-    install_body: 'Mverani nyimbo mosavuta, m\'mbuyo komanso popanda intaneti mukasunga nyimbo.',
-    install_creator_headline: 'Ikani LOWERVIBE Creator',
-    install_creator_body: 'Tsegulani situdiyo yanu ya woimba mwachindunji kuchokera pa foni.',
-    install_button: 'Ikani tsopano',
-    maybe_later: 'Pambuyo pake',
-    offline_banner: 'Simuli pa intaneti — nyimbo zomwe munatsitsa zikulirabe m\'Laibulale.',
-    online_restored: 'Mwabwereranso pa intaneti',
-
-    // Share, Modals & Onboarding
-    share_title: 'Gawani {name}',
-    copy_link: 'Koperani ulalo',
-    link_copied: 'Ulalo wakopedwa!',
-    share_via: 'Gawani kudzera pa foni',
-    open_artist_profile: 'Tsegulani Tsamba la Woimba',
-    artist_gate_title: 'Khalani woimba wovomerezeka',
-    artist_gate_body: 'Kwezani nyimbo, onani chiwerengero, ndipo pezani ndalama kuchokera ku omvera mukavomerezedwa.',
-    apply_in_studio: 'Lembani mu Situdiyo',
-    celebration_title: 'Takulandirani ku LOWERVIBE Creator!',
-    celebration_body: 'Akaunti yanu ya woimba {name} yavomerezedwa. Tsegulani situdiyo kuti mukweze nyimbo yanu yoyamba.',
-    go_to_studio: 'Tsegulani Situdiyo',
-    add_to_playlist_title: 'Sungani m\'mndandanda',
-    create_playlist: 'Pangani mndandanda watsopano',
-    playlist_name_placeholder: 'Dzina la mndandanda...',
-    make_public: 'Mndandanda wa aliyense',
-    onboarding_title: 'Sankhani zomwe mumakonda',
-    onboarding_subtitle: 'Tiuzeni zomwe mumakonda kuti LOWERVIBE ikupatseni nyimbo zabwino.',
-    onboarding_finish: 'Yambani kumvera',
-    tour_skip: 'Dumphani',
-    tour_next: 'Pitilizani',
-    tour_done: 'Zamveka!',
-
-    // Discover, Library, Search, Artists, Track/Artist Public Pages
-    discover_title: 'Pezani Nyimbo',
-    discover_subtitle: 'Sankhani malinga ndi mtundu, maganizo, dziko kapena liwiro',
-    all_genres: 'Mitundu yonse',
-    all_moods: 'Maganizo onse',
-    all_countries: 'Maiko onse',
-    sort_by: 'Sankhani malinga ndi',
-    sort_trending: 'Zotchuka',
-    sort_newest: 'Zatsopano',
-    sort_most_liked: 'Zokondedwa kwambiri',
-    load_more_songs: 'Onetsani nyimbo zina (kwatsala {count})',
-    loading_more_songs: 'Ikutenga nyimbo zina...',
-    library_title: 'Laibulale Yanu',
-    library_liked: 'Zokondedwa',
-    library_offline: 'Zopanda Intaneti',
-    library_following: 'Omwe Mukutsatira',
-    library_playlists: 'Mindandanda',
-    library_history: 'Mbiri Yakale',
-    artists_roster_title: 'Oimba pa LOWERVIBE',
-    artists_roster_sub: 'Oimba odziyimira okha omwe akugawana nyimbo zawo',
-    search_title: 'Sakani pa LOWERVIBE',
-    search_empty_prompt: 'Lembani dzina la nyimbo, woimba, mtundu kapena mawu',
-    no_results_found: 'Palibe zopezeka',
-    artist_songs: 'Nyimbo',
-    artist_popular: 'Nyimbo zotchuka',
-    artist_about: 'Zambiri',
-    play_count_note_guest: 'Mukumvera kwaulere — lowani kuti musunge zokondedwa ndi kuwonjezera chiwerengero.',
-
-    // Settings & Profile
-    settings: 'Zokonda',
-    appearance: 'Maonekedwe',
-    appearance_language: 'Maonekedwe & Chilankhulo',
-    language: 'Chilankhulo',
-    playback: 'Malizidwe',
-    data_storage: 'Deta & Malo Osungira',
-    privacy: 'Chinsinsi',
-    privacy_safety: 'Chinsinsi & Chitetezo',
-    creator: 'Woimba',
-    creator_tools: 'Zida za Woimba',
-    support_about: 'Thandizo & Zambiri',
-    account: 'Akaunti',
-    sign_out: 'Tulukani',
-    saved: 'Zasungidwa',
-    edit_profile: 'Konzani mbiri',
-    close_editor: 'Tsekani',
-    share_profile: 'Gawani mbiri',
-    view_public_profile: 'Onani tsamba la aliyense',
-    browsing_as_guest: 'Mukugwiritsa ntchito ngati mlendo',
-    sign_in_profile: 'Lowani mu akaunti yanu',
-    guest_profile_sub: 'Sungani nyimbo zokondedwa, pangani mindandanda, tsatirani oimba a ku Malawi ndi Africa, kapena kwezani nyimbo zanu.',
-    followers: 'Otsatira',
-    playlists_label: 'Mindandanda',
-
-    // Auth Portal
-    auth_sign_in_tab: 'Lowani',
-    auth_sign_up_tab: 'Pangani akaunti',
-    auth_continue_guest: 'Pitirizani kumvera ngati mlendo',
-    auth_forgot_password: 'Mwaiwala mawu achinsinsi?',
-    auth_continue_google: 'Pitirizani ndi Google',
-    auth_email_or_username: 'Imelo kapena @dzina',
-    auth_password: 'Mawu achinsinsi',
-    auth_remember_device: 'Ndisungebe nditalowa pa chipangizo ichi',
-
-    // Studio / Artist Creator
-    studio_signin_title: 'Lowani kuti mutsegule Situdiyo',
-    studio_signin_sub: 'Kwezani nyimbo, yang\'anirani chiwerengero, ndipo onerani ndalama zanu.',
-    studio_pending_badge: 'Fomu yanu ikuyang\'aniridwa',
-    studio_pending_title: 'Chonde dikirani kuvomerezedwa ngati woimba',
-    studio_pending_sub: 'Talandira pempho lanu. Gulu lathu limayang\'anira oimba onse kuti LOWERVIBE ikhale yodalirika — mudzalandira uthenga Situdiyo ikatsegulidwa.',
-    studio_apply_title: 'Lembani kuti mukhale Woimba',
-    studio_reapply_title: 'Konzani & tumizaninso pempho la woimba',
-    studio_apply_sub: 'Tumizani zambiri zanu kuti muyang\'aniridwe mwachangu ndi kutsegula kukweza nyimbo.',
-    studio_submit_btn: 'Tumizani pempho',
-    studio_submitting: 'Ikutumiza...',
-    studio_tab_overview: 'Chidule',
-    studio_tab_upload: 'Kwezani',
-    studio_tab_tracks: 'Nyimbo ({count})',
-    studio_tab_analytics: 'Ziwerengero',
-    studio_tab_monetization: 'Malipiro',
-    studio_tab_withdrawals: 'Kutenga Ndalama',
-    studio_published_songs: 'Nyimbo zotulutsidwa',
-    studio_real_plays: 'Kuwerenga kwenikweni',
-    studio_track_likes: 'Okonda nyimbo',
-    studio_total_earnings: 'Ndalama Zonse',
-    studio_back_home: 'Bwererani Kunyumba',
-    studio_go_profile: 'Pitani ku Mbiri Yanu',
-
-    // Major Upgrade: Search, Home, Banners, Moderation, About (Chichewa)
-    search_no_match: 'Palibe chomwe chagwirizana ndi zomwe mwasaka pakadali pano.',
-    search_suggestions_heading: 'Yesani kufufuza mitundu iyi, oimba, kapena nyimbo zotchuka',
-    clear_history: 'Fufutani mbiri',
-    recently_played_title: 'Zomveredwa Posachedwa',
-    recently_played_sub: 'Nyimbo zomwe mwangomvera posachedwapa',
-    trending_in_malawi: 'Zotchuka ku Malawi',
-    trending_in_malawi_sub: 'Nyimbo zaku Malawi zomwe zikukondedwa ndi kumveredwa kwambiri',
-    regional_africa_title: 'Nyimbo za M\'maiko Ena a Africa',
-    regional_africa_sub: 'Mamvekedwe atsopano ochokera kumadera osiyanasiyana a Africa',
-    popular_music_title: 'Nyimbo Zokondedwa Kwambiri',
-    popular_music_sub: 'Nyimbo zomwe zikumveredwa kwambiri pa LOWERVIBE',
-    featured_playlists_title: 'Mindandanda Yosankhidwa',
-    footer_about: 'Zokhudza LOWERVIBE',
-    about_title: 'Zokhudza LOWERVIBE',
-    about_subtitle: 'Nsanja yodziyimira yokha yomvera nyimbo zaku Malawi ndi Africa yonse.',
-    banner_dismiss: 'Tsekani',
-    banner_retry: 'Yesaninso kukweza',
-    banner_essential_badge: 'Akaunti & Ntchito',
-    banner_promo_badge: 'Zatsopano',
-    reduced_motion_label: 'Chepetsani kusuntha kwa zithunzi',
-    reduced_motion_desc: 'Zimathandiza kuti foni zing\'onozing\'ono zigwire ntchito mwachangu',
-    comments_disabled: 'Ndemanga zatsekedwa pa nyimboyi.',
-    report_comment: 'Nenani ndemangayi',
-    delete_comment: 'Fufutani ndemanga',
-
-    // FCM Push, Audio Quality & Offline Batch Sync (Chichewa)
-    fcm_push_title: 'Mauthenga a pa Screen (FCM Push)',
-    fcm_push_active: 'Mauthenga a pa screen atsegulidwa',
-    fcm_push_enable: 'Tsegulani Mauthenga a pa Screen',
-    fcm_push_disable: 'Imitsani Mauthenga pa Foni Iyi',
-    fcm_push_missing_vapid: 'Ikani VITE_FIREBASE_VAPID_KEY kuti mulandire mauthenga pulogalamu itatsekedwa.',
-    fcm_push_blocked: 'Mauthenga anatsekedwa m\'zokonda za browser yanu.',
-    fcm_push_syncing: 'Ikulumikiza...',
-    quality_auto_desc: 'Imasintha pakati pa 96 kbps ndi 320 kbps',
-    quality_saver_96: 'Sungani Deta · 96 kbps',
-    quality_high_320: 'Mwapamwamba · 320 kbps',
-    data_saver_toggle: 'Sungani Deta ya Foni (96 kbps)',
-    switched_quality_toast: 'Mtundu wa mawu wasinthidwa kukhala {quality}',
-    save_playlist_offline: 'Sungani mndandanda popanda intaneti',
-    sync_remaining_offline: 'Sungani {count} zotsala',
-    playlist_saved_offline: 'Zasungidwa popanda intaneti',
-    save_releases_offline: 'Sungani nyimbo zonse',
-    releases_saved_offline: 'Zasungidwa',
-    remove_offline_batch: 'Chotsani zosungidwa',
-    syncing_offline_progress: 'Ikusunga {completed}/{total}',
-
-    // Opening 6-second Experience (Chichewa)
-    intro_skip: 'Yambani kumvera',
-    intro_tagline: 'Nyimbo za Oimba Odziyimira ku Africa',
-    intro_direct_artists: 'Mwachindunji kwa oimba · Zosungidwa popanda intaneti',
-    intro_now_streaming: 'Zikutchuka pano',
-    intro_offline_ready: 'Nyimbo zanu zosungidwa zakonzeka',
-    intro_ready_to_listen: 'Mawu anu akonzeka',
-    intro_vibe_1_title: "M'mawa wa Afro-Soul",
-    intro_vibe_1_sub: 'Mawu okoma a gitala ndi oimba a ku Malawi',
-    intro_vibe_2_title: 'Mphamvu za Blantyre',
-    intro_vibe_2_sub: 'Trap, Dancehall ndi nyimbo za mphamvu',
-    intro_vibe_3_title: 'Madzulo ku Nyanja',
-    intro_vibe_3_sub: 'Amapiano ndi nyimbo za mtendere',
-    intro_vibe_4_title: "Nyimbo za M'studio",
-    intro_vibe_4_sub: 'Oimba odziyimira, mwachindunji kwa womvera',
-    intro_vibe_5_title: 'Nyimbo za Africa',
-    intro_vibe_5_sub: 'Phokoso la Malawi kupita mu Africa monse',
-    intro_vibe_6_title: 'Nyimbo za Usiku',
-    intro_vibe_6_sub: 'R&B, chill ndi nyimbo za usiku wabwino',
-
-    // Founder & Booking Page (brownjnr - Chichewa)
-    founder_nav_title: 'Woyambitsa & Wopanga',
-    founder_role_line: 'Woyambitsa, Mwiniwake & Wopanga wa LOWERVIBE Media House',
-    founder_bio_default:
-      'John Innocent George, wotchedwa brownjnr, ndi wopanga mapulogalamu wazaka 18 wochokera ku Malawi komanso woyambitsa LOWERVIBE Media House. Wobadwira ku Nsanje Boma, TA Ngabu ndipo adaphunzira ku Chekerere Community Day Secondary School, amapanga luso lapamwamba lothandiza oimba odziyimira okha a ku Malawi ndi mu Africa monse kulamulira nyimbo zawo ndi phindu lawo.',
-    founder_book_cta: 'Bwenzani / Konzani Ntchito',
-    founder_upload_photo: 'Kwezani chithunzi chanu',
-    founder_uploading_photo: 'Ikukweza chithunzi...',
-    founder_photo_saved: 'Chithunzi cha woyambitsa chasinthidwa.',
-    booking_section_title: 'Konzani Ntchito ndi John Innocent George',
-    booking_section_sub:
-      'Mukufuna kupangitsa webusaiti kapena app, mgwirizano wa nyimbo, kampeni ya oimba, kapena chochitika? Tumizani pempho lanu mwachindunji.',
-    booking_submit_btn: 'Tumizani pempho la booking',
-    booking_submitting: 'Ikutumiza pempho...',
-    booking_success_title: 'Pempho la booking lalandiridwa',
-    booking_success_body:
-      'Zikomo. Nambala ya pempho lanu yasungidwa mwachindunji kwa John Innocent George (brownjnr). Tikulankhulani posachedwa.',
-    footer_founder_link: 'John Innocent George (brownjnr)',
-    founder_socials_heading: 'Lumikizanani ndi brownjnr',
-    founder_edit_socials: 'Sinthani maulalo a social media',
-    founder_no_socials_owner:
-      'Dinani "Sinthani maulalo" pamwambapa kuti muwonjezere Facebook, Instagram, TikTok, YouTube, WhatsApp, GitHub, kapena X yanu.',
-    founder_engineering_heading: 'Zopangidwa kuchokera ku Nsanje Boma kaamba ka Africa',
-    founder_booking_steps_title: 'Kukonza Ntchito & Mafunso',
-    founder_biography_heading: 'Mbiri ya Ntchito & Moyo',
-    founder_personal_mission_heading: 'Cholinga Changa',
-    founder_age_dob_label: 'Zaka & Tsiku Lobadwa',
-    founder_birth_location_label: 'Malo Obadwira',
-    founder_education_label: 'Maphunziro',
-    founder_skills_heading: 'Maluso & Ukadaulo',
-    founder_skills_sub: 'Ukadaulo wa mapulogalamu ndi utsogoleri wa ntchito za nyimbo',
-    founder_skills_technical: 'Ukadaulo wa Mapulogalamu',
-    founder_skills_professional: 'Utsogoleri & Bizinesi',
-    founder_skills_all: 'Maluso Onse',
-    founder_edit_skills: 'Sinthani maluso',
-
-    // Albums & EPs (Chichewa)
-    album_release_type: 'Mtundu wa Chotulutsa',
-    album_single_track_mode: 'Nyimbo Imodzi',
-    album_multi_track_mode: 'Alubamu / EP',
-    albums_and_eps: 'Ma Alubamu & EP',
-    albums_shelf_sub: 'Ma alubamu athunthu, ma EP, ndi ma mixtape a oimba odziyimira okha',
-    album_play: 'Lizani alubamu',
-  },
 };
 
 export function interpolateTranslation(
@@ -892,36 +458,31 @@ export function interpolateTranslation(
   );
 }
 
-export function getLocalizedGreeting(language: Language, name?: string): string {
+export function getLocalizedGreeting(_language: Language = 'en', name?: string): string {
   const hour = new Date().getHours();
-  let base: string;
-  if (language === 'ny') {
-    base = hour < 12 ? 'Mwadzuka bwanji' : hour < 18 ? 'Mwaswera bwanji' : 'Madzulo abwino';
-  } else {
-    base = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  }
+  const base = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const first = name?.trim().split(/\s+/)[0];
   return first ? `${base}, ${first}` : base;
 }
 
-export function formatLocalizedRelativeTime(isoDate: string, language: Language): string {
+export function formatLocalizedRelativeTime(isoDate: string, _language: Language = 'en'): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000));
   if (diffSec < 60) {
-    return TRANSLATIONS[language].just_now || 'Just now';
+    return TRANSLATIONS.en.just_now || 'Just now';
   }
   if (diffSec < 3600) {
     const mins = Math.floor(diffSec / 60);
-    return interpolateTranslation(TRANSLATIONS[language].minutes_ago || '{count}m ago', {
+    return interpolateTranslation(TRANSLATIONS.en.minutes_ago || '{count}m ago', {
       count: mins,
     });
   }
   if (diffSec < 86400) {
     const hrs = Math.floor(diffSec / 3600);
-    return interpolateTranslation(TRANSLATIONS[language].hours_ago || '{count}h ago', {
+    return interpolateTranslation(TRANSLATIONS.en.hours_ago || '{count}h ago', {
       count: hrs,
     });
   }
-  return new Date(isoDate).toLocaleDateString(language === 'ny' ? 'en-MW' : undefined);
+  return new Date(isoDate).toLocaleDateString(undefined);
 }
 
 interface LanguageContextType {
@@ -940,7 +501,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [language, setLanguageState] = useState<Language>(() => {
     try {
       const saved = localStorage.getItem(LANG_STORAGE_KEY);
-      if (saved === 'en' || saved === 'ny') return saved;
+      if (saved && saved !== 'en') {
+        localStorage.setItem(LANG_STORAGE_KEY, 'en');
+      }
     } catch {}
     return 'en';
   });
@@ -948,17 +511,17 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.documentElement.lang = language === 'ny' ? 'ny' : 'en';
+      document.documentElement.lang = 'en';
     }
   }, [language]);
 
-  const setLanguage = (lang: Language) => {
-    if (lang !== language) {
+  const setLanguage = (_lang: Language) => {
+    if (language !== 'en') {
       setLanguageSwitchTick((n) => n + 1);
     }
-    setLanguageState(lang);
+    setLanguageState('en');
     try {
-      localStorage.setItem(LANG_STORAGE_KEY, lang);
+      localStorage.setItem(LANG_STORAGE_KEY, 'en');
     } catch {}
   };
 

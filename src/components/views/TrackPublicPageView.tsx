@@ -47,7 +47,6 @@ export const TrackPublicPageView: React.FC = () => {
   const { currentRoute, navigate } = useRouter();
   const trackId = currentRoute.params.id;
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
 
   const {
     tracks,
@@ -245,7 +244,7 @@ export const TrackPublicPageView: React.FC = () => {
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
         <p className="text-xs font-semibold text-[var(--text-muted)]">
-          {isNy ? 'Ikutsegula nyimbo...' : 'Loading song...'}
+          {'Loading song...'}
         </p>
       </div>
     );
@@ -259,10 +258,10 @@ export const TrackPublicPageView: React.FC = () => {
         </div>
         <div className="space-y-1.5">
           <h1 className="text-2xl font-extrabold font-heading text-[var(--text)]">
-            {isNy ? 'Nyimbo sinapezeke' : 'Song not found'}
+            {'Song not found'}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-            {isNy ? 'Nyimboyi mwina yachotsedwa kapena yasunthidwa.' : 'This song may have been removed or moved.'}
+            {'This song may have been removed or moved.'}
           </p>
         </div>
 
@@ -271,7 +270,7 @@ export const TrackPublicPageView: React.FC = () => {
           onClick={() => navigate('/')}
           className="px-6 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer"
         >
-          {isNy ? 'Bwererani Kunyumba' : 'Back to Home'}
+          {'Back to Home'}
         </button>
       </div>
     );
@@ -334,10 +333,10 @@ export const TrackPublicPageView: React.FC = () => {
         ta.remove();
       }
       setCopiedSongLink(true);
-      showToast(isNy ? 'Ulalo wa nyimbo wakopedwa' : 'Song link copied');
+      showToast('Song link copied');
       window.setTimeout(() => setCopiedSongLink(false), 2000);
     } catch {
-      showToast(isNy ? 'Sitinathe kukopera ulalo' : 'Could not copy link');
+      showToast('Could not copy link');
     }
   };
 
@@ -347,14 +346,14 @@ export const TrackPublicPageView: React.FC = () => {
 
     addCommentToTrack(track.id, {
       userId: currentUser?.id || 'guest',
-      userName: currentUser?.name || (isNy ? 'Womvera' : 'Listener'),
+      userName: currentUser?.name || ('Listener'),
       userAvatar: currentUser?.avatar || DEFAULT_AVATAR_SVG,
       timestampSeconds: isCurrent ? Math.floor(currentTime) : 0,
       content: commentText.trim(),
     });
 
     setCommentText('');
-    showToast(isNy ? 'Ndemanga yatumizidwa' : 'Comment posted');
+    showToast('Comment posted');
   };
 
   return (
@@ -372,12 +371,10 @@ export const TrackPublicPageView: React.FC = () => {
         <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div>
             <div className="font-bold text-amber-400">
-              {isNy ? 'Chitsanzo cha nyimbo yosafalitsidwa (Draft)' : 'Owner Draft Preview'}
+              {'Owner Draft Preview'}
             </div>
             <p className="text-[var(--text-muted)] mt-0.5">
-              {isNy
-                ? 'Nyimboyi ikali m\'zolembedwa. Falitsani mu Studio kuti aliyense atsegule ulalo wake.'
-                : 'This song is saved as a draft. Publish it in Creator Studio so listeners opening your share link can play it.'}
+              {'This song is saved as a draft. Publish it in Creator Studio so listeners opening your share link can play it.'}
             </p>
           </div>
           <button
@@ -385,7 +382,7 @@ export const TrackPublicPageView: React.FC = () => {
             onClick={() => navigate('/artistcreator')}
             className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer shrink-0"
           >
-            {isNy ? 'Tsegulani Studio' : 'Open Studio'}
+            {'Open Studio'}
           </button>
         </div>
       )}
@@ -394,10 +391,10 @@ export const TrackPublicPageView: React.FC = () => {
         <div className="p-4 rounded-2xl bg-[var(--danger)]/10 border border-[var(--danger)]/30 text-[var(--text)] flex items-center justify-between gap-3">
           <div className="text-xs">
             <span className="font-bold text-[var(--danger)]">
-              {isNy ? 'Vuto posewera' : 'Playback error'}
+              {'Playback error'}
             </span>
             <p className="text-[var(--text-muted)] mt-0.5">
-              {isNy ? 'Nyimbo ikanika kusewera. Chonde yesaninso.' : 'Could not play audio. Please try again.'}
+              {'Could not play audio. Please try again.'}
             </p>
           </div>
           <button
@@ -554,11 +551,7 @@ export const TrackPublicPageView: React.FC = () => {
                 toggleSaveTrack(track.id);
                 showToast(
                   isSaved
-                    ? isNy
-                      ? `"${track.title}" yachotsedwa mu Nyumba`
-                      : `Removed "${track.title}" from Library`
-                    : isNy
-                    ? `"${track.title}" yasungidwa mu Nyumba`
+                    ? `Removed "${track.title}" from Library`
                     : `Saved "${track.title}" to Library`
                 );
               }}
@@ -568,7 +561,7 @@ export const TrackPublicPageView: React.FC = () => {
                   ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent-text)]'
                   : 'bg-[var(--surface-2)] border-[var(--border)] text-[var(--text)]'
               }`}
-              title={isNy ? 'Sungani mu Nyumba' : 'Save to Library'}
+              title={'Save to Library'}
             >
               <CheckCircle2 className={`w-4 h-4 ${isSaved ? 'fill-[var(--accent)]/20' : ''}`} />
             </button>
@@ -583,11 +576,7 @@ export const TrackPublicPageView: React.FC = () => {
                 toggleLikeTrack(track.id);
                 showToast(
                   isLiked
-                    ? isNy
-                      ? 'Yachotsedwa pa zokonda'
-                      : 'Removed from Liked songs'
-                    : isNy
-                    ? 'Yaonjezedwa pa zokonda'
+                    ? 'Removed from Liked songs'
                     : 'Added to Liked songs'
                 );
               }}
@@ -605,10 +594,10 @@ export const TrackPublicPageView: React.FC = () => {
               type="button"
               onClick={() => {
                 downloadTrack(track);
-                showToast(isNy ? `Ikusunga "${track.title}" popanda intaneti` : `Saving "${track.title}" offline`);
+                showToast(`Saving "${track.title}" offline`);
               }}
               className="p-3 rounded-2xl bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)] transition cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
-              title={isNy ? 'Tsitsani popanda intaneti' : 'Download offline'}
+              title={'Download offline'}
             >
               <Download className="w-4 h-4" />
             </button>
@@ -617,17 +606,17 @@ export const TrackPublicPageView: React.FC = () => {
               type="button"
               onClick={handleCopySongLink}
               className="px-3.5 py-3 rounded-2xl bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)] hover:border-[var(--accent)] transition cursor-pointer min-h-[48px] flex items-center justify-center gap-1.5 text-xs font-semibold"
-              title={isNy ? 'Koperani ulalo wa nyimbo' : 'Copy song link'}
+              title={'Copy song link'}
             >
               {copiedSongLink ? (
                 <>
                   <Check className="w-4 h-4 text-[var(--accent-text)]" />
-                  <span className="text-[var(--accent-text)]">{isNy ? 'Wakopedwa' : 'Copied'}</span>
+                  <span className="text-[var(--accent-text)]">{'Copied'}</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-4 h-4" />
-                  <span className="hidden sm:inline">{isNy ? 'Koperani Ulalo' : 'Copy Link'}</span>
+                  <span className="hidden sm:inline">{'Copy Link'}</span>
                 </>
               )}
             </button>
@@ -649,12 +638,12 @@ export const TrackPublicPageView: React.FC = () => {
               {canEditMetadata ? (
                 <>
                   <Edit3 className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                  <span>{isNy ? 'Sinthani & Tsatanetsatane' : 'Edit & Details'}</span>
+                  <span>{'Edit & Details'}</span>
                 </>
               ) : (
                 <>
                   <Moon className="w-3.5 h-3.5 text-[var(--violet)]" />
-                  <span>{isNy ? 'Tsatanetsatane & Nthawi' : 'Details & Timer'}</span>
+                  <span>{'Details & Timer'}</span>
                 </>
               )}
             </button>
@@ -713,7 +702,7 @@ export const TrackPublicPageView: React.FC = () => {
       {/* Song Info */}
       <div className="p-6 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] space-y-3">
         <h3 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider">
-          {isNy ? 'Zokhudza nyimbo' : 'Song info'}
+          {'Song info'}
         </h3>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
@@ -732,10 +721,10 @@ export const TrackPublicPageView: React.FC = () => {
           </button>
           <div className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
             <span className="text-[11px] text-[var(--text-muted)] block">
-              {isNy ? 'Tsiku lotuluka' : 'Release date'}
+              {'Release date'}
             </span>
             <span className="font-mono font-bold text-[var(--text)]">
-              {track.releaseDate || t('not_specified', isNy ? 'Sinatchulidwe' : 'Not specified')}
+              {track.releaseDate || t('not_specified', 'Not specified')}
             </span>
           </div>
           <div className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
@@ -758,7 +747,7 @@ export const TrackPublicPageView: React.FC = () => {
         <div className="space-y-3">
           {(track.comments || []).length === 0 ? (
             <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-              {isNy ? 'Palibe ndemanga pano. Lembani maganizo anu pansipa.' : 'No comments yet. Share what you think below.'}
+              {'No comments yet. Share what you think below.'}
             </div>
           ) : (
             track.comments.map((c) => (
@@ -804,7 +793,7 @@ export const TrackPublicPageView: React.FC = () => {
             className="px-5 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{isNy ? 'Tumizani' : 'Post'}</span>
+            <span>{'Post'}</span>
           </button>
         </form>
       </div>

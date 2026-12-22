@@ -1202,7 +1202,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [currentUser?.country]);
 
   const setSelectedCountry = (country: string) => {
-    const clean = country.trim() || 'Malawi';
+    const clean = country.trim() || 'Global';
     setSelectedCountryState(clean);
     try {
       localStorage.setItem('lowervibe_user_country', clean);
@@ -1565,7 +1565,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       avatar: normalizeAppAssetUrl(raw.avatar) || DEFAULT_AVATAR_SVG,
       banner: normalizeAppAssetUrl(raw.banner || raw.headerImage) || DEFAULT_BANNER_SVG,
       bio: raw.bio || '',
-      location: raw.location || raw.region || raw.country || 'Malawi',
+      location: raw.location || raw.region || raw.country || 'Global',
       country: raw.country || raw.location || raw.region || '',
       followersCount: typeof raw.followersCount === 'number' ? raw.followersCount : 0,
       likedByUserIds: likedBy,
@@ -2091,7 +2091,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const regionKey =
       selectedCountry && selectedCountry !== 'Global'
         ? selectedCountry
-        : playedTrack.region || 'Malawi';
+        : playedTrack.region || 'Global';
     const safeRegionField = regionKey.replace(/[.$/[\]#]/g, '_');
 
     const isArtistSelfPlay = Boolean(
@@ -4771,7 +4771,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isPublic?: boolean;
   }): Promise<Playlist> => {
     const nowIso = new Date().toISOString();
-    const resolvedCountry = input.country || selectedCountry || currentUser?.country || 'Malawi';
+    const resolvedCountry = input.country || selectedCountry || currentUser?.country || 'Global';
     const firstTrack = input.trackIds?.[0] ? tracks.find((t) => t.id === input.trackIds?.[0]) : undefined;
     const newPlaylist: Playlist = {
       id: `pl-${Date.now()}`,

@@ -128,7 +128,6 @@ function AppContent() {
   const { language, t, languageSwitchTick } = useLanguage();
   const { visibleBanners, dismissBanner } = useNotifications();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isPageTransitioning, setIsPageTransitioning] = useState(false);
   const [isLanguageTransitioning, setIsLanguageTransitioning] = useState(false);
@@ -939,12 +938,10 @@ function AppContent() {
           </div>
           <div className="space-y-1.5">
             <h1 className="text-xl font-extrabold font-heading text-[var(--text)]">
-              {isNy ? 'Oimba Ovomerezeka Okha' : 'Approved Artists Only'}
+              {'Approved Artists Only'}
             </h1>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-              {isNy
-                ? 'Pulogalamu ya LOWERVIBE Artist imatseguka yokha pempho lanu la woimba likavomerezedwa. Tumizani kapena yang\'anani pempho lanu kaye.'
-                : 'The standalone LOWERVIBE Artist WebApp unlocks automatically after your artist registration is approved. Submit or check your artist application first.'}
+              {'The standalone LOWERVIBE Artist WebApp unlocks automatically after your artist registration is approved. Submit or check your artist application first.'}
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5">
@@ -957,11 +954,7 @@ function AppContent() {
               className="flex-1 py-3 px-4 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer"
             >
               {currentUser.applicationStatus === 'pending'
-                ? isNy
-                  ? 'Onani Pempho Lanu'
-                  : 'View Approval Status'
-                : isNy
-                ? 'Lembani Ngati Woimba'
+                ? 'View Approval Status'
                 : 'Register as Artist'}
             </button>
             <button
@@ -972,7 +965,7 @@ function AppContent() {
               }}
               className="flex-1 py-3 px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-semibold text-xs cursor-pointer"
             >
-              {isNy ? 'Pitirizani Kumvera' : 'Continue Listening'}
+              {'Continue Listening'}
             </button>
           </div>
         </div>
@@ -1127,7 +1120,7 @@ function AppContent() {
                         : 'bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)]'
                     }`}
                   >
-                    {isNy ? 'Tsamba Langa la Woimba' : 'My Artist Page'}
+                    {'My Artist Page'}
                   </button>
                   <button
                     type="button"
@@ -1152,7 +1145,7 @@ function AppContent() {
                 <div className="flex items-center gap-2 text-[var(--text)]">
                   <FileText className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                   <span>
-                    {isNy ? 'Takonza ' : 'We updated our '}
+                    {'We updated our '}
                     <button
                       type="button"
                       onClick={() => navigate('/terms')}
@@ -1160,7 +1153,7 @@ function AppContent() {
                     >
                       {t('footer_terms', 'Terms of Service')}
                     </button>{' '}
-                    {isNy ? 'ndi ' : 'and '}
+                    {'and '}
                     <button
                       type="button"
                       onClick={() => navigate('/privacy')}
@@ -1176,7 +1169,7 @@ function AppContent() {
                   onClick={() => acceptLatestTerms()}
                   className="px-3.5 py-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer"
                 >
-                  {isNy ? 'Vomerezani' : 'Accept'}
+                  {'Accept'}
                 </button>
               </div>
             </div>
@@ -1394,11 +1387,7 @@ function AppContent() {
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[180px]">
                   {activeDownload.isComplete
-                    ? isNy
-                      ? 'Yakonzeka kumvera popanda intaneti'
-                      : 'Ready for offline listening'
-                    : isNy
-                    ? 'Ikusunga nyimbo popanda intaneti...'
+                    ? 'Ready for offline listening'
                     : 'Saving track for offline play...'}
                 </div>
                 <div className="w-full bg-[var(--surface-2)] rounded-full h-1 mt-1.5 overflow-hidden">

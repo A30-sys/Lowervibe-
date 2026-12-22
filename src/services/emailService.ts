@@ -267,7 +267,7 @@ export async function fetchPublicEmailStatus(): Promise<{
 export async function triggerLoginDetector(params?: {
   recipientName?: string;
   loginMethod?: string;
-  language?: 'en' | 'ny';
+  language?: 'en';
   forceTest?: boolean;
 }): Promise<{
   ok: boolean;
@@ -305,7 +305,7 @@ export async function triggerLoginDetector(params?: {
         browserName: device.browserName,
         loginMethod: params?.loginMethod,
         recipientName: params?.recipientName,
-        language: params?.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
         forceTest: Boolean(params?.forceTest),
       }),
     });
@@ -328,7 +328,7 @@ export async function triggerLoginDetector(params?: {
 
 export async function sendActivityHeartbeat(params: {
   displayName?: string;
-  language?: 'en' | 'ny';
+  language?: 'en';
   followingArtistIds?: string[];
   optedInEmailReminders?: boolean;
   force?: boolean;
@@ -350,7 +350,7 @@ export async function sendActivityHeartbeat(params: {
       },
       body: JSON.stringify({
         displayName: params.displayName,
-        language: params.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
         timezoneOffsetMinutes: new Date().getTimezoneOffset(),
         followingArtistIds: params.followingArtistIds || [],
         optedInEmailReminders: params.optedInEmailReminders !== false,
@@ -463,7 +463,7 @@ export async function sendLowervibeServiceEmail(params: {
 export async function sendSignupOtpEmail(params: {
   email: string;
   recipientName?: string;
-  language?: 'en' | 'ny';
+  language?: 'en';
 }): Promise<{
   ok: boolean;
   mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
@@ -485,7 +485,7 @@ export async function sendSignupOtpEmail(params: {
       body: JSON.stringify({
         email: params.email.trim(),
         recipientName: params.recipientName?.trim(),
-        language: params.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
       }),
     });
     const json = res.data || {};
@@ -549,7 +549,7 @@ export async function verifySignupOtpCode(params: {
 
 export async function sendSignupWelcomeEmail(params?: {
   recipientName?: string;
-  language?: 'en' | 'ny';
+  language?: 'en';
 }): Promise<{
   ok: boolean;
   mode?: 'smtp' | 'ethereal_free' | 'smtp_error' | 'not_configured';
@@ -572,7 +572,7 @@ export async function sendSignupWelcomeEmail(params?: {
       },
       body: JSON.stringify({
         recipientName: params?.recipientName,
-        language: params?.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
       }),
     });
     const json = res.data || {};
@@ -589,7 +589,7 @@ export async function sendSignupWelcomeEmail(params?: {
 
 export async function sendPasswordResetNoticeEmail(params: {
   email: string;
-  language?: 'en' | 'ny';
+  language?: 'en';
 }): Promise<void> {
   try {
     await fetchEmailApiJson('/api/auth/send-password-reset-notice', {
@@ -597,7 +597,7 @@ export async function sendPasswordResetNoticeEmail(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: params.email.trim().toLowerCase(),
-        language: params.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
       }),
     });
   } catch {}
@@ -836,7 +836,7 @@ export async function clearAdminSmtpSettings(): Promise<{ ok: boolean; error?: s
 export async function sendAdminSmtpTest(params: {
   to: string;
   templateId: LowervibeEmailTemplateId;
-  language?: 'en' | 'ny';
+  language?: 'en';
 }): Promise<{
   ok: boolean;
   deliveredToGmail?: boolean;
@@ -938,7 +938,7 @@ export async function fetchAdminReminderEmailStatus(): Promise<ReminderEmailsAdm
 export async function runAdminReminderEmails(params?: {
   force?: boolean;
   testTo?: string;
-  language?: 'en' | 'ny';
+  language?: 'en';
 }): Promise<{
   ok: boolean;
   sent?: number;

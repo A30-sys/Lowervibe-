@@ -123,59 +123,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function getHelpTopics(isNy: boolean) {
-  if (isNy) {
-    return [
-      {
-        q: 'Ndingakweze bwanji nyimbo yanga pa LOWERVIBE?',
-        a: 'Dinani "Lembani ngati woimba" mu Zida za Woimba (kapena tsegulani Situdiyo ngati ndinu kale woimba), sankhani nyimbo yanu (MP3, WAV, FLAC, kapena M4A) ndi chithunzi chachikulu cha sikweya (osachepera 1400×1400 px), kenako kwezani.',
-      },
-      {
-        q: 'Chifukwa chiyani chithunzi cha nyimbo chikufunika kukhala sikweya ndi 1400×1400?',
-        a: 'Chithunzi choyera ndi chakulu chimaletsa kusafooka pa mafoni ndi ma TV ndipo chimaonekera bwino mukagawana ulalo wa nyimbo.',
-      },
-      {
-        q: 'Kodi kuwerenga nyimbo ndi zokonda zimaikidwa bwanji?',
-        a: 'Nyimbo imawerengedwa pambuyo pomvera masekondi 30+ ndipo imayikidwa kamodzi pa mphindi 30 kwa womvera aliyense. Kukonda ndi kamodzi pa akaunti iliyonse.',
-      },
-      {
-        q: 'Kodi oimba amayamba liti kupeza ndalama ndi kuzitenga?',
-        a: 'Malipiro amatseguka mukakwaniritsa zofunikira za nyimbo, kuwerengedwa ndi otsatira mu Situdiyo → Malipiro ndipo oyang\'anira atavomereza. Kudziliza nokha sikulipiritsa.',
-      },
-      {
-        q: 'Ndi njira ziti zolandirira ndalama zomwe zilipo ku Malawi?',
-        a: 'Oimba ovomerezedwa angawonjezere Airtel Money (+265 99/98), TNM Mpamba (+265 88/89), kapena USDT (TRC-20 / BEP-20). Njira zatsopano zimadikira maola 24 pachitetezo.',
-      },
-      {
-        q: 'Chifukwa chiyani ndalama zochepa zotengera ndi 20,000 MWK?',
-        a: 'Ndondomeko za m\'manja zimakhala ndi ndalama zotumizira. Kusunga malire a 20,000 MWK kumateteza phindu la woimba.',
-      },
-      {
-        q: 'Kodi ndingamvere nyimbo popanda ma bando a intaneti?',
-        a: 'Inde. Dinani Tsitsani pa nyimbo iliyonse kuti musunge pa chipangizo chanu. Mutha kuyang\'anira kapena kufufuta mafayilo nthawi iliyonse mu Deta & Malo Osungira.',
-      },
-      {
-        q: 'Ndingasinthe @dzina langa kangati?',
-        a: 'Mutha kusintha @dzina lanu kamodzi masiku 30 aliwonse kuti maulalo a oimba asamasokonezeke.',
-      },
-      {
-        q: 'Chimachitika ndi chiyani ndikatsegula Kusunga Deta?',
-        a: 'Kusunga Deta kumachepetsa liwiro la phokoso (~0.6 MB/mphindi) kuti ma bando anu a Airtel kapena TNM akhale nthawi yaitali.',
-      },
-      {
-        q: 'Ndingatsimikizire bwanji imelo yanga kapena kulumikiza Google?',
-        a: 'Yang\'anani m\'bokosi lanu la imelo ulalo wotsimikizira (onani ndi ku Spam/Promotions), kapena lumikizani Google mu Akaunti → Njira zolowera.',
-      },
-      {
-        q: 'Ndinganene bwanji za nyimbo zakuba kapena kuphwanya ufulu?',
-        a: 'Dinani madontho atatu pa nyimbo kapena woimba aliyense ndikudina Nena, kapena werengani malamulo athu pa /copyright.',
-      },
-      {
-        q: 'Kodi ndingatulutse kapena kufufuta deta yanga?',
-        a: 'Inde. Pitani ku Chinsinsi & Chitetezo → Tsitsani deta yanga, kapena fufutani akaunti yanu nthawi iliyonse mu Akaunti.',
-      },
-    ];
-  }
+function getHelpTopics() {
   return [
     {
       q: 'How do I upload my music to LOWERVIBE?',
@@ -194,15 +142,15 @@ function getHelpTopics(isNy: boolean) {
       a: 'Monetization unlocks only after you meet the catalog, plays, and follower requirements in Studio → Monetization and an admin approves your request. Self-plays never earn revenue.',
     },
     {
-      q: 'What payout methods are supported in Malawi?',
-      a: 'Approved artists can add Airtel Money (+265 99/98), TNM Mpamba (+265 88/89), or USDT (TRC-20 / BEP-20). Newly added methods have a 24-hour security hold.',
+      q: 'What payout methods are supported?',
+      a: 'Approved artists can add Airtel Money (+265 99/98), TNM Mpamba (+265 88/89), or global USDT (TRC-20 / BEP-20). Newly added methods have a 24-hour security hold.',
     },
     {
       q: 'Why is the minimum withdrawal 20,000 MWK?',
       a: 'Mobile money and transfer fees make smaller payouts costly. Keeping the minimum at 20,000 MWK protects artist net earnings.',
     },
     {
-      q: 'Can I listen offline without mobile bundles?',
+      q: 'Can I listen offline without mobile data?',
       a: 'Yes. Tap Download on any downloadable track to save it in your device storage. You can manage or clear downloaded files anytime under Data & Storage.',
     },
     {
@@ -211,7 +159,7 @@ function getHelpTopics(isNy: boolean) {
     },
     {
       q: 'What happens when I turn on Data Saver?',
-      a: 'Data Saver switches streaming to lower-bandwidth bitrate (~0.6 MB/min) to help stretch Airtel or TNM bundles.',
+      a: 'Data Saver switches streaming to lower-bandwidth bitrate (~0.6 MB/min) to help stretch your mobile data plan anywhere in the world.',
     },
     {
       q: 'How do I verify my email or link Google?',
@@ -306,7 +254,6 @@ export const AccountView: React.FC = () => {
   const { themeMode, setThemeMode } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const batterySaver = useBatterySaver();
-  const isNy = language === 'ny';
 
   const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
   const showNotice = (text: string, type: 'ok' | 'err' = 'ok') => {
@@ -320,7 +267,7 @@ export const AccountView: React.FC = () => {
   const [editUsername, setEditUsername] = useState(currentUser?.username || '');
   const [editBio, setEditBio] = useState(currentUser?.bio || '');
   const [editCity, setEditCity] = useState(currentUser?.city || '');
-  const [editCountry, setEditCountry] = useState(currentUser?.country || 'Malawi');
+  const [editCountry, setEditCountry] = useState(currentUser?.country || 'Global');
   const [editGender, setEditGender] = useState<'' | 'male' | 'female' | 'non-binary' | 'prefer_not_to_say'>(
     currentUser?.gender || ''
   );
@@ -397,7 +344,7 @@ export const AccountView: React.FC = () => {
       setEditUsername(currentUser.username || '');
       setEditBio(currentUser.bio || '');
       setEditCity(currentUser.city || '');
-      setEditCountry(currentUser.country || 'Malawi');
+      setEditCountry(currentUser.country || 'Global');
       setEditGender(currentUser.gender || '');
       setEditAge(typeof currentUser.age === 'number' ? String(currentUser.age) : '');
     }
@@ -433,7 +380,7 @@ export const AccountView: React.FC = () => {
   const followingCount = currentUser?.followingArtistIds?.length || 0;
   const followersCount = linkedArtist?.followersCount || 0;
 
-  const helpTopics = useMemo(() => getHelpTopics(isNy), [isNy]);
+  const helpTopics = useMemo(() => getHelpTopics(), []);
 
   const filteredHelpTopics = useMemo(() => {
     const q = helpQuery.trim().toLowerCase();
@@ -468,7 +415,7 @@ export const AccountView: React.FC = () => {
         await deleteUploadedStoragePaths([uploaded.storagePath]).catch(() => {});
         setOptimisticAvatar(null);
         showNotice(
-          saveRes.error || (isNy ? 'Sitinathe kusunga chithunzi chatsopano.' : 'Could not save new profile photo.'),
+          saveRes.error || ('Could not save new profile photo.'),
           'err'
         );
         return;
@@ -477,11 +424,11 @@ export const AccountView: React.FC = () => {
         deleteUploadedStoragePaths([oldPath]).catch(() => {});
       }
       setOptimisticAvatar(null);
-      showNotice(isNy ? 'Chithunzi cha mbiri chasinthidwa.' : 'Profile photo updated.');
+      showNotice('Profile photo updated.');
     } catch (err) {
       setOptimisticAvatar(null);
       showNotice(
-        err instanceof Error ? err.message : isNy ? 'Sitinathe kukweza chithunzi.' : 'Could not upload profile photo.',
+        err instanceof Error ? err.message : 'Could not upload profile photo.',
         'err'
       );
     } finally {
@@ -515,7 +462,7 @@ export const AccountView: React.FC = () => {
         await deleteUploadedStoragePaths([uploaded.storagePath]).catch(() => {});
         setOptimisticCover(null);
         showNotice(
-          saveRes.error || (isNy ? 'Sitinathe kusunga chithunzi cha kumbuyo.' : 'Could not save cover photo.'),
+          saveRes.error || ('Could not save cover photo.'),
           'err'
         );
         return;
@@ -524,11 +471,11 @@ export const AccountView: React.FC = () => {
         deleteUploadedStoragePaths([oldPath]).catch(() => {});
       }
       setOptimisticCover(null);
-      showNotice(isNy ? 'Chithunzi cha kumbuyo chasinthidwa.' : 'Cover photo updated.');
+      showNotice('Cover photo updated.');
     } catch (err) {
       setOptimisticCover(null);
       showNotice(
-        err instanceof Error ? err.message : isNy ? 'Sitinathe kukweza chithunzi cha kumbuyo.' : 'Could not upload cover photo.',
+        err instanceof Error ? err.message : 'Could not upload cover photo.',
         'err'
       );
     } finally {
@@ -544,7 +491,7 @@ export const AccountView: React.FC = () => {
     const cleanName = editName.trim();
     if (cleanName.length < 2) {
       showNotice(
-        isNy ? 'Dzina likuyenera kukhala ndi zilembo zosachepera ziwiri.' : 'Display name must be at least 2 characters.',
+        'Display name must be at least 2 characters.',
         'err'
       );
       return;
@@ -552,7 +499,7 @@ export const AccountView: React.FC = () => {
 
     const parsedAge = editAge.trim() ? Math.floor(Number(editAge)) : undefined;
     if (editAge.trim() && (!Number.isFinite(parsedAge) || (parsedAge as number) < 13 || (parsedAge as number) > 120)) {
-      showNotice(isNy ? 'Zaka zikuyenera kukhala pakati pa 13 ndi 120.' : 'Age must be between 13 and 120.', 'err');
+      showNotice('Age must be between 13 and 120.', 'err');
       return;
     }
 
@@ -562,7 +509,7 @@ export const AccountView: React.FC = () => {
       if (cleanedTargetHandle && cleanedTargetHandle !== currentUser.username) {
         const res = await updateHandleWithCooldown(cleanedTargetHandle);
         if (!res.success) {
-          showNotice(res.error || (isNy ? 'Sitinathe kusintha @dzina.' : 'Could not update @username.'), 'err');
+          showNotice(res.error || ('Could not update @username.'), 'err');
           setIsSavingProfile(false);
           return;
         }
@@ -572,23 +519,23 @@ export const AccountView: React.FC = () => {
         name: cleanName,
         bio: editBio.trim().slice(0, 500),
         city: editCity.trim(),
-        country: editCountry || 'Malawi',
+        country: editCountry || 'Global',
         ...(editGender ? { gender: editGender } : {}),
         ...(typeof parsedAge === 'number' ? { age: parsedAge } : {}),
       });
       if (!saveRes.success) {
         showNotice(
-          saveRes.error || (isNy ? 'Sitinathe kusunga zosintha.' : 'Could not save profile changes.'),
+          saveRes.error || ('Could not save profile changes.'),
           'err'
         );
         return;
       }
-      setSelectedCountry(editCountry || 'Malawi');
+      setSelectedCountry(editCountry || 'Global');
       setIsEditingProfile(false);
-      showNotice(isNy ? 'Mbiri yasungidwa.' : 'Profile saved.');
+      showNotice('Profile saved.');
     } catch (err) {
       showNotice(
-        err instanceof Error ? err.message : isNy ? 'Sitinathe kusunga zosintha.' : 'Could not save profile changes.',
+        err instanceof Error ? err.message : 'Could not save profile changes.',
         'err'
       );
     } finally {
@@ -602,7 +549,7 @@ export const AccountView: React.FC = () => {
       return;
     }
     const ok = await requireReauth(
-      isNy ? 'Tsimikizirani kuti ndinu kuti muwone imelo yanu yonse.' : 'Confirm it is you to view your full email address.'
+      'Confirm it is you to view your full email address.'
     );
     if (ok) {
       setEmailRevealed(true);
@@ -613,18 +560,18 @@ export const AccountView: React.FC = () => {
     e.preventDefault();
     if (newPassword.length < 8) {
       showNotice(
-        isNy ? 'Mawu achinsinsi atsopano akhale osachepera zilembo 8.' : 'New password must be at least 8 characters.',
+        'New password must be at least 8 characters.',
         'err'
       );
       return;
     }
     if (newPassword !== confirmPassword) {
-      showNotice(isNy ? 'Mawu achinsinsi sakufanana.' : 'Passwords do not match.', 'err');
+      showNotice('Passwords do not match.', 'err');
       return;
     }
 
     const ok = await requireReauth(
-      isNy ? 'Tsimikizirani akaunti yanu musanasinthe mawu achinsinsi.' : 'Confirm your current sign-in before changing your password.'
+      'Confirm your current sign-in before changing your password.'
     );
     if (!ok) return;
 
@@ -635,16 +582,16 @@ export const AccountView: React.FC = () => {
       setNewPassword('');
       setConfirmPassword('');
       setIsChangePasswordOpen(false);
-      showNotice(isNy ? 'Mawu achinsinsi asinthidwa.' : 'Password updated.');
+      showNotice('Password updated.');
     } else {
-      showNotice(res.error || (isNy ? 'Sitinathe kusintha mawu achinsinsi.' : 'Could not update password.'), 'err');
+      showNotice(res.error || ('Could not update password.'), 'err');
     }
   };
 
   const handleDeleteAccountConfirm = async () => {
     if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
     const ok = await requireReauth(
-      isNy ? 'Tsimikizirani kuti ndinu musanafufute akaunti yanu.' : 'Confirm your identity before permanently deleting your account.'
+      'Confirm your identity before permanently deleting your account.'
     );
     if (!ok) return;
 
@@ -655,7 +602,7 @@ export const AccountView: React.FC = () => {
       setIsDeleteModalOpen(false);
       navigate('/');
     } else {
-      showNotice(res.error || (isNy ? 'Sitinathe kufufuta akaunti.' : 'Could not delete account.'), 'err');
+      showNotice(res.error || ('Could not delete account.'), 'err');
     }
   };
 
@@ -692,7 +639,7 @@ export const AccountView: React.FC = () => {
     a.download = `lowervibe-data-${currentUser.username || 'export'}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showNotice(isNy ? 'Deta yanu ikutsitsidwa.' : 'Your data export is downloading.');
+    showNotice('Your data export is downloading.');
   };
 
   const handleRequestPushPermission = async (key: keyof typeof userSettings.notifications, nextVal: boolean) => {
@@ -739,9 +686,9 @@ export const AccountView: React.FC = () => {
       setSupportSubject('');
       setSupportMessage('');
       setIsSupportOpen(false);
-      showNotice(isNy ? 'Pempho lathandizo latumizidwa. Tikuyankhani pa imelo.' : 'Support request sent. We will reply by email.');
+      showNotice('Support request sent. We will reply by email.');
     } else {
-      showNotice(res.error || (isNy ? 'Sitinathe kutumiza pempho.' : 'Could not send request.'), 'err');
+      showNotice(res.error || ('Could not send request.'), 'err');
     }
   };
 
@@ -759,9 +706,9 @@ export const AccountView: React.FC = () => {
       setBugSummary('');
       setBugDetails('');
       setIsBugOpen(false);
-      showNotice(isNy ? 'Lipoti la vuto lalandilidwa. Zikomo.' : 'Bug report received. Thank you.');
+      showNotice('Bug report received. Thank you.');
     } else {
-      showNotice(res.error || (isNy ? 'Sitinathe kutumiza lipoti.' : 'Could not submit bug report.'), 'err');
+      showNotice(res.error || ('Could not submit bug report.'), 'err');
     }
   };
 
@@ -774,7 +721,7 @@ export const AccountView: React.FC = () => {
       navigator.share({ title: `${currentUser.name} on LOWERVIBE`, url: shareUrl }).catch(() => {});
     } else {
       navigator.clipboard?.writeText(shareUrl);
-      showNotice(isNy ? 'Ulalo wa mbiri wakopedwa.' : 'Profile link copied.');
+      showNotice('Profile link copied.');
     }
   };
 
@@ -817,9 +764,9 @@ export const AccountView: React.FC = () => {
           <h2 className="text-sm font-bold text-[var(--text)]">{t('appearance_language')}</h2>
           <div className="grid grid-cols-3 gap-2">
             {[
-              { id: 'system' as const, label: isNy ? 'Makina' : 'System' },
-              { id: 'light' as const, label: isNy ? 'Kuwala' : 'Light' },
-              { id: 'dark' as const, label: isNy ? 'Mdima' : 'Dark' },
+              { id: 'system' as const, label: 'System' },
+              { id: 'light' as const, label: 'Light' },
+              { id: 'dark' as const, label: 'Dark' },
             ].map((mode) => (
               <button
                 key={mode.id}
@@ -835,28 +782,6 @@ export const AccountView: React.FC = () => {
                 }`}
               >
                 {mode.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            {[
-              { id: 'en' as const, label: 'English' },
-              { id: 'ny' as const, label: 'Chichewa' },
-            ].map((lang) => (
-              <button
-                key={lang.id}
-                type="button"
-                onClick={() => {
-                  setLanguage(lang.id);
-                  updateUserSettings({ appearance: { language: lang.id } });
-                }}
-                className={`flex-1 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                  language === lang.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] border-transparent font-bold'
-                    : 'bg-[var(--surface-2)] text-[var(--text)] border-[var(--border)]'
-                }`}
-              >
-                {lang.label}
               </button>
             ))}
           </div>
@@ -900,12 +825,10 @@ export const AccountView: React.FC = () => {
               <Mail className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
               <div>
                 <p className="text-xs font-bold text-[var(--text)]">
-                  {isNy ? 'Tsimikizirani imelo yanu' : 'Verify your email address'}
+                  {'Verify your email address'}
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {isNy
-                    ? `Tumizani nambala ya manambala 6 kapena ulalo ku ${maskEmailAddress(currentUser.email)}. Yang'anani ndi mu Spam/Promotions.`
-                    : `Enter your 6-digit security code or open the link sent to ${maskEmailAddress(currentUser.email)}.`}
+                  {`Enter your 6-digit security code or open the link sent to ${maskEmailAddress(currentUser.email)}.`}
                 </p>
               </div>
             </div>
@@ -916,13 +839,13 @@ export const AccountView: React.FC = () => {
                   const res = await refreshEmailVerification();
                   showNotice(
                     res.verified
-                      ? isNy ? 'Imelo yatsimikizika!' : 'Email verified!'
-                      : isNy ? 'Sitinatsimikizirebe. Tsegulani ulalo kapena lowetsani nambala.' : 'Not verified yet. Open the link or enter your 6-digit code below.'
+                      ? 'Email verified!'
+                      : 'Not verified yet. Open the link or enter your 6-digit code below.'
                   );
                 }}
                 className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
               >
-                {isNy ? 'Ndatsimikizira' : 'I verified'}
+                {'I verified'}
               </button>
               <button
                 type="button"
@@ -932,37 +855,33 @@ export const AccountView: React.FC = () => {
                     sendSignupOtpEmail({
                       email: currentUser.email,
                       recipientName: currentUser.name,
-                      language: isNy ? 'ny' : 'en',
+                      language: 'en',
                     }),
                   ]);
                   if (otpRes.ok && otpRes.mode === 'smtp') {
                     setAccountOtpPreviewUrl(null);
                     showNotice(
-                      isNy
-                        ? `Nambala ya manambala 6 yatumizidwa ku ${currentUser.email}.`
-                        : `6-digit verification code sent directly to ${currentUser.email}.`
+                      `6-digit verification code sent directly to ${currentUser.email}.`
                     );
                   } else if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
                     setAccountOtpPreviewUrl(otpRes.previewUrl);
                     showNotice(
-                      isNy
-                        ? 'SMTP sinayikidwebe. Tsegulani chithunzi cha imelo pansipa.'
-                        : 'Custom SMTP is not connected yet — open the preview link below for your code.'
+                      'Custom SMTP is not connected yet — open the preview link below for your code.'
                     );
                   } else if (fbRes.success && !fbRes.customSmtpHandled) {
-                    showNotice(isNy ? 'Ulalo wotumizidwa ku imelo yanu.' : 'Verification link sent to your email.');
+                    showNotice('Verification link sent to your email.');
                   } else {
                     showNotice(
                       otpRes.error ||
                         fbRes.error ||
-                        (isNy ? 'Sitinathe kutumiza imelo yotsimikizira.' : 'Could not send verification email.'),
+                        ('Could not send verification email.'),
                       'err'
                     );
                   }
                 }}
                 className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] text-xs font-semibold cursor-pointer"
               >
-                {isNy ? 'Tumizani Code' : 'Send Code & Link'}
+                {'Send Code & Link'}
               </button>
             </div>
           </div>
@@ -974,7 +893,7 @@ export const AccountView: React.FC = () => {
               maxLength={6}
               value={accountOtpCode}
               onChange={(e) => setAccountOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder={isNy ? 'Nambala 6' : '6-digit code'}
+              placeholder={'6-digit code'}
               aria-label="6-digit email verification code"
               className="w-36 px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono tracking-widest text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             />
@@ -989,23 +908,23 @@ export const AccountView: React.FC = () => {
                 });
                 if (!verifyRes.verified) {
                   setIsVerifyingAccountOtp(false);
-                  showNotice(verifyRes.error || (isNy ? 'Nambala siyolondola.' : 'Invalid or expired code.'), 'err');
+                  showNotice(verifyRes.error || ('Invalid or expired code.'), 'err');
                   return;
                 }
                 await updateUserProfileFields(currentUser.id, { emailVerified: true });
                 await refreshUserProfile().catch(() => false);
                 void sendSignupWelcomeEmail({
                   recipientName: currentUser.name,
-                  language: isNy ? 'ny' : 'en',
+                  language: 'en',
                 });
                 setAccountOtpCode('');
                 setAccountOtpPreviewUrl(null);
                 setIsVerifyingAccountOtp(false);
-                showNotice(isNy ? 'Imelo yatsimikiziridwa!' : 'Email verified!');
+                showNotice('Email verified!');
               }}
               className="px-3.5 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--accent)]/40 hover:border-[var(--accent)] text-xs font-bold text-[var(--accent-text)] cursor-pointer disabled:opacity-40"
             >
-              {isVerifyingAccountOtp ? (isNy ? 'Ikutsimikizira...' : 'Verifying...') : isNy ? 'Tsimikizirani Code' : 'Verify Code'}
+              {isVerifyingAccountOtp ? ('Verifying...') : 'Verify Code'}
             </button>
             {accountOtpPreviewUrl && (
               <a
@@ -1015,7 +934,7 @@ export const AccountView: React.FC = () => {
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline ml-auto"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Tsegulani chithunzi cha imelo' : 'Open inbox preview'}</span>
+                <span>{'Open inbox preview'}</span>
               </a>
             )}
           </div>
@@ -1056,8 +975,8 @@ export const AccountView: React.FC = () => {
             )}
             <span>
               {isUploadingCover
-                ? `${isNy ? 'Ikukweza' : 'Uploading'} ${coverProgress}%`
-                : isNy ? 'Sinthani Cover' : 'Upload cover'}
+                ? `Uploading ${coverProgress}%`
+                : 'Upload cover'}
             </span>
           </button>
           <input
@@ -1133,7 +1052,7 @@ export const AccountView: React.FC = () => {
                 {currentUser.name}
               </h1>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)]">
-                <span>{[currentUser.city, currentUser.country || 'Malawi'].filter(Boolean).join(', ')}</span>
+                <span>{[currentUser.city, currentUser.country || 'Global'].filter(Boolean).join(', ')}</span>
                 <span>·</span>
                 <span>{emailRevealed ? currentUser.email : maskEmailAddress(currentUser.email)}</span>
                 {currentUser.email && (
@@ -1143,7 +1062,7 @@ export const AccountView: React.FC = () => {
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
                   >
                     <Eye className="w-3 h-3" />
-                    <span>{emailRevealed ? (isNy ? 'Bisani' : 'Hide') : (isNy ? 'Onetsani' : 'Reveal')}</span>
+                    <span>{emailRevealed ? ('Hide') : ('Reveal')}</span>
                   </button>
                 )}
               </div>
@@ -1177,7 +1096,7 @@ export const AccountView: React.FC = () => {
             </div>
             <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)]">
               <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                <span>{isNy ? 'Zokondedwa / Zosungidwa' : 'Likes & Offline'}</span>
+                <span>{'Likes & Offline'}</span>
                 <Heart className="w-3 h-3 text-[var(--accent-text)]" />
               </div>
               <div className="text-lg font-extrabold text-[var(--accent-text)] tabular-nums mt-0.5">
@@ -1241,7 +1160,7 @@ export const AccountView: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Dzina loonekera' : 'Display name'}
+                  {'Display name'}
                 </label>
                 <input
                   type="text"
@@ -1254,10 +1173,10 @@ export const AccountView: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)] flex items-center justify-between">
-                  <span>{isNy ? '@dzina' : '@username'}</span>
+                  <span>{'@username'}</span>
                   {handleCooldownDays > 0 && (
                     <span className="text-[10px] text-[var(--text-muted)]">
-                      {isNy ? `Kwadikira: masiku ${handleCooldownDays}` : `Cooldown: ${handleCooldownDays}d left`}
+                      {`Cooldown: ${handleCooldownDays}d left`}
                     </span>
                   )}
                 </label>
@@ -1274,11 +1193,11 @@ export const AccountView: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Mzinda' : 'City'}
+                  {'City'}
                 </label>
                 <input
                   type="text"
-                  placeholder={isNy ? 'mwachitsanzo, Blantyre, Lilongwe, Lagos' : 'e.g. Blantyre, Lilongwe, Lagos'}
+                  placeholder={'e.g. Blantyre, Lilongwe, Lagos'}
                   value={editCity}
                   onChange={(e) => setEditCity(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)]"
@@ -1287,7 +1206,7 @@ export const AccountView: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Dziko' : 'Country'}
+                  Country
                 </label>
                 <select
                   value={editCountry}
@@ -1296,7 +1215,7 @@ export const AccountView: React.FC = () => {
                 >
                   {COUNTRIES_LIST.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {c === 'Global' ? 'Worldwide (Global)' : c}
                     </option>
                   ))}
                 </select>
@@ -1306,7 +1225,7 @@ export const AccountView: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Umuna / Ukazi' : 'Gender'}
+                  {'Gender'}
                 </label>
                 <select
                   value={editGender}
@@ -1317,17 +1236,17 @@ export const AccountView: React.FC = () => {
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)]"
                 >
-                  <option value="">{isNy ? 'Osasankhidwa' : 'Not specified'}</option>
-                  <option value="male">{isNy ? 'Mwamuna' : 'Male'}</option>
-                  <option value="female">{isNy ? 'Mkazi' : 'Female'}</option>
-                  <option value="non-binary">{isNy ? 'Zina' : 'Non-binary'}</option>
-                  <option value="prefer_not_to_say">{isNy ? 'Ndisanene' : 'Prefer not to say'}</option>
+                  <option value="">{'Not specified'}</option>
+                  <option value="male">{'Male'}</option>
+                  <option value="female">{'Female'}</option>
+                  <option value="non-binary">{'Non-binary'}</option>
+                  <option value="prefer_not_to_say">{'Prefer not to say'}</option>
                 </select>
               </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Zaka' : 'Age'}
+                  {'Age'}
                 </label>
                 <input
                   type="number"
@@ -1344,14 +1263,14 @@ export const AccountView: React.FC = () => {
 
             <div className="space-y-1">
               <label className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Mbiri yanu' : 'Bio'}
+                {'Bio'}
               </label>
               <textarea
                 rows={2}
                 maxLength={500}
                 value={editBio}
                 onChange={(e) => setEditBio(e.target.value)}
-                placeholder={isNy ? 'Uzani omvera zomwe mumakonda...' : 'Tell listeners what you love...'}
+                placeholder={'Tell listeners what you love...'}
                 className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)]"
               />
             </div>
@@ -1369,7 +1288,7 @@ export const AccountView: React.FC = () => {
                 disabled={isSavingProfile}
                 className="px-5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer disabled:opacity-60"
               >
-                {isSavingProfile ? t('saving') : (isNy ? 'Sungani zosintha' : 'Save changes')}
+                {isSavingProfile ? t('saving') : ('Save changes')}
               </button>
             </div>
           </form>
@@ -1385,9 +1304,7 @@ export const AccountView: React.FC = () => {
           icon={KeyRound}
           title={t('account')}
           subtitle={
-            isNy
-              ? 'Mawu achinsinsi, maakaunti olumikizidwa, zipangizo ndi kufufuta akaunti'
-              : 'Password, linked accounts, devices, and danger zone'
+            'Password, linked accounts, devices, and danger zone'
           }
           isOpen={openSection === 'account'}
           onToggle={() => setOpenSection(openSection === 'account' ? '' : 'account')}
@@ -1399,8 +1316,8 @@ export const AccountView: React.FC = () => {
                 <div className="text-xs font-bold text-[var(--text)]">{t('auth_password')}</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
                   {hasPasswordProvider
-                    ? isNy ? 'Sinthani mawu achinsinsi olowera ndi imelo' : 'Update your email sign-in password'
-                    : isNy ? 'Ikani mawu achinsinsi kuti mulowenso ndi imelo' : 'Add a password to sign in with email as well'}
+                    ? 'Update your email sign-in password'
+                    : 'Add a password to sign in with email as well'}
                 </div>
               </div>
               <button
@@ -1408,7 +1325,7 @@ export const AccountView: React.FC = () => {
                 onClick={() => setIsChangePasswordOpen(!isChangePasswordOpen)}
                 className="px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer self-start sm:self-auto"
               >
-                {isChangePasswordOpen ? t('close') : (isNy ? 'Sinthani mawu achinsinsi' : 'Change password')}
+                {isChangePasswordOpen ? t('close') : ('Change password')}
               </button>
             </div>
 
@@ -1419,7 +1336,7 @@ export const AccountView: React.FC = () => {
                     type="password"
                     required
                     minLength={8}
-                    placeholder={isNy ? 'Mawu achinsinsi atsopano (zilembo 8+)' : 'New password (8+ chars)'}
+                    placeholder={'New password (8+ chars)'}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)]"
@@ -1427,7 +1344,7 @@ export const AccountView: React.FC = () => {
                   <input
                     type="password"
                     required
-                    placeholder={isNy ? 'Tsimikizirani mawu achinsinsi' : 'Confirm new password'}
+                    placeholder={'Confirm new password'}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)]"
@@ -1439,8 +1356,8 @@ export const AccountView: React.FC = () => {
                   className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
                 >
                   {isChangingPassword
-                    ? isNy ? 'Ikusintha...' : 'Updating...'
-                    : isNy ? 'Sungani mawu achinsinsi' : 'Save new password'}
+                    ? 'Updating...'
+                    : 'Save new password'}
                 </button>
               </form>
             )}
@@ -1448,19 +1365,19 @@ export const AccountView: React.FC = () => {
             {/* Linked Sign-in Methods */}
             <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
               <div className="text-xs font-bold text-[var(--text)]">
-                {isNy ? 'Njira zolowera zolumikizidwa' : 'Linked sign-in methods'}
+                {'Linked sign-in methods'}
               </div>
               <div className="flex flex-wrap gap-2">
                 <div className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs flex items-center gap-2 text-[var(--text)]">
                   <span>
-                    {isNy ? 'Imelo:' : 'Email:'}{' '}
-                    {hasPasswordProvider ? (isNy ? 'Zalumikizidwa' : 'Connected') : (isNy ? 'Zinaikidwabe' : 'Not set')}
+                    {'Email:'}{' '}
+                    {hasPasswordProvider ? ('Connected') : ('Not set')}
                   </span>
                 </div>
                 <div className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs flex items-center gap-2 text-[var(--text)]">
                   <span>
                     Google:{' '}
-                    {hasGoogleProvider ? (isNy ? 'Zalumikizidwa' : 'Connected') : (isNy ? 'Sizinaphatikizidwe' : 'Not linked')}
+                    {hasGoogleProvider ? ('Connected') : ('Not linked')}
                   </span>
                   {hasGoogleProvider ? (
                     firebaseProviders.length > 1 && (
@@ -1470,14 +1387,14 @@ export const AccountView: React.FC = () => {
                           const res = await unlinkProvider('google.com');
                           showNotice(
                             res.success
-                              ? isNy ? 'Google yachotsedwa.' : 'Google unlinked.'
-                              : res.error || (isNy ? 'Sitinathe kuchotsa.' : 'Could not unlink.'),
+                              ? 'Google unlinked.'
+                              : res.error || ('Could not unlink.'),
                             res.success ? 'ok' : 'err'
                           );
                         }}
                         className="text-[11px] font-semibold text-[var(--danger)] cursor-pointer"
                       >
-                        {isNy ? 'Chotsani' : 'Unlink'}
+                        {'Unlink'}
                       </button>
                     )
                   ) : (
@@ -1487,14 +1404,14 @@ export const AccountView: React.FC = () => {
                         const res = await linkGoogle();
                         showNotice(
                           res.success
-                            ? isNy ? 'Google yalumikizidwa.' : 'Google linked.'
-                            : res.error || (isNy ? 'Sitinathe kulumikiza.' : 'Could not link.'),
+                            ? 'Google linked.'
+                            : res.error || ('Could not link.'),
                           res.success ? 'ok' : 'err'
                         );
                       }}
                       className="text-[11px] font-semibold text-[var(--accent-text)] cursor-pointer"
                     >
-                      {isNy ? 'Lumikizani' : 'Link'}
+                      {'Link'}
                     </button>
                   )}
                 </div>
@@ -1506,12 +1423,10 @@ export const AccountView: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-bold text-[var(--text)]">
-                    {isNy ? 'Zipangizo zomwe zilimo' : 'Active devices'}
+                    {'Active devices'}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    {isNy
-                      ? `Zipangizo ${(currentUser.sessions || []).length || 1} zaposachedwa`
-                      : `${(currentUser.sessions || []).length || 1} recent session(s)`}
+                    {`${(currentUser.sessions || []).length || 1} recent session(s)`}
                   </div>
                 </div>
                 <button
@@ -1519,17 +1434,17 @@ export const AccountView: React.FC = () => {
                   onClick={async () => {
                     try {
                       await signOutOtherSessions();
-                      showNotice(isNy ? 'Zipangizo zina zatulutsidwa.' : 'Other device sessions cleared.');
+                      showNotice('Other device sessions cleared.');
                     } catch (err) {
                       showNotice(
-                        err instanceof Error ? err.message : isNy ? 'Sitinathe kutulutsa zipangizo zina.' : 'Could not clear sessions.',
+                        err instanceof Error ? err.message : 'Could not clear sessions.',
                         'err'
                       );
                     }
                   }}
                   className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer"
                 >
-                  {isNy ? 'Tulutsani zipangizo zina' : 'Sign out other devices'}
+                  {'Sign out other devices'}
                 </button>
               </div>
               <div className="space-y-1.5">
@@ -1542,7 +1457,7 @@ export const AccountView: React.FC = () => {
                       {sess.deviceLabel} • {sess.browser}
                     </span>
                     <span className="text-[var(--text-muted)]">
-                      {sess.isCurrent ? (isNy ? 'Chipangizo ichi' : 'This device') : new Date(sess.lastActiveAt).toLocaleDateString()}
+                      {sess.isCurrent ? ('This device') : new Date(sess.lastActiveAt).toLocaleDateString()}
                     </span>
                   </div>
                 ))}
@@ -1555,12 +1470,10 @@ export const AccountView: React.FC = () => {
                 <div className="space-y-0.5">
                   <div className="text-xs font-bold text-[var(--text)] flex items-center gap-1.5">
                     <Shield className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                    <span>{isNy ? 'Chitetezo cha Kulowa (Login Detector)' : 'Login Detector & Security Alerts'}</span>
+                    <span>{'Login Detector & Security Alerts'}</span>
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    {isNy
-                      ? `Chipangizo ichi: ${currentDeviceInfo.deviceLabel} • Timakudziwitsani pa imelo ndi mu app chipangizo chatsopano chikalowa.`
-                      : `This device: ${currentDeviceInfo.deviceLabel} • Sends an automatic email and security alert whenever a new device signs in.`}
+                    {`This device: ${currentDeviceInfo.deviceLabel} • Sends an automatic email and security alert whenever a new device signs in.`}
                   </div>
                 </div>
                 <button
@@ -1572,28 +1485,24 @@ export const AccountView: React.FC = () => {
                     const res = await triggerLoginDetector({
                       recipientName: currentUser.name,
                       loginMethod: 'Account Security Check',
-                      language: isNy ? 'ny' : 'en',
+                      language: 'en',
                       forceTest: true,
                     });
                     setIsTestingLoginAlert(false);
                     if (res.ok && res.emailSent) {
                       if (res.emailMode === 'smtp') {
                         setLoginAlertFeedback({
-                          text: isNy
-                            ? `Chenjezo la Login Detector latumizidwa ku ${currentUser.email}.`
-                            : `Login Detector alert sent to ${currentUser.email}.`,
+                          text: `Login Detector alert sent to ${currentUser.email}.`,
                         });
                       } else {
                         setLoginAlertFeedback({
-                          text: isNy
-                            ? 'SMTP ya kampani sinayikidwebe. Tsegulani chithunzi cha chenjezo pansipa.'
-                            : 'Custom SMTP is not connected yet — open the preview link to view the Login Detector email.',
+                          text: 'Custom SMTP is not connected yet — open the preview link to view the Login Detector email.',
                           previewUrl: res.previewUrl || null,
                         });
                       }
                     } else {
                       setLoginAlertFeedback({
-                        text: res.emailError || (isNy ? 'Sitinathe kutumiza chenjezo la chitetezo.' : 'Could not dispatch Login Detector alert.'),
+                        text: res.emailError || ('Could not dispatch Login Detector alert.'),
                         isError: true,
                       });
                     }
@@ -1601,11 +1510,7 @@ export const AccountView: React.FC = () => {
                   className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] cursor-pointer self-start sm:self-auto shrink-0 disabled:opacity-50"
                 >
                   {isTestingLoginAlert
-                    ? isNy
-                      ? 'Ikuyesa...'
-                      : 'Sending...'
-                    : isNy
-                    ? 'Yesani Login Detector'
+                    ? 'Sending...'
                     : 'Test Login Alert'}
                 </button>
               </div>
@@ -1626,7 +1531,7 @@ export const AccountView: React.FC = () => {
                       className="inline-flex items-center gap-1 text-[var(--accent-text)] font-bold hover:underline"
                     >
                       <ExternalLink className="w-3 h-3" />
-                      <span>{isNy ? 'Onani chenjezo' : 'Open alert preview'}</span>
+                      <span>{'Open alert preview'}</span>
                     </a>
                   )}
                 </div>
@@ -1640,12 +1545,10 @@ export const AccountView: React.FC = () => {
             >
               <div>
                 <div className="text-xs font-bold text-[var(--danger)]">
-                  {isNy ? 'Fufutani akaunti' : 'Delete account'}
+                  {'Delete account'}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  {isNy
-                    ? 'Fufutani akaunti yanu, mindandanda ndi zosankha zonse kotheratu.'
-                    : 'Permanently remove your account, playlists, and saved preferences.'}
+                  {'Permanently remove your account, playlists, and saved preferences.'}
                 </div>
               </div>
               <button
@@ -1653,7 +1556,7 @@ export const AccountView: React.FC = () => {
                 onClick={() => setIsDeleteModalOpen(true)}
                 className="px-4 py-2 rounded-xl bg-[var(--danger)] text-white text-xs font-bold cursor-pointer self-start sm:self-auto"
               >
-                {isNy ? 'Fufutani akaunti' : 'Delete account'}
+                {'Delete account'}
               </button>
             </div>
           </div>
@@ -1665,9 +1568,7 @@ export const AccountView: React.FC = () => {
           icon={Headphones}
           title={t('playback')}
           subtitle={
-            isNy
-              ? 'Ubwino wa phokoso, kusakaniza, kukonza phokoso ndi mawu a nyimbo'
-              : 'Audio quality, crossfade, equalizer, and lyrics'
+            'Audio quality, crossfade, equalizer, and lyrics'
           }
           isOpen={openSection === 'playback'}
           onToggle={() => setOpenSection(openSection === 'playback' ? '' : 'playback')}
@@ -1677,7 +1578,7 @@ export const AccountView: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Ubwino wa phokoso poliza' : 'Streaming quality & data saver'}
+                    {'Streaming quality & data saver'}
                   </label>
                   <span className="text-[11px] font-mono text-[var(--accent-text)] font-bold tabular-nums">
                     {effectiveBitrateKbps} · ~{estimatedMbPerMinute.toFixed(1)} MB/min
@@ -1687,17 +1588,17 @@ export const AccountView: React.FC = () => {
                   {[
                     {
                       id: 'auto' as const,
-                      title: isNy ? 'Yokha (Auto)' : 'Auto',
-                      sub: isNy ? '96–320 kbps malinga ndi intaneti' : '96–320 kbps adaptive',
+                      title: 'Auto',
+                      sub: '96–320 kbps adaptive',
                     },
                     {
                       id: 'saver' as const,
-                      title: isNy ? 'Sungani Deta · 96k' : 'Data Saver · 96 kbps',
+                      title: 'Data Saver · 96 kbps',
                       sub: '~0.6 MB/min',
                     },
                     {
                       id: 'high' as const,
-                      title: isNy ? 'Wapamwamba · 320k' : 'High · 320 kbps',
+                      title: 'High · 320 kbps',
                       sub: '~1.8 MB/min',
                     },
                   ].map((mode) => {
@@ -1739,7 +1640,7 @@ export const AccountView: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Ubwino wa phokoso potsitsa' : 'Download quality'}
+                  {'Download quality'}
                 </label>
                 <select
                   value={userSettings.playback.downloadQuality}
@@ -1748,8 +1649,8 @@ export const AccountView: React.FC = () => {
                   }
                   className="w-full px-3 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
                 >
-                  <option value="high">{isNy ? 'Chokwera (Fayilo yeniyeni)' : 'High (Original file)'}</option>
-                  <option value="saver">{isNy ? 'Kusunga Deta (96 kbps)' : 'Data Saver (96 kbps)'}</option>
+                  <option value="high">{'High (Original file)'}</option>
+                  <option value="saver">{'Data Saver (96 kbps)'}</option>
                 </select>
               </div>
             </div>
@@ -1758,7 +1659,7 @@ export const AccountView: React.FC = () => {
             <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[var(--text)]">
-                  {isNy ? 'Kulumikiza nyimbo pang\'onopang\'ono' : 'Crossfade between songs'}
+                  {'Crossfade between songs'}
                 </span>
                 <span className="font-mono font-bold text-[var(--accent-text)]">
                   {userSettings.playback.crossfadeSeconds === 0
@@ -1782,10 +1683,10 @@ export const AccountView: React.FC = () => {
               <label className="text-xs font-semibold text-[var(--text)]">{t('equalizer')}</label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
-                  { id: 'flat' as const, label: isNy ? 'Choyenerera' : 'Flat' },
-                  { id: 'bass_boost' as const, label: isNy ? 'Besi Yambiri' : 'Bass Boost' },
-                  { id: 'vocal' as const, label: isNy ? 'Mawu' : 'Vocal' },
-                  { id: 'treble' as const, label: isNy ? 'Phokoso Lalikulu' : 'Treble' },
+                  { id: 'flat' as const, label: 'Flat' },
+                  { id: 'bass_boost' as const, label: 'Bass Boost' },
+                  { id: 'vocal' as const, label: 'Vocal' },
+                  { id: 'treble' as const, label: 'Treble' },
                 ].map((eq) => (
                   <button
                     key={eq.id}
@@ -1805,32 +1706,32 @@ export const AccountView: React.FC = () => {
 
             <div className="space-y-2">
               <ToggleRow
-                label={isNy ? 'Kuliza mosadukiza' : 'Gapless playback'}
-                description={isNy ? 'Konzerani nyimbo yotsatira pasadakhale kuti isadukize' : 'Preload the next track for seamless transitions'}
+                label={'Gapless playback'}
+                description={'Preload the next track for seamless transitions'}
                 checked={userSettings.playback.gapless}
                 onChange={(v) => updateUserSettings({ playback: { gapless: v } })}
               />
               <ToggleRow
-                label={isNy ? 'Kulinganiza phokoso' : 'Normalize volume'}
-                description={isNy ? 'Sungani phokoso lofanana pa nyimbo zonse' : 'Keep volume steady across tracks using live audio compression'}
+                label={'Normalize volume'}
+                description={'Keep volume steady across tracks using live audio compression'}
                 checked={userSettings.playback.normalizeVolume}
                 onChange={(v) => updateUserSettings({ playback: { normalizeVolume: v } })}
               />
               <ToggleRow
-                label={isNy ? 'Pitilizani kuliza nyimbo zofanana' : 'Autoplay similar tracks'}
-                description={isNy ? 'Nyimbo zina zizilira mndandanda ukatha' : 'Keep music playing when your queue ends'}
+                label={'Autoplay similar tracks'}
+                description={'Keep music playing when your queue ends'}
                 checked={userSettings.playback.autoplaySimilar}
                 onChange={(v) => updateUserSettings({ playback: { autoplaySimilar: v } })}
               />
               <ToggleRow
-                label={isNy ? 'Phokoso limodzi (Mono)' : 'Mono audio'}
-                description={isNy ? 'Phatikizani makutu onse awiri kukhala njira imodzi' : 'Combine left and right channels into one signal'}
+                label={'Mono audio'}
+                description={'Combine left and right channels into one signal'}
                 checked={userSettings.playback.monoAudio}
                 onChange={(v) => updateUserSettings({ playback: { monoAudio: v } })}
               />
               <ToggleRow
-                label={isNy ? 'Onetsani mawu a nyimbo ngati alipo' : 'Show lyrics when available'}
-                description={isNy ? 'Onetsani mawu a nyimbo mu choleretsa' : 'Display track lyrics in the player drawer'}
+                label={'Show lyrics when available'}
+                description={'Display track lyrics in the player drawer'}
                 checked={userSettings.playback.showLyrics}
                 onChange={(v) => updateUserSettings({ playback: { showLyrics: v } })}
               />
@@ -1844,29 +1745,27 @@ export const AccountView: React.FC = () => {
           icon={HardDrive}
           title={t('data_storage')}
           subtitle={
-            isNy
-              ? `Zotsitsidwa ${formatBytes(offlineStats.totalBytes)} · Kusunga deta ndi ma bando`
-              : `${formatBytes(offlineStats.totalBytes)} downloaded · Data saver & bundle controls`
+            `${formatBytes(offlineStats.totalBytes)} downloaded · Data saver & bundle controls`
           }
           isOpen={openSection === 'storage'}
           onToggle={() => setOpenSection(openSection === 'storage' ? '' : 'storage')}
         >
           <div className="space-y-3">
             <ToggleRow
-              label={isNy ? 'Kusunga Deta (Data Saver · 96 kbps)' : 'Data Saver (96 kbps)'}
-              description={isNy ? 'Kumachepetsa kugwiritsa ntchito ma bando (~0.6 MB/mphindi)' : 'Reduces streaming audio bitrate to 96 kbps (~0.6 MB/min) and limits background preloading'}
+              label={'Data Saver (96 kbps)'}
+              description={'Reduces streaming audio bitrate to 96 kbps (~0.6 MB/min) and limits background preloading'}
               checked={userSettings.dataSaver.enabled}
               onChange={(v) => setAudioQuality(v ? 'saver' : 'auto')}
             />
             <ToggleRow
-              label={isNy ? 'Mverani pa Wi-Fi yokha' : 'Stream over Wi-Fi only'}
-              description={isNy ? 'Pewani kugwiritsa ntchito deta ya pafoni pomvera' : 'Avoid mobile data while streaming'}
+              label={'Stream over Wi-Fi only'}
+              description={'Avoid mobile data while streaming'}
               checked={userSettings.dataSaver.streamWifiOnly}
               onChange={(v) => updateUserSettings({ dataSaver: { streamWifiOnly: v } })}
             />
             <ToggleRow
-              label={isNy ? 'Tsitsani pa Wi-Fi yokha' : 'Download over Wi-Fi only'}
-              description={isNy ? 'Dikirani Wi-Fi musanasunge nyimbo pafoni' : 'Wait for Wi-Fi before saving tracks offline'}
+              label={'Download over Wi-Fi only'}
+              description={'Wait for Wi-Fi before saving tracks offline'}
               checked={userSettings.dataSaver.downloadWifiOnly}
               onChange={(v) => updateUserSettings({ dataSaver: { downloadWifiOnly: v } })}
             />
@@ -1874,7 +1773,7 @@ export const AccountView: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  {isNy ? 'Deta yomwe yagwiritsidwa mwezi uno' : 'Estimated data used this month'}
+                  {'Estimated data used this month'}
                 </div>
                 <div className="text-base font-bold text-[var(--text)] mt-0.5 tabular-nums">
                   {formatBytes(userSettings.dataSaver.estimatedDataUsedBytesThisMonth)}
@@ -1883,7 +1782,7 @@ export const AccountView: React.FC = () => {
               <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-between">
                 <div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    {isNy ? 'Malo osungira pafoni' : 'Offline storage'}
+                    {'Offline storage'}
                   </div>
                   <div className="text-base font-bold text-[var(--text)] mt-0.5 tabular-nums">
                     {formatBytes(offlineStats.totalBytes)} ({offlineStats.count})
@@ -1897,7 +1796,7 @@ export const AccountView: React.FC = () => {
                   }}
                   className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer"
                 >
-                  {isNy ? 'Yang\'anirani' : 'Manage'}
+                  {'Manage'}
                 </button>
               </div>
             </div>
@@ -1910,9 +1809,7 @@ export const AccountView: React.FC = () => {
           icon={Bell}
           title={t('notifications')}
           subtitle={
-            isNy
-              ? 'Sankhani zidziwitso zomwe zifika mu pulogalamu ndi pafoni'
-              : 'Choose what updates arrive in the app and by browser push'
+            'Choose what updates arrive in the app and by browser push'
           }
           isOpen={openSection === 'notifications'}
           onToggle={() => setOpenSection(openSection === 'notifications' ? '' : 'notifications')}
@@ -1922,12 +1819,10 @@ export const AccountView: React.FC = () => {
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
                   <Volume2 className="w-4 h-4 text-[var(--accent-text)]" />
-                  <span>{isNy ? 'Phokoso la zidziwitso panthawi yake' : 'Real-time notification sound'}</span>
+                  <span>{'Real-time notification sound'}</span>
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {isNy
-                    ? 'Lizani belu nthawi yomweyo mukakhala mu pulogalamu pakakhala nyimbo zatsopano kapena zosintha.'
-                    : 'Play an instant chime inside the installed app for artist releases & administration updates.'}
+                  {'Play an instant chime inside the installed app for artist releases & administration updates.'}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -1937,15 +1832,15 @@ export const AccountView: React.FC = () => {
                     void playNotificationSound('artist').then((played) => {
                       showNotice(
                         played
-                          ? isNy ? 'Phokoso la chidziwitso lalira.' : 'Notification chime played.'
-                          : isNy ? 'Dinani penapake kaye kuti mutsegule phokoso.' : 'Tap anywhere in the app first to unlock audio playback.',
+                          ? 'Notification chime played.'
+                          : 'Tap anywhere in the app first to unlock audio playback.',
                         played ? 'ok' : 'err'
                       );
                     });
                   }}
                   className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer"
                 >
-                  {isNy ? 'Yesani Phokoso' : 'Test Sound'}
+                  {'Test Sound'}
                 </button>
                 <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-[var(--text)] px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
                   <input
@@ -1958,8 +1853,8 @@ export const AccountView: React.FC = () => {
                   />
                   <span>
                     {userSettings.notifications.soundEnabled !== false
-                      ? isNy ? 'Yoyatsidwa' : 'On'
-                      : isNy ? 'Yozimitsidwa' : 'Muted'}
+                      ? 'On'
+                      : 'Muted'}
                   </span>
                 </label>
               </div>
@@ -1995,15 +1890,13 @@ export const AccountView: React.FC = () => {
                           : fcmStatus === 'denied'
                           ? t('fcm_push_blocked', 'Blocked in browser')
                           : fcmStatus === 'unsupported'
-                          ? isNy ? 'Sichigwira pa browser iyi' : 'Not supported'
-                          : isNy ? 'Sizinayatsidwe' : 'Not enabled'}
+                          ? 'Not supported'
+                          : 'Not enabled'}
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                       {fcmError
                         ? fcmError
-                        : isNy
-                        ? 'Landirani zikumbutso za m’mawa mpaka usiku ndi nyimbo zatsopano pa lock screen yanu nthawi zonse pamene muli ndi intaneti — ngakhale pulogalamu ndi Chrome zitatsekedwa.'
                         : 'Receive morning-to-night music reminders and new release alerts anytime you have internet — even when LOWERVIBE and Chrome are completely closed.'}
                     </p>
                   </div>
@@ -2019,23 +1912,21 @@ export const AccountView: React.FC = () => {
                             const res = await enablePushNotifications();
                             showNotice(
                               res.ok
-                                ? isNy ? 'Chizindikiro cha push chakonzedwanso.' : 'Push token refreshed.'
+                                ? 'Push token refreshed.'
                                 : res.error || 'Could not refresh push token.',
                               res.ok ? 'ok' : 'err'
                             );
                           }}
                           className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer min-h-[38px]"
                         >
-                          {isNy ? 'Konzerani' : 'Sync'}
+                          {'Sync'}
                         </button>
                         <button
                           type="button"
                           onClick={async () => {
                             await disablePushNotifications();
                             showNotice(
-                              isNy
-                                ? 'Mauthenga a pa screen aimitsidwa pa foni iyi.'
-                                : 'Lock-screen push paused on this device.'
+                              'Lock-screen push paused on this device.'
                             );
                           }}
                           className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--danger)] text-xs font-semibold text-[var(--danger)] cursor-pointer min-h-[38px]"
@@ -2077,15 +1968,11 @@ export const AccountView: React.FC = () => {
               <div className="flex items-center gap-2 text-xs font-bold text-[var(--text)]">
                 <Shield className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                 <span>
-                  {isNy
-                    ? 'Zidziwitso zofunikira za akaunti ndi chitetezo (Zimakhala zoyatsidwa nthawi zonse)'
-                    : 'Essential account, security & upload alerts (Always enabled)'}
+                  {'Essential account, security & upload alerts (Always enabled)'}
                 </span>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {isNy
-                  ? 'Zidziwitso za chitetezo, kukonza nsanja, kupambana kapena kulephera kwa kukweza nyimbo, ndi zisankho za pempho la woimba sizimitsidwa.'
-                  : 'Security warnings, upload processing status, artist application decisions, and critical maintenance notices stay active to protect your account.'}
+                {'Security warnings, upload processing status, artist application decisions, and critical maintenance notices stay active to protect your account.'}
               </p>
             </div>
 
@@ -2102,32 +1989,32 @@ export const AccountView: React.FC = () => {
             <div className="space-y-2">
               {[
                 {
-                  title: isNy ? 'Nyimbo zatsopano za oimba omwe mumawatsatira' : 'New releases from followed artists',
+                  title: 'New releases from followed artists',
                   inApp: 'newReleasesInApp' as const,
                   push: 'newReleasesPush' as const,
                 },
                 {
-                  title: isNy ? 'Okonda nyimbo & otsatira atsopano' : 'Likes & new followers',
+                  title: 'Likes & new followers',
                   inApp: 'likesFollowsInApp' as const,
                   push: 'likesFollowsPush' as const,
                 },
                 {
-                  title: isNy ? 'Zosintha za mindandanda' : 'Playlist updates',
+                  title: 'Playlist updates',
                   inApp: 'playlistUpdatesInApp' as const,
                   push: 'playlistUpdatesPush' as const,
                 },
                 {
-                  title: isNy ? 'Chidule cha mlungu ndi mlungu' : 'Weekly listening recap',
+                  title: 'Weekly listening recap',
                   inApp: 'weeklyRecapInApp' as const,
                   push: 'weeklyRecapPush' as const,
                 },
                 {
-                  title: isNy ? 'Malipiro a woimba & kutenga ndalama' : 'Artist monetization & payout updates',
+                  title: 'Artist monetization & payout updates',
                   inApp: 'payoutUpdatesInApp' as const,
                   push: 'payoutUpdatesPush' as const,
                 },
                 {
-                  title: isNy ? 'Nkhani za nsanja & malangizo' : 'Platform news & tips',
+                  title: 'Platform news & tips',
                   inApp: 'productNewsInApp' as const,
                   push: 'productNewsPush' as const,
                 },
@@ -2145,7 +2032,7 @@ export const AccountView: React.FC = () => {
                         onChange={(e) => updateUserSettings({ notifications: { [row.inApp]: e.target.checked } })}
                         className="accent-[var(--accent)]"
                       />
-                      <span>{isNy ? 'M\'pulogalamu' : 'In-App'}</span>
+                      <span>{'In-App'}</span>
                     </label>
                     <label className="flex items-center gap-1.5 cursor-pointer text-[var(--text-muted)]">
                       <input
@@ -2154,7 +2041,7 @@ export const AccountView: React.FC = () => {
                         onChange={(e) => handleRequestPushPermission(row.push, e.target.checked)}
                         className="accent-[var(--accent)]"
                       />
-                      <span>{isNy ? 'Pafoni' : 'Push'}</span>
+                      <span>{'Push'}</span>
                     </label>
                   </div>
                 </div>
@@ -2170,35 +2057,33 @@ export const AccountView: React.FC = () => {
           icon={Shield}
           title={t('privacy_safety')}
           subtitle={
-            isNy
-              ? 'Maonekedwe a mbiri, zomwe mumamvera ndi kutenga deta yanu'
-              : 'Profile visibility, listening activity, and personal data export'
+            'Profile visibility, listening activity, and personal data export'
           }
           isOpen={openSection === 'privacy'}
           onToggle={() => setOpenSection(openSection === 'privacy' ? '' : 'privacy')}
         >
           <div className="space-y-3">
             <ToggleRow
-              label={isNy ? 'Mbiri ya aliyense' : 'Public profile'}
-              description={isNy ? 'Lolani ena kuwona mbiri yanu ndi tsamba la woimba' : 'Let others discover your profile and creator page'}
+              label={'Public profile'}
+              description={'Let others discover your profile and creator page'}
               checked={userSettings.privacy.publicProfile}
               onChange={(v) => updateUserSettings({ privacy: { publicProfile: v } })}
             />
             <ToggleRow
-              label={isNy ? 'Onetsani zomwe mukumvera' : 'Show listening activity'}
-              description={isNy ? 'Lolani oimba omwe mumatsatira awone chiwerengero chanu' : 'Allow followed creators to see aggregated play counts'}
+              label={'Show listening activity'}
+              description={'Allow followed creators to see aggregated play counts'}
               checked={userSettings.privacy.showListeningActivity}
               onChange={(v) => updateUserSettings({ privacy: { showListeningActivity: v } })}
             />
             <ToggleRow
-              label={isNy ? 'Onetsani mindandanda kwa aliyense' : 'Show playlists publicly'}
-              description={isNy ? 'Onetsani mindandanda yanu ya aliyense pa Kusaka ndi Fufuzani' : 'Display your public playlists in Search and Discover'}
+              label={'Show playlists publicly'}
+              description={'Display your public playlists in Search and Discover'}
               checked={userSettings.privacy.showPlaylistsPublicly}
               onChange={(v) => updateUserSettings({ privacy: { showPlaylistsPublicly: v } })}
             />
             <ToggleRow
-              label={isNy ? 'Bisani nyimbo za mawu achipongwe' : 'Hide explicit content'}
-              description={isNy ? 'Dumphani nyimbo zolembedwa kuti zili ndi mawu oopsa' : 'Skip or blur tracks marked explicit'}
+              label={'Hide explicit content'}
+              description={'Skip or blur tracks marked explicit'}
               checked={userSettings.privacy.explicitContentFilter}
               onChange={(v) => updateUserSettings({ privacy: { explicitContentFilter: v } })}
             />
@@ -2210,7 +2095,7 @@ export const AccountView: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Tsitsani deta yanga' : 'Download my account data'}</span>
+                <span>{'Download my account data'}</span>
               </button>
 
               {!confirmClearHistory ? (
@@ -2219,23 +2104,23 @@ export const AccountView: React.FC = () => {
                   onClick={() => setConfirmClearHistory(true)}
                   className="px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                 >
-                  {isNy ? 'Fufutani mbiri ya zomveredwa' : 'Clear listening history'}
+                  {'Clear listening history'}
                 </button>
               ) : (
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--danger)]/40">
                   <span className="text-xs text-[var(--text)]">
-                    {isNy ? `Fufutani zinthu ${playHistory.length}?` : `Clear ${playHistory.length} items?`}
+                    {`Clear ${playHistory.length} items?`}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       clearHistory();
                       setConfirmClearHistory(false);
-                      showNotice(isNy ? 'Mbiri ya zomveredwa yafufutidwa.' : 'Listening history cleared.');
+                      showNotice('Listening history cleared.');
                     }}
                     className="px-2.5 py-1 rounded-lg bg-[var(--danger)] text-white text-xs font-bold cursor-pointer"
                   >
-                    {isNy ? 'Inde, fufutani' : 'Yes, clear'}
+                    {'Yes, clear'}
                   </button>
                   <button
                     type="button"
@@ -2256,9 +2141,7 @@ export const AccountView: React.FC = () => {
           icon={Palette}
           title={t('appearance_language')}
           subtitle={
-            isNy
-              ? 'Mtundu wa tsamba (Makina / Kuwala / Mdima), chilankhulo ndi kachulukidwe'
-              : 'Theme (System / Light / Dark), language, and layout density'
+            'Theme (System / Light / Dark), language, and layout density'
           }
           isOpen={openSection === 'appearance'}
           onToggle={() => setOpenSection(openSection === 'appearance' ? '' : 'appearance')}
@@ -2266,13 +2149,13 @@ export const AccountView: React.FC = () => {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Maonekedwe a tsamba' : 'Theme appearance'}
+                {'Theme appearance'}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'system' as const, label: isNy ? 'Makina' : 'System', icon: Monitor },
-                  { id: 'light' as const, label: isNy ? 'Kuwala' : 'Light', icon: Sun },
-                  { id: 'dark' as const, label: isNy ? 'Mdima' : 'Dark', icon: Moon },
+                  { id: 'system' as const, label: 'System', icon: Monitor },
+                  { id: 'light' as const, label: 'Light', icon: Sun },
+                  { id: 'dark' as const, label: 'Dark', icon: Moon },
                 ].map((opt) => {
                   const Icon = opt.icon;
                   const active = themeMode === opt.id;
@@ -2299,39 +2182,13 @@ export const AccountView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[var(--text)]">{t('language')}</label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { id: 'en' as const, label: 'English' },
-                  { id: 'ny' as const, label: 'Chichewa' },
-                ].map((l) => (
-                  <button
-                    key={l.id}
-                    type="button"
-                    onClick={() => {
-                      setLanguage(l.id);
-                      updateUserSettings({ appearance: { language: l.id } });
-                    }}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
-                      language === l.id
-                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)] border-transparent font-bold'
-                        : 'bg-[var(--surface-2)] text-[var(--text)] border-[var(--border)]'
-                    }`}
-                  >
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
               <label className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Makulidwe a makadi' : 'Card density'}
+                {'Card density'}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: 'comfortable' as const, label: isNy ? 'Otambasuka' : 'Comfortable' },
-                  { id: 'compact' as const, label: isNy ? 'Ochepa malo' : 'Compact' },
+                  { id: 'comfortable' as const, label: 'Comfortable' },
+                  { id: 'compact' as const, label: 'Compact' },
                 ].map((d) => (
                   <button
                     key={d.id}
@@ -2379,7 +2236,7 @@ export const AccountView: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs sm:text-sm font-bold text-[var(--text)]">
-                        {isNy ? 'Kupulumutsa Batire' : 'Battery Saver'}
+                        {'Battery Saver'}
                       </span>
                       <span
                         className={`text-[11px] font-mono font-semibold ${
@@ -2387,14 +2244,12 @@ export const AccountView: React.FC = () => {
                         }`}
                       >
                         {batterySaver.active
-                          ? isNy ? '· Yogwira ntchito' : '· Active'
-                          : isNy ? '· Yachibadwa' : '· Standard'}
+                          ? '· Active'
+                          : '· Standard'}
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--text-muted)] leading-relaxed mt-0.5">
-                      {isNy
-                        ? 'Imachepetsa kusintha kwa chinsalu (1Hz pa nyimbo), imayimitsa visualizer, ndi kuzimitsa makanema osafunikira batire ikatsika.'
-                        : 'Reduces UI refresh rates (1Hz player updates, pauses audio canvas visualizers) and disables non-essential animations when battery is low.'}
+                      {'Reduces UI refresh rates (1Hz player updates, pauses audio canvas visualizers) and disables non-essential animations when battery is low.'}
                     </p>
                   </div>
                 </div>
@@ -2407,19 +2262,19 @@ export const AccountView: React.FC = () => {
                     {Math.round(batterySaver.level * 100)}%
                     {' · '}
                     {batterySaver.charging
-                      ? isNy ? 'Ikuchajidwa' : 'Charging'
+                      ? 'Charging'
                       : batterySaver.isLowBattery
-                      ? isNy ? 'Batire yatsika (≤20%)' : 'Low power (≤20%)'
-                      : isNy ? 'Ikugwiritsa batire' : 'On battery'}
+                      ? 'Low power (≤20%)'
+                      : 'On battery'}
                   </span>
                 </div>
               )}
 
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'auto' as const, label: isNy ? 'Yokha (≤20%)' : 'Auto (≤20%)' },
-                  { id: 'on' as const, label: isNy ? 'Yoyatsidwa' : 'Always On' },
-                  { id: 'off' as const, label: isNy ? 'Yozimitsidwa' : 'Off' },
+                  { id: 'auto' as const, label: 'Auto (≤20%)' },
+                  { id: 'on' as const, label: 'Always On' },
+                  { id: 'off' as const, label: 'Off' },
                 ].map((opt) => {
                   const selected = (userSettings.appearance.batterySaverMode || batterySaver.mode) === opt.id;
                   return (
@@ -2431,15 +2286,9 @@ export const AccountView: React.FC = () => {
                         updateUserSettings({ appearance: { batterySaverMode: opt.id } });
                         showNotice(
                           opt.id === 'on'
-                            ? isNy
-                              ? 'Kupulumutsa batire kwayatsidwa'
-                              : 'Battery Saver enabled — animations & UI refresh reduced.'
+                            ? 'Battery Saver enabled — animations & UI refresh reduced.'
                             : opt.id === 'off'
-                            ? isNy
-                              ? 'Kupulumutsa batire kwazimitsidwa'
-                              : 'Battery Saver turned off.'
-                            : isNy
-                            ? 'Kupulumutsa batire kumadziyatsa pa ≤20%'
+                            ? 'Battery Saver turned off.'
                             : 'Battery Saver set to Auto on low battery (≤20%).'
                         );
                       }}
@@ -2464,9 +2313,7 @@ export const AccountView: React.FC = () => {
           icon={Music}
           title={t('creator_tools')}
           subtitle={
-            isNy
-              ? 'Kwezani nyimbo zanu, onani ziwerengero ndi kutenga ndalama'
-              : 'Upload your songs, check analytics, and manage monetization'
+            'Upload your songs, check analytics, and manage monetization'
           }
           isOpen={openSection === 'creator'}
           onToggle={() => setOpenSection(openSection === 'creator' ? '' : 'creator')}
@@ -2477,9 +2324,7 @@ export const AccountView: React.FC = () => {
                 <div>
                   <div className="text-xs font-bold text-[var(--text)]">{t('artist_creator')}</div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    {isNy
-                      ? 'Kwezani nyimbo, onani ziwerengero zenizeni ndi kuyang\'anira malipiro.'
-                      : 'Upload tracks, review real stats, and manage your payouts.'}
+                    {'Upload tracks, review real stats, and manage your payouts.'}
                   </div>
                 </div>
                 <button
@@ -2495,17 +2340,13 @@ export const AccountView: React.FC = () => {
                 <div>
                   <div className="text-xs font-bold text-[var(--text)]">
                     {currentUser.applicationStatus === 'pending'
-                      ? isNy ? 'Pempho lanu la woimba likuyang\'aniridwa' : 'Artist application under review'
-                      : isNy ? 'Mwakonzeka kutulutsa nyimbo?' : 'Ready to release music?'}
+                      ? 'Artist application under review'
+                      : 'Ready to release music?'}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
                     {currentUser.applicationStatus === 'pending'
-                      ? isNy
-                        ? 'Pempho lanu lili m\'ndandanda woyang\'anira. Onani mmene lilili mu Situdiyo.'
-                        : 'Your creator request is queued for review. View your status in Artist Creator.'
-                      : isNy
-                        ? 'Tumizani zambiri zanu kuti mutsegule Situdiyo ya Woimba ndi kukweza nyimbo.'
-                        : 'Submit your artist details to unlock Artist Creator and upload music.'}
+                      ? 'Your creator request is queued for review. View your status in Artist Creator.'
+                      : 'Submit your artist details to unlock Artist Creator and upload music.'}
                   </div>
                 </div>
                 <button
@@ -2514,8 +2355,8 @@ export const AccountView: React.FC = () => {
                   className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer self-start sm:self-auto"
                 >
                   {currentUser.applicationStatus === 'pending'
-                    ? isNy ? 'Onani tsamba lodikira' : 'View wait page'
-                    : isNy ? 'Lembani ngati woimba' : 'Apply as artist'}
+                    ? 'View wait page'
+                    : 'Apply as artist'}
                 </button>
               </div>
             )}
@@ -2528,9 +2369,7 @@ export const AccountView: React.FC = () => {
           icon={HelpCircle}
           title={t('support_about')}
           subtitle={
-            isNy
-              ? 'Malo a thandizo, lumikizanani nafe, malamulo ndi zambiri za pulogalamu'
-              : 'Help center, contact support, legal policies, and app info'
+            'Help center, contact support, legal policies, and app info'
           }
           isOpen={openSection === 'support'}
           onToggle={() => setOpenSection(openSection === 'support' ? '' : 'support')}
@@ -2543,7 +2382,7 @@ export const AccountView: React.FC = () => {
             >
               <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-[var(--accent-text)]" />
-                {isNy ? 'Malo a Thandizo' : 'Help Center'}
+                {'Help Center'}
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
@@ -2555,7 +2394,7 @@ export const AccountView: React.FC = () => {
             >
               <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-[var(--accent-text)]" />
-                {isNy ? 'Lumikizanani ndi Thandizo' : 'Contact support'}
+                {'Contact support'}
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
@@ -2567,7 +2406,7 @@ export const AccountView: React.FC = () => {
             >
               <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                 <Bug className="w-4 h-4 text-[var(--accent-text)]" />
-                {isNy ? 'Nenani za vuto' : 'Report a bug'}
+                {'Report a bug'}
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
@@ -2579,7 +2418,7 @@ export const AccountView: React.FC = () => {
             >
               <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                 <Star className="w-4 h-4 text-[var(--accent-text)]" />
-                {isNy ? 'Perekani ndemanga pa LOWERVIBE' : 'Rate LOWERVIBE'}
+                {'Rate LOWERVIBE'}
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
@@ -2617,7 +2456,7 @@ export const AccountView: React.FC = () => {
               className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between"
             >
               <span className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Zilolezo za pulogalamu' : 'Open-source licenses'}
+                {'Open-source licenses'}
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
@@ -2630,9 +2469,7 @@ export const AccountView: React.FC = () => {
               >
                 <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
-                  {isNy
-                    ? `Fufuzani Zosintha za APK (v${getInstalledNativeAppVersionName() || CURRENT_WEB_RELEASE_VERSION_NAME})`
-                    : `Check for App Update (v${getInstalledNativeAppVersionName() || CURRENT_WEB_RELEASE_VERSION_NAME})`}
+                  {`Check for App Update (v${getInstalledNativeAppVersionName() || CURRENT_WEB_RELEASE_VERSION_NAME})`}
                 </span>
                 <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
               </button>
@@ -2644,9 +2481,7 @@ export const AccountView: React.FC = () => {
               >
                 <span className="text-xs font-semibold text-[var(--text)] flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
-                  {isNy
-                    ? 'Tsitsani LOWERVIBE V.2 Android APK (Fayilo Yeniyeni)'
-                    : 'Download LOWERVIBE V.2 Android APK'}
+                  {'Download LOWERVIBE V.2 Android APK'}
                 </span>
                 <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
               </button>
@@ -2658,7 +2493,7 @@ export const AccountView: React.FC = () => {
               className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-left hover:border-[var(--border-strong)] transition cursor-pointer flex items-center justify-between"
             >
               <span className="text-xs font-semibold text-[var(--text)]">
-                {isNy ? 'Malangizo a Zosintha Zatsopano' : "What's New Guide"}
+                {"What's New Guide"}
               </span>
               <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
             </button>
@@ -2676,12 +2511,10 @@ export const AccountView: React.FC = () => {
           <div className="space-y-1">
             <h2 className="text-base font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
               <MapPin className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Malo & Chikumbutso' : 'Location & Offline Reminder'}</span>
+              <span>{'Location & Offline Reminder'}</span>
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              {isNy
-                ? 'Sinthani malo anu enieni ndi chikumbutso chamnyimbo chopanda intaneti.'
-                : 'Keep your real region accurate and set offline listening reminders.'}
+              {'Keep your real region accurate and set offline listening reminders.'}
             </p>
           </div>
           <button
@@ -2698,14 +2531,12 @@ export const AccountView: React.FC = () => {
                   setDetectedLoc(res);
                   if (res.country && res.country !== 'Global') setSelectedCountry(res.country);
                   showNotice(
-                    isNy ? `Malo apezeka: ${res.displayLabel}` : `Location detected: ${res.displayLabel}`,
+                    `Location detected: ${res.displayLabel}`,
                     'ok'
                   );
                 } else {
                   showNotice(
-                    isNy
-                      ? 'Onani GPS ndi chilolezo cha malo pa chipangizo chanu.'
-                      : 'Enable location permission to detect your city and country.',
+                    'Enable location permission to detect your city and country.',
                     'ok'
                   );
                 }
@@ -2716,14 +2547,14 @@ export const AccountView: React.FC = () => {
             className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 shrink-0"
           >
             <MapPin className={`w-3.5 h-3.5 ${locBusy ? 'animate-pulse' : ''}`} />
-            <span>{locBusy ? (isNy ? 'Ikufufuza...' : 'Detecting...') : (isNy ? 'Pezani Malo Anga' : 'Detect My Location')}</span>
+            <span>{locBusy ? ('Detecting...') : ('Detect My Location')}</span>
           </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
             <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
-              {isNy ? 'Malo Opezeka' : 'Detected Location'}
+              {'Detected Location'}
             </div>
             <div className="text-sm font-bold text-[var(--text)]">
               {detectedLoc?.displayLabel || editCountry || 'Not detected yet'}
@@ -2738,7 +2569,7 @@ export const AccountView: React.FC = () => {
           <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                {isNy ? 'Chikumbutso cha Offline' : 'Offline Listening Reminder'}
+                {'Offline Listening Reminder'}
               </div>
               <button
                 type="button"
@@ -2762,7 +2593,7 @@ export const AccountView: React.FC = () => {
                     : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)]'
                 }`}
               >
-                {reminderEnabled ? (isNy ? 'Yayatsidwa' : 'On') : (isNy ? 'Yazimitsidwa' : 'Off')}
+                {reminderEnabled ? ('On') : ('Off')}
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -2777,9 +2608,7 @@ export const AccountView: React.FC = () => {
                       scheduleNativeOfflineReminder(hrs);
                     }
                     showNotice(
-                      isNy
-                        ? `Chikumbutso chidzafika pambuyo pa maola ${hrs}.`
-                        : `Reminder set for ${hrs} hours of inactivity.`,
+                      `Reminder set for ${hrs} hours of inactivity.`,
                       'ok'
                     );
                   }}
@@ -2806,9 +2635,7 @@ export const AccountView: React.FC = () => {
               LOWERVIBE Media House
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-2xl leading-relaxed">
-              {isNy
-                ? 'Nsanja Boma, Malawi — Nsanja ya nyimbo za oimba odziyimira okha mu Africa, yomwe imapereka nyimbo zapamwamba, kusunga nyimbo popanda intaneti, ndi malipiro ooneka bwino.'
-                : 'Built in Nsanje Boma, Malawi for independent artists across Africa — verified streaming, offline playback caching, real analytics, and transparent creator payouts.'}
+              {'Built in Nsanje Boma, Malawi for independent artists across Africa — verified streaming, offline playback caching, real analytics, and transparent creator payouts.'}
             </p>
           </div>
 
@@ -2819,7 +2646,7 @@ export const AccountView: React.FC = () => {
               className="min-h-[44px] px-4 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>{isNy ? 'Zambiri za Kampani' : 'About Company'}</span>
+              <span>{'About Company'}</span>
             </button>
             <button
               type="button"
@@ -2836,7 +2663,7 @@ export const AccountView: React.FC = () => {
             <MapPin className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
             <div>
               <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                {isNy ? 'Likulu' : 'Headquarters'}
+                {'Headquarters'}
               </div>
               <div className="font-semibold text-[var(--text)] mt-0.5">
                 {LEGAL_CONFIG.physicalAddress}
@@ -2848,7 +2675,7 @@ export const AccountView: React.FC = () => {
             <Disc3 className="w-4 h-4 text-[var(--violet)] shrink-0 mt-0.5" />
             <div>
               <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                {isNy ? 'Mbiri ya Nyimbo' : 'Platform Catalog'}
+                {'Platform Catalog'}
               </div>
               <div className="font-semibold text-[var(--text)] tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
                 <CatalogRuntimeBadge
@@ -2856,7 +2683,7 @@ export const AccountView: React.FC = () => {
                   totalSeconds={sumTracksDurationSeconds(tracks.filter((tr) => !tr.isDraft))}
                 />
                 <span aria-hidden="true">·</span>
-                <span>{artists.length} {isNy ? 'oimba' : 'artists'}</span>
+                <span>{artists.length} {'artists'}</span>
               </div>
             </div>
           </div>
@@ -2865,7 +2692,7 @@ export const AccountView: React.FC = () => {
             <Mail className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
             <div>
               <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                {isNy ? 'Imelo ya Kampani' : 'Official Contact'}
+                {'Official Contact'}
               </div>
               <div className="font-mono font-semibold text-[var(--text)] truncate mt-0.5">
                 {LEGAL_CONFIG.supportEmail}
@@ -2877,16 +2704,16 @@ export const AccountView: React.FC = () => {
 
       {/* MANAGE DOWNLOADS MODAL */}
       {isManageDownloadsOpen && (
-        <ModalShell title={isNy ? 'Nyimbo Zopanda Intaneti' : 'Offline Downloads'} onClose={() => setIsManageDownloadsOpen(false)}>
+        <ModalShell title={'Offline Downloads'} onClose={() => setIsManageDownloadsOpen(false)}>
           <div className="space-y-4">
             <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-              <span>{isNy ? `Mafayilo ${offlineStats.count} osungidwa` : `${offlineStats.count} cached file(s)`}</span>
+              <span>{`${offlineStats.count} cached file(s)`}</span>
               <span className="font-mono font-bold text-[var(--text)]">{formatBytes(offlineStats.totalBytes)}</span>
             </div>
 
             {offlineStats.entries.length === 0 ? (
               <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-                {isNy ? 'Palibe nyimbo zotsitsidwa pa foni pakadali pano.' : 'No songs downloaded to device storage yet.'}
+                {'No songs downloaded to device storage yet.'}
               </div>
             ) : (
               <div className="space-y-2 max-h-72 overflow-y-auto">
@@ -2922,7 +2749,7 @@ export const AccountView: React.FC = () => {
                           await refreshCacheStats();
                         }}
                         className="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                        title={isNy ? 'Chotsani pafoni' : 'Remove from offline cache'}
+                        title={'Remove from offline cache'}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2940,7 +2767,7 @@ export const AccountView: React.FC = () => {
                     onClick={() => setConfirmClearCache(true)}
                     className="px-4 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--danger)] cursor-pointer"
                   >
-                    {isNy ? 'Fufutani zonse zopanda intaneti' : 'Clear all offline files'}
+                    {'Clear all offline files'}
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -2957,11 +2784,11 @@ export const AccountView: React.FC = () => {
                         await clearOfflineCache();
                         await refreshCacheStats();
                         setConfirmClearCache(false);
-                        showNotice(isNy ? 'Zosungidwa pafoni zafufutidwa.' : 'Offline storage cleared.');
+                        showNotice('Offline storage cleared.');
                       }}
                       className="px-4 py-1.5 rounded-xl bg-[var(--danger)] text-white text-xs font-bold cursor-pointer"
                     >
-                      {isNy ? 'Tsimikizirani kufufuta' : 'Confirm clear'}
+                      {'Confirm clear'}
                     </button>
                   </div>
                 )}
@@ -2973,15 +2800,10 @@ export const AccountView: React.FC = () => {
 
       {/* DELETE ACCOUNT CONFIRM MODAL */}
       {isDeleteModalOpen && (
-        <ModalShell title={isNy ? 'Fufutani akaunti' : 'Delete account'} onClose={() => setIsDeleteModalOpen(false)}>
+        <ModalShell title={'Delete account'} onClose={() => setIsDeleteModalOpen(false)}>
           <div className="space-y-4">
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              {isNy ? (
-                <>
-                  Izi zichotsa mbiri yanu, zokonda ndi mindandanda yanu kotheratu. Lembani{' '}
-                  <strong className="text-[var(--text)]">DELETE</strong> pansipa kuti mutsimikizire.
-                </>
-              ) : (
+              {(
                 <>
                   This removes your profile, settings, and playlists permanently. Type{' '}
                   <strong className="text-[var(--text)]">DELETE</strong> below to confirm.
@@ -2990,7 +2812,7 @@ export const AccountView: React.FC = () => {
             </p>
             <input
               type="text"
-              placeholder={isNy ? 'Lembani DELETE' : 'Type DELETE'}
+              placeholder={'Type DELETE'}
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--danger)]"
@@ -3010,8 +2832,8 @@ export const AccountView: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-[var(--danger)] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 {isDeletingAccount
-                  ? isNy ? 'Ikufufuta...' : 'Deleting...'
-                  : isNy ? 'Fufutani kotheratu' : 'Delete permanently'}
+                  ? 'Deleting...'
+                  : 'Delete permanently'}
               </button>
             </div>
           </div>
@@ -3020,13 +2842,13 @@ export const AccountView: React.FC = () => {
 
       {/* HELP CENTER MODAL */}
       {isHelpOpen && (
-        <ModalShell title={isNy ? 'Malo a Thandizo' : 'Help Center'} onClose={() => setIsHelpOpen(false)}>
+        <ModalShell title={'Help Center'} onClose={() => setIsHelpOpen(false)}>
           <div className="space-y-3">
             <div className="relative">
               <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-3" />
               <input
                 type="text"
-                placeholder={isNy ? 'Sakani mafunso...' : 'Search questions...'}
+                placeholder={'Search questions...'}
                 value={helpQuery}
                 onChange={(e) => setHelpQuery(e.target.value)}
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
@@ -3046,23 +2868,23 @@ export const AccountView: React.FC = () => {
 
       {/* CONTACT SUPPORT MODAL */}
       {isSupportOpen && (
-        <ModalShell title={isNy ? 'Lumikizanani ndi Thandizo' : 'Contact Support'} onClose={() => setIsSupportOpen(false)}>
+        <ModalShell title={'Contact Support'} onClose={() => setIsSupportOpen(false)}>
           <form onSubmit={handleSendSupport} className="space-y-3">
             <select
               value={supportCategory}
               onChange={(e) => setSupportCategory(e.target.value as typeof supportCategory)}
               className="w-full px-3 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
             >
-              <option value="account">{isNy ? 'Akaunti & Kulowa' : 'Account & Sign-in'}</option>
-              <option value="playback">{isNy ? 'Kuliza Nyimbo & Kutsitsa' : 'Playback & Downloads'}</option>
-              <option value="uploads">{isNy ? 'Kukweza Nyimbo' : 'Music Uploads'}</option>
-              <option value="payouts">{isNy ? 'Malipiro & Kutenga Ndalama' : 'Payouts & Monetization'}</option>
-              <option value="other">{isNy ? 'Zina' : 'Other'}</option>
+              <option value="account">{'Account & Sign-in'}</option>
+              <option value="playback">{'Playback & Downloads'}</option>
+              <option value="uploads">{'Music Uploads'}</option>
+              <option value="payouts">{'Payouts & Monetization'}</option>
+              <option value="other">{'Other'}</option>
             </select>
             <input
               type="text"
               required
-              placeholder={isNy ? 'Mutu wa nkhani' : 'Subject'}
+              placeholder={'Subject'}
               value={supportSubject}
               onChange={(e) => setSupportSubject(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
@@ -3070,7 +2892,7 @@ export const AccountView: React.FC = () => {
             <textarea
               rows={4}
               required
-              placeholder={isNy ? 'Fotokozani momwe tingakuthandizireni...' : 'Describe how we can help...'}
+              placeholder={'Describe how we can help...'}
               value={supportMessage}
               onChange={(e) => setSupportMessage(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
@@ -3088,7 +2910,7 @@ export const AccountView: React.FC = () => {
                 disabled={isSendingSupport}
                 className="px-5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
               >
-                {isSendingSupport ? (isNy ? 'Ikutumiza...' : 'Sending...') : (isNy ? 'Tumizani uthenga' : 'Send message')}
+                {isSendingSupport ? ('Sending...') : ('Send message')}
               </button>
             </div>
           </form>
@@ -3097,27 +2919,25 @@ export const AccountView: React.FC = () => {
 
       {/* REPORT A BUG MODAL */}
       {isBugOpen && (
-        <ModalShell title={isNy ? 'Nenani za Vuto' : 'Report a Bug'} onClose={() => setIsBugOpen(false)}>
+        <ModalShell title={'Report a Bug'} onClose={() => setIsBugOpen(false)}>
           <form onSubmit={handleSendBugReport} className="space-y-3">
             <input
               type="text"
               required
-              placeholder={isNy ? 'Chalakwika chiyani?' : 'What went wrong?'}
+              placeholder={'What went wrong?'}
               value={bugSummary}
               onChange={(e) => setBugSummary(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
             />
             <textarea
               rows={3}
-              placeholder={isNy ? 'Njira zobwereza vutolo (osakakamizidwa)' : 'Steps to reproduce (optional)'}
+              placeholder={'Steps to reproduce (optional)'}
               value={bugDetails}
               onChange={(e) => setBugDetails(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
             />
             <p className="text-[11px] text-[var(--text-muted)]">
-              {isNy
-                ? 'Zimaphatikizapo zambiri za foni kapena bulawuza kuti tifufuze mwachangu.'
-                : 'Includes basic browser and device context so we can investigate faster.'}
+              {'Includes basic browser and device context so we can investigate faster.'}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -3132,7 +2952,7 @@ export const AccountView: React.FC = () => {
                 disabled={isSendingBug}
                 className="px-5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
               >
-                {isSendingBug ? (isNy ? 'Ikutumiza...' : 'Sending...') : (isNy ? 'Tumizani lipoti' : 'Submit bug')}
+                {isSendingBug ? ('Sending...') : ('Submit bug')}
               </button>
             </div>
           </form>
@@ -3141,10 +2961,10 @@ export const AccountView: React.FC = () => {
 
       {/* OPEN-SOURCE LICENSES MODAL */}
       {isLicensesOpen && (
-        <ModalShell title={isNy ? 'Zilolezo za Pulogalamu' : 'Open-Source Licenses'} onClose={() => setIsLicensesOpen(false)}>
+        <ModalShell title={'Open-Source Licenses'} onClose={() => setIsLicensesOpen(false)}>
           <div className="space-y-2 text-xs text-[var(--text-muted)] max-h-72 overflow-y-auto">
             <p className="font-semibold text-[var(--text)]">
-              {isNy ? 'LOWERVIBE imagwiritsa ntchito zida izi:' : 'LOWERVIBE uses these open-source packages:'}
+              {'LOWERVIBE uses these open-source packages:'}
             </p>
             <ul className="space-y-1.5 list-disc pl-5">
               <li>React &amp; React DOM (MIT License)</li>
@@ -3159,10 +2979,10 @@ export const AccountView: React.FC = () => {
 
       {/* RATE LOWERVIBE MODAL */}
       {isRateOpen && (
-        <ModalShell title={isNy ? 'Perekani Ndemanga pa LOWERVIBE' : 'Rate LOWERVIBE'} onClose={() => setIsRateOpen(false)}>
+        <ModalShell title={'Rate LOWERVIBE'} onClose={() => setIsRateOpen(false)}>
           <div className="space-y-4 text-center">
             <p className="text-xs text-[var(--text-muted)]">
-              {isNy ? 'Kodi mukugwiritsa ntchito bwanji LOWERVIBE pakadali pano?' : 'How is your experience so far?'}
+              {'How is your experience so far?'}
             </p>
             <div className="flex items-center justify-center gap-2">
               {[1, 2, 3, 4, 5].map((star) => (
@@ -3182,7 +3002,7 @@ export const AccountView: React.FC = () => {
             </div>
             <textarea
               rows={2}
-              placeholder={isNy ? 'Ndemanga zanu (osakakamizidwa)...' : 'Optional feedback...'}
+              placeholder={'Optional feedback...'}
               value={ratingFeedback}
               onChange={(e) => setRatingFeedback(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
@@ -3196,16 +3016,16 @@ export const AccountView: React.FC = () => {
                   message: ratingFeedback.trim() || `Rated ${ratingStars} stars`,
                 });
                 if (!res.success) {
-                  showNotice(res.error || (isNy ? 'Sitinathe kutumiza ndemanga.' : 'Could not send feedback.'), 'err');
+                  showNotice(res.error || ('Could not send feedback.'), 'err');
                   return;
                 }
                 setRatingFeedback('');
                 setIsRateOpen(false);
-                showNotice(isNy ? 'Zikomo chifukwa cha ndemanga zanu!' : 'Thank you for your feedback!');
+                showNotice('Thank you for your feedback!');
               }}
               className="w-full py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
             >
-              {isNy ? 'Tumizani ndemanga' : 'Send feedback'}
+              {'Send feedback'}
             </button>
           </div>
         </ModalShell>

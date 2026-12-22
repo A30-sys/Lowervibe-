@@ -15,7 +15,6 @@ import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 export const AuthActionView: React.FC = () => {
   const { searchParams, navigate } = useRouter();
   const { language } = useLanguage();
-  const isNy = language === 'ny';
 
   const mode = (searchParams.get('mode') || '').trim();
   const oobCode = (searchParams.get('oobCode') || '').trim();
@@ -52,9 +51,7 @@ export const AuthActionView: React.FC = () => {
     if (!oobCode || !mode) {
       setStatus('error');
       setError(
-        isNy
-          ? 'Ulalo uwu walephera kapena watha ntchito. Bwezeretsani pempho lanu.'
-          : 'This security link is incomplete or expired. Please request a fresh one.'
+        'This security link is incomplete or expired. Please request a fresh one.'
       );
       return;
     }
@@ -76,9 +73,7 @@ export const AuthActionView: React.FC = () => {
           }
           if (!active) return;
           setMessage(
-            isNy
-              ? 'Imelo yanu yatsimikiziridwa bwino!'
-              : 'Your email address has been verified.'
+            'Your email address has been verified.'
           );
           setStatus('done');
           return;
@@ -99,9 +94,7 @@ export const AuthActionView: React.FC = () => {
           if (!active) return;
           setTargetEmail(updatedEmail);
           setMessage(
-            isNy
-              ? `Imelo yanu yasintha bwino${updatedEmail ? ` kukhala ${updatedEmail}` : ''}.`
-              : `Your account email has been updated${updatedEmail ? ` to ${updatedEmail}` : ''}.`
+            `Your account email has been updated${updatedEmail ? ` to ${updatedEmail}` : ''}.`
           );
           setStatus('done');
           return;
@@ -113,18 +106,14 @@ export const AuthActionView: React.FC = () => {
           if (!active) return;
           setTargetEmail(restoredEmail);
           setMessage(
-            isNy
-              ? `Imelo yanu yakale${restoredEmail ? ` (${restoredEmail})` : ''} yabwezeretsedwa. Tikukulimbikitsani kusintha mawu achinsinsi anu nthawi yomweyo.`
-              : `Your previous email address${restoredEmail ? ` (${restoredEmail})` : ''} has been restored. For safety, reset your password right away.`
+            `Your previous email address${restoredEmail ? ` (${restoredEmail})` : ''} has been restored. For safety, reset your password right away.`
           );
           setStatus('done');
           return;
         }
         setStatus('error');
         setError(
-          isNy
-            ? 'Ntchito iyi ya akaunti siyikuthandizidwa.'
-            : 'Unsupported account action link.'
+          'Unsupported account action link.'
         );
       } catch (err) {
         if (!active) return;
@@ -137,30 +126,26 @@ export const AuthActionView: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [mode, oobCode, isNy]);
+  }, [mode, oobCode]);
 
   const handleConfirmReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (newPassword.length < 8) {
       setError(
-        isNy
-          ? 'Mawu achinsinsi ayenera kukhala ndi zilembo osachepera 8.'
-          : 'Password must be at least 8 characters long.'
+        'Password must be at least 8 characters long.'
       );
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError(isNy ? 'Mawu achinsinsi sakufanana.' : 'Passwords do not match.');
+      setError('Passwords do not match.');
       return;
     }
     setSubmitting(true);
     try {
       await confirmPasswordReset(auth, oobCode, newPassword);
       setMessage(
-        isNy
-          ? 'Mawu achinsinsi atsopano asungidwa bwino! Mutha kulowa tsopano.'
-          : 'Your new password has been saved. You can sign in right away.'
+        'Your new password has been saved. You can sign in right away.'
       );
       setStatus('done');
     } catch (err) {
@@ -182,7 +167,7 @@ export const AuthActionView: React.FC = () => {
             <div className="py-8 text-center space-y-3">
               <div className="w-8 h-8 rounded-full border-2 border-[var(--border)] border-t-[var(--accent)] animate-spin mx-auto" />
               <p className="text-sm font-semibold text-[var(--text-muted)]">
-                {isNy ? 'Tikuyang’ana ulalo wachitetezo...' : 'Verifying secure link...'}
+                {'Verifying secure link...'}
               </p>
             </div>
           )}
@@ -195,7 +180,7 @@ export const AuthActionView: React.FC = () => {
                 </div>
                 <div>
                   <h1 className="text-lg font-extrabold text-[var(--text)]">
-                    {isNy ? 'Pangani mawu achinsinsi atsopano' : 'Choose a new password'}
+                    {'Choose a new password'}
                   </h1>
                   {targetEmail && (
                     <p className="text-xs text-[var(--text-muted)]">{targetEmail}</p>
@@ -212,7 +197,7 @@ export const AuthActionView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                  {isNy ? 'Mawu achinsinsi atsopano' : 'New password'}
+                  {'New password'}
                 </label>
                 <div className="relative">
                   <input
@@ -221,7 +206,7 @@ export const AuthActionView: React.FC = () => {
                     minLength={8}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder={isNy ? 'Zilembo osachepera 8' : 'At least 8 characters'}
+                    placeholder={'At least 8 characters'}
                     className="w-full h-12 pl-4 pr-12 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                   />
                   <button
@@ -237,7 +222,7 @@ export const AuthActionView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                  {isNy ? 'Tsimikizirani mawu achinsinsi' : 'Confirm new password'}
+                  {'Confirm new password'}
                 </label>
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -245,7 +230,7 @@ export const AuthActionView: React.FC = () => {
                   minLength={8}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder={isNy ? 'Lembaninso mawu achinsinsi' : 'Repeat password'}
+                  placeholder={'Repeat password'}
                   className="w-full h-12 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                 />
               </div>
@@ -255,7 +240,7 @@ export const AuthActionView: React.FC = () => {
                 disabled={submitting}
                 className="w-full h-12 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                <span>{submitting ? 'Saving...' : isNy ? 'Sungani Mawu Achinsinsi' : 'Save New Password'}</span>
+                <span>{submitting ? 'Saving...' : 'Save New Password'}</span>
                 {!submitting && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
@@ -269,19 +254,11 @@ export const AuthActionView: React.FC = () => {
               <div className="space-y-1">
                 <h1 className="text-lg font-extrabold text-[var(--text)]">
                   {mode === 'verifyEmail'
-                    ? isNy
-                      ? 'Imelo Yatsimikizika'
-                      : 'Email Verified'
+                    ? 'Email Verified'
                     : mode === 'verifyAndChangeEmail'
-                    ? isNy
-                      ? 'Imelo Yatsopano Yavomerezedwa'
-                      : 'Email Address Updated'
+                    ? 'Email Address Updated'
                     : mode === 'recoverEmail'
-                    ? isNy
-                      ? 'Imelo Yabwezeretsedwa'
-                      : 'Email Address Restored'
-                    : isNy
-                    ? 'Zasintha Bwino'
+                    ? 'Email Address Restored'
                     : 'Password Updated'}
                 </h1>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">{message}</p>
@@ -294,11 +271,7 @@ export const AuthActionView: React.FC = () => {
                 className="w-full h-12 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer"
               >
                 {mode === 'recoverEmail'
-                  ? isNy
-                    ? 'Sinthani Mawu Achinsinsi'
-                    : 'Reset Password Now'
-                  : isNy
-                  ? 'Pitani ku LOWERVIBE'
+                  ? 'Reset Password Now'
                   : 'Continue to Sign In'}
               </button>
             </div>
@@ -311,7 +284,7 @@ export const AuthActionView: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <h1 className="text-lg font-extrabold text-[var(--text)]">
-                  {isNy ? 'Ulalo Watha Nthawi' : 'Link Expired or Invalid'}
+                  {'Link Expired or Invalid'}
                 </h1>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">{error}</p>
               </div>
@@ -320,7 +293,7 @@ export const AuthActionView: React.FC = () => {
                 onClick={() => navigate('/forgot-password')}
                 className="w-full h-12 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer"
               >
-                {isNy ? 'Pemphani Ulalo Wina' : 'Request New Link'}
+                {'Request New Link'}
               </button>
             </div>
           )}

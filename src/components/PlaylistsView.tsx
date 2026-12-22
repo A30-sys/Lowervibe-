@@ -60,7 +60,6 @@ export const PlaylistsView: React.FC = () => {
   const { language, t } = useLanguage();
   const { searchParams } = useRouter();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const [cachedTrackIds, setCachedTrackIds] = useState<Set<string>>(() => new Set());
   const requestedPlaylistId = searchParams.get('id');
@@ -120,7 +119,7 @@ export const PlaylistsView: React.FC = () => {
   const [newCountry, setNewCountry] = useState(() =>
     selectedCountry && selectedCountry !== 'Global'
       ? selectedCountry
-      : currentUser?.country || 'Malawi'
+      : currentUser?.country || 'Global'
   );
   const [newIsPublic, setNewIsPublic] = useState(true);
 
@@ -250,11 +249,7 @@ export const PlaylistsView: React.FC = () => {
 
     showToast(
       newIsPublic
-        ? isNy
-          ? 'Mndandanda wa aliyense watulutsidwa!'
-          : 'Public playlist published!'
-        : isNy
-        ? 'Mndandanda wachinsinsi wasungidwa!'
+        ? 'Public playlist published!'
         : 'Private playlist saved!'
     );
     setIsCreating(false);
@@ -290,7 +285,7 @@ export const PlaylistsView: React.FC = () => {
         description: draftSelectedDesc.trim(),
       });
       setIsEditingSelectedDesc(false);
-      showToast(isNy ? 'Cholinga cha mndandanda chasungidwa.' : 'Playlist reason updated.', 'success');
+      showToast('Playlist reason updated.', 'success');
     } finally {
       setIsSavingDesc(false);
     }
@@ -303,15 +298,13 @@ export const PlaylistsView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-[var(--accent-text)] mb-1">
             <ListMusic className="w-4 h-4" />
-            <span>{isNy ? 'Mindandanda ya Omvera' : 'Community & Creator Playlists'}</span>
+            <span>{'Community & Creator Playlists'}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-[var(--text)] font-heading">
-            {isNy ? 'Mindandanda & Nyimbo Zosonkhanitsidwa' : 'Playlists & Regional Soundscapes'}
+            {'Playlists & Regional Soundscapes'}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-1">
-            {isNy
-              ? 'Pangani mindandanda ndi cholinga chake chenicheni ndikuyigawana.'
-              : 'Explore listener-made playlists, see why each collection exists, and customize queues.'}
+            {'Explore listener-made playlists, see why each collection exists, and customize queues.'}
           </p>
         </div>
 
@@ -321,7 +314,7 @@ export const PlaylistsView: React.FC = () => {
           className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent)] hover:brightness-95 text-[var(--accent-contrast)] font-bold text-xs transition shadow-md active:scale-95 shrink-0 self-start sm:self-auto cursor-pointer min-h-[44px]"
         >
           <Plus className="w-4 h-4" />
-          <span>{isNy ? 'Pangani Mndandanda' : 'Create Playlist'}</span>
+          <span>{'Create Playlist'}</span>
         </button>
       </div>
 
@@ -339,7 +332,7 @@ export const PlaylistsView: React.FC = () => {
           >
             <Globe className="w-3.5 h-3.5" />
             <span>
-              {isNy ? 'Zikukwera ku' : 'Trending in'}{' '}
+              {'Trending in'}{' '}
               {selectedCountry && selectedCountry !== 'Global' ? selectedCountry : 'Your Region'}
             </span>
           </button>
@@ -354,7 +347,7 @@ export const PlaylistsView: React.FC = () => {
             }`}
           >
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>{isNy ? 'Zikukwera Padziko Lonse' : 'Global Trending'}</span>
+            <span>{'Global Trending'}</span>
           </button>
         </div>
 
@@ -368,7 +361,7 @@ export const PlaylistsView: React.FC = () => {
                 : 'bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--text)]'
             }`}
           >
-            {isNy ? 'Mitundu Yonse' : 'All Genres'}
+            {'All Genres'}
           </button>
           {genreChips.map((g) => (
             <button
@@ -396,7 +389,7 @@ export const PlaylistsView: React.FC = () => {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-[var(--text)] font-heading flex items-center gap-2">
               <FolderPlus className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Pangani Mndandanda Watsopano' : 'Create Playlist (Public or Private)'}</span>
+              <span>{'Create Playlist (Public or Private)'}</span>
             </h3>
             <button
               type="button"
@@ -411,7 +404,7 @@ export const PlaylistsView: React.FC = () => {
             <input
               type="text"
               required
-              placeholder={isNy ? 'Dzina la mndandanda' : 'Playlist Title (e.g. Lilongwe Sunset Drive)'}
+              placeholder={'Playlist Title (e.g. Lilongwe Sunset Drive)'}
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               className="px-3.5 py-2.5 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl text-xs text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
@@ -419,9 +412,7 @@ export const PlaylistsView: React.FC = () => {
             <input
               type="text"
               placeholder={
-                isNy
-                  ? 'Chifukwa chomwe munapangira mndandandawu'
-                  : 'Real reason or mood behind this playlist (optional)'
+                'Real reason or mood behind this playlist (optional)'
               }
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
@@ -432,7 +423,7 @@ export const PlaylistsView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                {isNy ? 'Mtundu (Genre)' : 'Genre (or Custom Genre)'}
+                {'Genre (or Custom Genre)'}
               </label>
               <GenreSelectOrCustom
                 value={newGenre}
@@ -444,7 +435,7 @@ export const PlaylistsView: React.FC = () => {
 
             <div className="space-y-1">
               <label className="text-[11px] font-mono text-[var(--text-muted)] block">
-                {isNy ? 'Dera / Dziko' : 'Region / Country'}
+                {'Region / Country'}
               </label>
               <RegionSelect
                 value={newCountry}
@@ -464,9 +455,7 @@ export const PlaylistsView: React.FC = () => {
                 className="accent-[var(--accent)] rounded"
               />
               <span>
-                {isNy
-                  ? `Tulutsani kwa aliyense ku ${newCountry}`
-                  : `Publish as Public Playlist (visible to listeners in ${newCountry})`}
+                {`Publish as Public Playlist (visible to listeners in ${newCountry})`}
               </span>
             </label>
 
@@ -476,11 +465,7 @@ export const PlaylistsView: React.FC = () => {
               className="px-6 py-2.5 rounded-full bg-[var(--accent)] hover:brightness-95 disabled:opacity-50 text-[var(--accent-contrast)] font-bold text-xs transition cursor-pointer min-h-[44px]"
             >
               {newIsPublic
-                ? isNy
-                  ? 'Tulutsani'
-                  : 'Publish Playlist'
-                : isNy
-                ? 'Sungani Wachinsinsi'
+                ? 'Publish Playlist'
                 : 'Save Private Playlist'}
             </button>
           </div>
@@ -493,12 +478,10 @@ export const PlaylistsView: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-extrabold font-heading text-[var(--text)]">
-                {isNy ? 'Mindandanda Yodzipangira ya LOWERVIBE' : 'Made for You · Auto-Playlists'}
+                {'Made for You · Auto-Playlists'}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {isNy
-                  ? 'Zimapangidwa zokha kuchokera ku nyimbo za pa LOWERVIBE.'
-                  : 'Created automatically from live releases, genres, and your location.'}
+                {'Created automatically from live releases, genres, and your location.'}
               </p>
             </div>
           </div>
@@ -547,7 +530,7 @@ export const PlaylistsView: React.FC = () => {
                       triggerHaptic('confirm');
                       playTrackList(entry.tracks, 0);
                       showToast(
-                        isNy ? `Ikuyimba ${entry.playlist.name}` : `Playing ${entry.playlist.name}`,
+                        `Playing ${entry.playlist.name}`,
                         'success'
                       );
                     }}
@@ -567,19 +550,19 @@ export const PlaylistsView: React.FC = () => {
         {/* Playlists Selector */}
         <div className="space-y-3">
           <h3 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider font-heading">
-            {isNy ? 'Mindandanda' : 'Playlists'}
+            {'Playlists'}
           </h3>
 
           {filteredAndSortedPlaylists.length === 0 ? (
             <div className="p-6 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center space-y-2 text-xs text-[var(--text-muted)]">
-              <p>{isNy ? 'Palibe mindandanda pachosefera ichi.' : 'No playlists in this region/genre filter yet.'}</p>
+              <p>{'No playlists in this region/genre filter yet.'}</p>
               {locationScope === 'local' && (
                 <button
                   type="button"
                   onClick={() => setLocationScope('global')}
                   className="text-[var(--accent-text)] font-bold hover:underline cursor-pointer"
                 >
-                  {isNy ? 'Onani mindandanda yonse' : 'Show Global Trending Playlists'}
+                  {'Show Global Trending Playlists'}
                 </button>
               )}
             </div>
@@ -655,7 +638,7 @@ export const PlaylistsView: React.FC = () => {
                             ? 'text-rose-500 bg-rose-500/10'
                             : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                         }`}
-                        title={isNy ? 'Kondani mndandanda' : 'Like playlist'}
+                        title={'Like playlist'}
                       >
                         <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-rose-500' : ''}`} />
                         <span className="tabular-nums">{likeCount}</span>
@@ -676,17 +659,13 @@ export const PlaylistsView: React.FC = () => {
                         onPlayNext={() => {
                           [...plTracks].reverse().forEach((tr) => playNextInQueue(tr));
                           showToast(
-                            isNy
-                              ? `${pl.name} iikidwa zotsatira`
-                              : `${pl.name} queued to play next`
+                            `${pl.name} queued to play next`
                           );
                         }}
                         onAddToQueue={() => {
                           plTracks.forEach((tr) => addToQueue(tr));
                           showToast(
-                            isNy
-                              ? `${formatTotalDuration(sumTracksDurationSeconds(plTracks))} zaikidwa mu queue`
-                              : `Added ${formatTotalDuration(sumTracksDurationSeconds(plTracks))} to queue`
+                            `Added ${formatTotalDuration(sumTracksDurationSeconds(plTracks))} to queue`
                           );
                         }}
                         onToggleLike={() => toggleLikePlaylist(pl.id)}
@@ -716,13 +695,13 @@ export const PlaylistsView: React.FC = () => {
                         onShareLink={() => {
                           const url = `${window.location.origin}/playlists?id=${encodeURIComponent(pl.id)}`;
                           navigator.clipboard?.writeText(url).catch(() => {});
-                          showToast(isNy ? 'Ulalo wakopedwa' : 'Playlist link copied', 'success');
+                          showToast('Playlist link copied', 'success');
                         }}
                         onDelete={
                           isOwner
                             ? async () => {
                                 await deletePublicPlaylist(pl.id);
-                                showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                                showToast('Playlist deleted');
                               }
                             : undefined
                         }
@@ -759,11 +738,7 @@ export const PlaylistsView: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)]">
                         <span>
                           {selectedPlaylist.isPublic !== false
-                            ? isNy
-                              ? 'MNDANDANDA WA ALIYENSE'
-                              : 'PUBLIC PLAYLIST'
-                            : isNy
-                            ? 'WACHINSINSI'
+                            ? 'PUBLIC PLAYLIST'
                             : 'PRIVATE PLAYLIST'}
                         </span>
                         <span>· {selectedPlaylist.creatorName}</span>
@@ -801,17 +776,13 @@ export const PlaylistsView: React.FC = () => {
                       onPlayNext={() => {
                         [...currentPlTracks].reverse().forEach((tr) => playNextInQueue(tr));
                         showToast(
-                          isNy
-                            ? `${selectedPlaylist.name} iikidwa zotsatira`
-                            : `${selectedPlaylist.name} queued to play next`
+                          `${selectedPlaylist.name} queued to play next`
                         );
                       }}
                       onAddToQueue={() => {
                         currentPlTracks.forEach((tr) => addToQueue(tr));
                         showToast(
-                          isNy
-                            ? `${formatTotalDuration(sumTracksDurationSeconds(currentPlTracks))} zaikidwa mu queue`
-                            : `Added ${formatTotalDuration(sumTracksDurationSeconds(currentPlTracks))} to queue`
+                          `Added ${formatTotalDuration(sumTracksDurationSeconds(currentPlTracks))} to queue`
                         );
                       }}
                       onToggleLike={() => toggleLikePlaylist(selectedPlaylist.id)}
@@ -828,13 +799,13 @@ export const PlaylistsView: React.FC = () => {
                           selectedPlaylist.id
                         )}`;
                         navigator.clipboard?.writeText(url).catch(() => {});
-                        showToast(isNy ? 'Ulalo wakopedwa' : 'Playlist link copied', 'success');
+                        showToast('Playlist link copied', 'success');
                       }}
                       onDelete={
                         currentUser && selectedPlaylist.createdBy === currentUser.id
                           ? async () => {
                               await deletePublicPlaylist(selectedPlaylist.id);
-                              showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                              showToast('Playlist deleted');
                             }
                           : undefined
                       }
@@ -858,7 +829,7 @@ export const PlaylistsView: React.FC = () => {
                       className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent)] hover:brightness-95 disabled:opacity-50 text-[var(--accent-contrast)] font-bold text-xs transition cursor-pointer min-h-[44px]"
                     >
                       <Play className="w-4 h-4 fill-current" />
-                      <span>{isNy ? 'Lizani Zonse' : 'Play Sequence'}</span>
+                      <span>{'Play Sequence'}</span>
                     </button>
 
                     <button
@@ -920,7 +891,7 @@ export const PlaylistsView: React.FC = () => {
                             title="Tap to remove offline playlist"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{isNy ? 'Zasungidwa pafoni' : 'Saved Offline'}</span>
+                            <span>{'Saved Offline'}</span>
                           </button>
                         );
                       }
@@ -940,8 +911,6 @@ export const PlaylistsView: React.FC = () => {
                           <span>
                             {cachedCount > 0
                               ? `Sync ${remaining} Offline`
-                              : isNy
-                              ? 'Sungani Offline'
                               : 'Save Playlist Offline'}
                           </span>
                         </button>
@@ -956,7 +925,7 @@ export const PlaylistsView: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text)]">
                     <Info className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                    <span>{isNy ? 'Chifukwa cha Mndandandawu' : 'Why this playlist exists'}</span>
+                    <span>{'Why this playlist exists'}</span>
                   </div>
                   {currentUser &&
                     selectedPlaylist.createdBy === currentUser.id &&
@@ -970,7 +939,7 @@ export const PlaylistsView: React.FC = () => {
                         className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--accent-text)] inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
-                        <span>{isNy ? 'Sinthani' : 'Edit reason'}</span>
+                        <span>{'Edit reason'}</span>
                       </button>
                     )}
                 </div>
@@ -982,9 +951,7 @@ export const PlaylistsView: React.FC = () => {
                       value={draftSelectedDesc}
                       onChange={(e) => setDraftSelectedDesc(e.target.value)}
                       placeholder={
-                        isNy
-                          ? 'Fotokozani chifukwa chenicheni chomwe munapangira mndandandawu...'
-                          : 'Describe the real story, occasion, or listening vibe behind this playlist...'
+                        'Describe the real story, occasion, or listening vibe behind this playlist...'
                       }
                       className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                     />
@@ -1022,9 +989,7 @@ export const PlaylistsView: React.FC = () => {
               <div className="space-y-2">
                 {currentPlTracks.length === 0 ? (
                   <p className="text-center text-xs text-[var(--text-muted)] py-8">
-                    {isNy
-                      ? 'Palibe nyimbo pakadali pano. Dinani "+" pa nyimbo iliyonse kuti muwonjezere!'
-                      : 'No tracks in this playlist yet. Add tracks by clicking the "+" icon on any track!'}
+                    {'No tracks in this playlist yet. Add tracks by clicking the "+" icon on any track!'}
                   </p>
                 ) : (
                   currentPlTracks.map((tr, idx) => (
@@ -1035,9 +1000,7 @@ export const PlaylistsView: React.FC = () => {
             </div>
           ) : (
             <div className="p-12 text-center text-[var(--text-muted)] text-xs rounded-3xl bg-[var(--surface)] border border-[var(--border)]">
-              {isNy
-                ? 'Pangani mndandanda wanu pamwambapa kapena sankhani mmodzi.'
-                : 'Create your first playlist above or select one from the list.'}
+              {'Create your first playlist above or select one from the list.'}
             </div>
           )}
         </div>

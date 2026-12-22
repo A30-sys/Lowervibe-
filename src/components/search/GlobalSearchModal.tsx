@@ -104,7 +104,6 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const { tracks, artists, playlists, playTrack, playTrackList } = useAudio();
   const { currentUser, updateCurrentUser } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const { navigate } = useRouter();
   const [rawQuery, setRawQuery] = useState('');
   const [query, setQuery] = useState('');
@@ -292,15 +291,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-text)]">
                   {pastedLink.type === 'track'
-                    ? isNy
-                      ? 'Ulalo wa Nyimbo Wapezeka'
-                      : 'Shared Song Link Detected'
+                    ? 'Shared Song Link Detected'
                     : pastedLink.type === 'artist'
-                    ? isNy
-                      ? 'Ulalo wa Woimba Wapezeka'
-                      : 'Shared Artist Link Detected'
-                    : isNy
-                    ? 'Ulalo wa Alubamu Wapezeka'
+                    ? 'Shared Artist Link Detected'
                     : 'Shared Album Link Detected'}
                 </p>
                 <p className="text-sm font-extrabold text-[var(--text)] truncate mt-0.5">
@@ -311,7 +304,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               </div>
               <span className="px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs flex items-center gap-1.5 shrink-0">
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Tsegulani Tsamba' : 'Open Details'}</span>
+                <span>Open Details</span>
               </span>
             </button>
           )}
@@ -321,7 +314,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[var(--text-muted)]">
-                      {isNy ? 'Zomwe munafufuza posachedwa' : 'Recent searches'}
+                      Recent searches
                     </span>
                     <button
                       type="button"
@@ -354,7 +347,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               {catalogTags.length > 0 && (
                 <div className="space-y-2">
                   <div className="text-xs font-bold text-[var(--text-muted)]">
-                    {isNy ? 'Mitundu & Ma Tag Otchuka' : 'Browse sub-genres & mood tags'}
+                    Browse sub-genres &amp; mood tags
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {catalogTags.slice(0, 10).map((tg) => (
@@ -384,7 +377,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 }}
                 className="w-full py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer"
               >
-                {isNy ? 'Tsegulani tsamba lonse lofufuzira' : 'Open full search page'}
+                Open full search page
               </button>
             </div>
           ) : (
@@ -396,9 +389,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       {t('search_no_match', 'Nothing matched your search yet.')}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      {isNy
-                        ? `Palibe chapezeka pa "${query}". Yesani imodzi mwa malingaliro awa:`
-                        : `We could not find "${query}". Try one of these available genres or artists:`}
+                      {`We could not find "${query}". Try one of these available genres or artists:`}
                     </p>
                   </div>
 
@@ -443,7 +434,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                   {(results.genres.length > 0 || results.tags.length > 0) && (
                     <div className="space-y-2">
                       <div className="text-xs font-bold text-[var(--text-muted)]">
-                        {isNy ? 'Mitundu & Ma Tag' : 'Genres & mood tags'}
+                        Genres &amp; mood tags
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {results.tags.slice(0, 8).map((tg) => (
@@ -493,7 +484,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-[var(--text)] truncate">{a.name}</div>
                               <div className="text-[10px] text-[var(--text-muted)] truncate">
-                                {a.country || (isNy ? 'Woimba' : 'Artist')}
+                                {a.country || 'Artist'}
                               </div>
                             </div>
                           </button>
@@ -600,7 +591,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     }}
                     className="w-full py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
                   >
-                    {isNy ? 'Onani zonse zopezeka' : 'See all results'}
+                    See all results
                   </button>
                 </>
               )}

@@ -77,7 +77,7 @@ export interface UserSettings {
   };
   appearance: {
     theme: 'system' | 'light' | 'dark';
-    language: 'en' | 'ny';
+    language: 'en';
     density: 'comfortable' | 'compact';
     reducedMotion?: boolean;
     batterySaverMode?: BatterySaverMode;
@@ -337,7 +337,7 @@ export interface User {
   city?: string;
   gender?: 'male' | 'female' | 'non-binary' | 'prefer_not_to_say';
   age?: number;
-  language?: 'en' | 'ny';
+  language?: 'en';
   artistId?: string;
   isAdmin?: boolean;
   isDeactivated?: boolean;

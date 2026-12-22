@@ -18,7 +18,6 @@ export const ArtistsRosterView: React.FC = () => {
   const { artists, tracks, setActiveShareArtist } = useAudio();
   const { currentUser, toggleFollowArtist, toggleLikeArtist } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const { navigate } = useRouter();
   const { showToast } = useToast();
 
@@ -153,11 +152,7 @@ export const ArtistsRosterView: React.FC = () => {
     const isNowFollowing = !currentUser?.followingArtistIds.includes(artistId);
     showToast(
       isNowFollowing
-        ? isNy
-          ? `Mukutsatira ${artistName}`
-          : `Following ${artistName}`
-        : isNy
-        ? `Mwasiya kutsatira ${artistName}`
+        ? `Following ${artistName}`
         : `Unfollowed ${artistName}`
     );
   };
@@ -169,27 +164,23 @@ export const ArtistsRosterView: React.FC = () => {
         <div className="space-y-1.5">
           <div className="text-xs font-mono text-[var(--text-muted)] flex items-center gap-2 flex-wrap">
             <span>
-              {isNy
-                ? `Oimba ${artists.length}`
-                : `${artists.length} independent ${artists.length === 1 ? 'artist' : 'artists'}`}
+              {`${artists.length} independent ${artists.length === 1 ? 'artist' : 'artists'}`}
             </span>
             {verifiedCount > 0 && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 text-[var(--accent-text)] font-bold">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  {isNy ? `Ovomerezeka ${verifiedCount}` : `${verifiedCount} verified`}
+                  {`${verifiedCount} verified`}
                 </span>
               </>
             )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-[var(--text)]">
-            {isNy ? 'Oimba pa LOWERVIBE' : 'Artists on LOWERVIBE'}
+            {'Artists on LOWERVIBE'}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] max-w-xl">
-            {isNy
-              ? 'Pezani oimba ovomerereka a ku Malawi, Nigeria, ndi Africa yonse.'
-              : 'Discover trusted independent musicians from Malawi, Nigeria, and across Africa.'}
+            {'Discover trusted independent musicians from countries around the world.'}
           </p>
         </div>
 
@@ -205,7 +196,7 @@ export const ArtistsRosterView: React.FC = () => {
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>{isNy ? 'Ovomerezeka okha' : 'Verified only'}</span>
+            <span>{'Verified only'}</span>
           </button>
         )}
       </div>
@@ -216,7 +207,7 @@ export const ArtistsRosterView: React.FC = () => {
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
           <input
             type="text"
-            placeholder={isNy ? 'Fufuzani oimba kapena mayiko...' : 'Search artists or countries...'}
+            placeholder={'Search artists or countries...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-text)] transition"
@@ -392,7 +383,7 @@ export const ArtistsRosterView: React.FC = () => {
                       type="button"
                       onClick={(e) => handleShare(artist, e)}
                       className="p-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] transition cursor-pointer min-h-[38px] min-w-[38px] flex items-center justify-center"
-                      title={isNy ? 'Gawani woimba' : 'Share artist'}
+                      title={'Share artist'}
                     >
                       <Share2 className="w-3.5 h-3.5" />
                     </button>
@@ -418,12 +409,10 @@ export const ArtistsRosterView: React.FC = () => {
         <div className="py-16 text-center space-y-4 bg-[var(--surface)] rounded-[28px] border border-[var(--border)] p-6">
           <Users className="w-10 h-10 mx-auto text-[var(--text-muted)] opacity-60" />
           <h3 className="text-base font-bold font-heading text-[var(--text)]">
-            {isNy ? 'Palibe oimba omwe apezeka' : 'No artists found'}
+            {'No artists found'}
           </h3>
           <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto">
-            {isNy
-              ? 'Yesani kufufuza ndi dziko kapena chotsani zosefera.'
-              : 'Try searching by country or clearing the genre filter.'}
+            {'Try searching by country or clearing the genre filter.'}
           </p>
           <button
             type="button"
@@ -434,7 +423,7 @@ export const ArtistsRosterView: React.FC = () => {
             }}
             className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer"
           >
-            {isNy ? 'Chotsani zosefera' : 'Clear filters'}
+            {'Clear filters'}
           </button>
         </div>
       )}

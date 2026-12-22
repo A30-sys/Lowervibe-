@@ -784,7 +784,6 @@ function buildHreflangTags(canonicalUrl: string): string[] {
   const safeHref = escapeHtmlAttr(canonicalUrl);
   return [
     `<link rel="alternate" hreflang="en" href="${safeHref}" />`,
-    `<link rel="alternate" hreflang="ny" href="${safeHref}" />`,
     `<link rel="alternate" hreflang="x-default" href="${safeHref}" />`,
   ];
 }
@@ -950,10 +949,10 @@ function injectFounderOrAboutSeoHtml(
       '@type': 'ContactPoint',
       email: 'lowervibe@gmail.com',
       contactType: 'Bookings, Press & Creator Support',
-      areaServed: ['MW', 'AF', 'Worldwide'],
-      availableLanguage: ['English', 'Chichewa'],
+      areaServed: 'Worldwide',
+      availableLanguage: ['English'],
     },
-    areaServed: ['Malawi', 'Africa', 'Worldwide'],
+    areaServed: 'Worldwide',
     ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 
@@ -1030,7 +1029,6 @@ function injectFounderOrAboutSeoHtml(
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="${isFounder ? 'profile' : 'website'}" />`,
     `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1176,7 +1174,6 @@ function injectArtistSeoHtml(
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="profile" />`,
     `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1645,7 +1642,6 @@ function injectChartsSeoHtml(
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -1732,7 +1728,6 @@ function injectTrackSeoHtml(
       `<meta name="description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
       `<meta property="og:type" content="music.song" />`,
       `<meta property="og:locale" content="en_US" />`,
-      `<meta property="og:locale:alternate" content="ny_MW" />`,
       `<meta property="og:site_name" content="LOWERVIBE" />`,
       `<meta property="og:title" content="${escapeHtmlAttr(fallbackTitle)}" />`,
       `<meta property="og:description" content="${escapeHtmlAttr(fallbackDesc)}" />`,
@@ -1828,7 +1823,6 @@ function injectTrackSeoHtml(
     `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:type" content="music.song" />`,
     `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -2088,7 +2082,6 @@ function injectAlbumSeoHtml(
     `<meta name="keywords" content="${escapeHtmlAttr(keywords)}" />`,
     `<meta property="og:type" content="music.album" />`,
     `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
@@ -2344,7 +2337,6 @@ function injectGeneralRouteSeoHtml(
     `<meta name="description" content="${escapeHtmlAttr(entry.description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:locale:alternate" content="ny_MW" />`,
     `<meta property="og:site_name" content="LOWERVIBE" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(entry.title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(entry.description)}" />`,
@@ -3461,23 +3453,6 @@ async function startServer() {
     const authId = input.templateId as AuthEmailTemplateId;
     const saved = readAuthEmailTemplatesConfig()[authId];
     const defaults = DEFAULT_AUTH_EMAIL_CUSTOMIZATIONS[authId];
-    const isNy = input.language === 'ny';
-
-    const hasCustomCopy =
-      saved.eyebrow !== defaults.eyebrow ||
-      saved.subject !== defaults.subject ||
-      saved.headline !== defaults.headline ||
-      saved.introText !== defaults.introText ||
-      saved.ctaLabel !== defaults.ctaLabel ||
-      saved.securityNote !== defaults.securityNote ||
-      saved.footerNote !== defaults.footerNote;
-
-    if (isNy && !hasCustomCopy) {
-      return {
-        ...input,
-        accentHex: input.accentHex || saved.accentHex,
-      };
-    }
 
     const customBodyParagraphs =
       Array.isArray(input.bodyParagraphs) && input.bodyParagraphs.length > 0
@@ -3701,7 +3676,7 @@ async function startServer() {
         10000
       );
 
-      const language = req.body?.language === 'ny' ? 'ny' : 'en';
+      const language = 'en' as const;
       const recipientName =
         typeof req.body?.recipientName === 'string'
           ? req.body.recipientName.trim().slice(0, 80)
@@ -3764,7 +3739,7 @@ async function startServer() {
       }
       setBoundedMapEntry(emailDispatchThrottle, throttleKey, Date.now(), 2000);
 
-      const language = req.body?.language === 'ny' ? 'ny' : 'en';
+      const language = 'en' as const;
       const recipientName =
         typeof req.body?.recipientName === 'string'
           ? req.body.recipientName.trim().slice(0, 80)
@@ -3829,7 +3804,7 @@ async function startServer() {
       }
       setBoundedMapEntry(emailDispatchThrottle, throttleKey, Date.now(), 2000);
 
-      const language = req.body?.language === 'ny' ? 'ny' : 'en';
+      const language = 'en' as const;
       const origin = getRequestOrigin(req);
 
       const result = await dispatchLowervibeEmail({
@@ -3840,21 +3815,12 @@ async function startServer() {
           recipientEmail: rawEmail,
           language,
           origin,
-          subject:
-            language === 'ny'
-              ? 'Pempho lobwezeretsa mawu achinsinsi pa LOWERVIBE lalandiridwa'
-              : 'Password reset requested for your LOWERVIBE account',
-          headline:
-            language === 'ny'
-              ? 'Yang’anani imelo ya ulalo wobwezeretsa'
-              : 'Check your inbox for the reset link',
+          subject: 'Password reset requested for your LOWERVIBE account',
+          headline: 'Check your inbox for the reset link',
           bodyParagraphs: [
-            language === 'ny'
-              ? 'Talandira pempho lobwezeretsa mawu achinsinsi a akaunti yanu. Tsegulani imelo yaulalo wa chitetezo (yomwe ili ndi batani la Reset Password) kuti musankhe mawu achinsinsi atsopano.'
-              : 'We received a password reset request for your LOWERVIBE account. Open the separate secure reset link email sent to this inbox to choose a new password.',
+            'We received a password reset request for your LOWERVIBE account. Open the separate secure reset link email sent to this inbox to choose a new password.',
           ],
-          ctaLabel:
-            language === 'ny' ? 'Pitani ku Kulowa' : 'Return to Sign In',
+          ctaLabel: 'Return to Sign In',
           ctaUrl: '/login',
         },
       });
@@ -3956,7 +3922,7 @@ async function startServer() {
         typeof body.recipientName === 'string' && body.recipientName.trim()
           ? body.recipientName.trim().slice(0, 80)
           : authUser.email.split('@')[0] || 'Listener';
-      const language: 'en' | 'ny' = body.language === 'ny' ? 'ny' : 'en';
+      const language = 'en' as const;
       const forceTest = Boolean(body.forceTest);
 
       const { ip, locationLabel } = extractClientLocationSummary(req);
@@ -4034,15 +4000,9 @@ async function startServer() {
           ...(authUser.email ? { userEmail: authUser.email } : {}),
           type: 'account_security',
           category: 'essential',
-          title:
-            language === 'ny'
-              ? `Kulowa kwatsopano pa ${deviceLabel}`
-              : `New sign-in detected on ${deviceLabel}`,
-          message:
-            language === 'ny'
-              ? `Akaunti yanu yatsegulidwa ndi ${loginMethod} kuchokera ku ${locationLabel}.`
-              : `Signed in via ${loginMethod} from ${locationLabel}. If this was not you, secure your account.`,
-          actionLabel: language === 'ny' ? 'Onani Chitetezo' : 'Review Sessions',
+          title: `New sign-in detected on ${deviceLabel}`,
+          message: `Signed in via ${loginMethod} from ${locationLabel}. If this was not you, secure your account.`,
+          actionLabel: 'Review Sessions',
           actionRoute: '/account',
           readBy: [],
           createdAt: nowIso,
@@ -4333,7 +4293,7 @@ async function startServer() {
         templateId: rawTemplateId,
         recipientEmail: toEmail,
         recipientName: String(body.recipientName || 'LOWERVIBE Member').trim(),
-        language: body.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
         origin,
         ...(rawTemplateId === 'otp_verification' ? { code: '482910', codeExpiresMinutes: 10 } : {}),
         ...(rawTemplateId === 'login_alert'
@@ -5311,14 +5271,13 @@ async function startServer() {
     });
   });
 
-  // 4f-2. Automatic Chichewa / Multilingual Vocal Lyrics Recognition & Resolution
+  // 4f-2. Automatic Multilingual Vocal Lyrics Recognition & Resolution
   const lyricsResolveServerCache = new Map<
     string,
     {
       expiresAt: number;
       rawLyrics: string;
       detectedLanguage?: string;
-      isChichewa?: boolean;
       source: 'lrclib' | 'transcribe' | 'none';
     }
   >();
@@ -5371,9 +5330,6 @@ async function startServer() {
     return null;
   }
 
-  const CHICHEWA_DETECTION_REGEX =
-    /\b(ndikukonda|chikondi|chifukwa|mtima|moyo|wanga|zoona|palibe|bwera|amayi|mulungu|dziko|mtsikana|nyimbo|ndimakukonda|koma|iye|ine|ife|anthu|madzi|usiku|mawa|lero|chikhalidwe|ndikufuna|mwandilandira|zakuda|malawi|blantyre|lilongwe|nsanje|zomba|mzuzu|kodi|chiani|bwanji|zikomo|chonde|ndithu|mphavu|muli|tili|ndiwe|ndine|ndani|pali|kuno|uko|muno|ndi|kuti|kapena|mwina|ambiri|onse|zonse|panopa|tsopano|chaka|mwezi|tsiku)\b/i;
-
   function formatServerLrcTimestamp(seconds: number): string {
     const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
     const mins = Math.floor(safe / 60);
@@ -5407,22 +5363,11 @@ async function startServer() {
     return lines;
   }
 
-  function detectArtistLyricsLanguage(artistLines: string[]): {
+  function detectArtistLyricsLanguage(_artistLines: string[]): {
     detectedLanguage: string;
-    isChichewa: boolean;
   } {
-    const joined = artistLines.join(' ');
-    const isChichewa = CHICHEWA_DETECTION_REGEX.test(joined);
-    if (isChichewa) {
-      const hasEnglishWords = /\b(love|heart|baby|yeah|forever|tonight|life|time|music|feel|home|world)\b/i.test(joined);
-      return {
-        detectedLanguage: hasEnglishWords ? 'Chichewa & English' : 'Chichewa',
-        isChichewa: true,
-      };
-    }
     return {
       detectedLanguage: 'Original',
-      isChichewa: false,
     };
   }
 
@@ -5483,7 +5428,6 @@ async function startServer() {
     beatStartSeconds: number;
     vocalStartSeconds: number;
     detectedLanguage: string;
-    isChichewa: boolean;
     method: 'audio_beat_ai' | 'audio_beat_envelope';
   }> {
     const { artistLines } = params;
@@ -5680,7 +5624,7 @@ async function startServer() {
     };
   }
 
-  // Beat-start detection & verbatim artist-written lyrics synchronization endpoint (never guesses/rewrites Chichewa words)
+  // Beat-start detection & verbatim artist-written lyrics synchronization endpoint (preserves exact words in any language)
   app.post(
     '/api/lyrics/sync-beat',
     express.raw({ type: 'application/octet-stream', limit: '16mb' }),
@@ -5778,7 +5722,6 @@ async function startServer() {
             synced: true,
             rawLyrics: cached.rawLyrics,
             detectedLanguage: cached.detectedLanguage || 'Original',
-            isChichewa: Boolean(cached.isChichewa),
             cached: true,
           });
           return;
@@ -5803,7 +5746,6 @@ async function startServer() {
             expiresAt: Date.now() + 24 * 60 * 60 * 1000,
             rawLyrics: result.rawLyrics,
             detectedLanguage: result.detectedLanguage,
-            isChichewa: result.isChichewa,
             source: 'transcribe',
           },
           500
@@ -5816,7 +5758,6 @@ async function startServer() {
           beatStartSeconds: result.beatStartSeconds,
           vocalStartSeconds: result.vocalStartSeconds,
           detectedLanguage: result.detectedLanguage,
-          isChichewa: result.isChichewa,
           method: result.method,
         });
       } catch (err) {
@@ -6390,7 +6331,7 @@ async function startServer() {
     endpoint: string;
     keys: { p256dh: string; auth: string };
     userId: string;
-    language: 'en' | 'ny';
+    language: 'en';
     timezoneOffsetMinutes: number;
     platform: 'web' | 'pwa-main' | 'pwa-creator';
     followingArtistIds: string[];
@@ -6505,7 +6446,6 @@ async function startServer() {
     slotId: 'morning_wake' | 'launch_hours' | 'afternoon_groove' | 'evening_unwind' | 'night_session',
     sub: StoredPushSubscription
   ) {
-    const isNy = sub.language === 'ny';
     const allIndexed = Array.from(persistentTrackSeoIndex.values()).map((entry) => entry.track);
     const followedSet = new Set(sub.followingArtistIds || []);
     const followedPool = allIndexed.filter((t) => t?.artistId && followedSet.has(String(t.artistId)));
@@ -6535,13 +6475,9 @@ async function startServer() {
       case 'morning_wake':
         return {
           notification: {
-            title: isNy ? 'M’mawa Wabwino pa LOWERVIBE' : 'Good Morning · Fresh Sounds Ready',
+            title: 'Good Morning · Fresh Sounds Ready',
             body: songText
-              ? isNy
-                ? `Yambani tsiku ndi ${songText} ndi mndandanda wanu wa m’mawa.`
-                : `Start your morning with ${songText} and fresh local releases waiting for you.`
-              : isNy
-              ? 'Nyimbo zatsopano zokonzedwa kuti muyambe tsiku bwino zakulindirani.'
+              ? `Start your morning with ${songText} and fresh releases waiting for you.`
               : 'Your morning mix and fresh releases are synced and ready to press play.',
             icon: '/icons/pwa-192x192.png',
             ...(artworkUrl ? { image: artworkUrl } : {}),
@@ -6556,13 +6492,9 @@ async function startServer() {
       case 'launch_hours':
         return {
           notification: {
-            title: isNy ? 'Launch Hours · Zikukwera Tsopano' : 'Midday Drops · LOWERVIBE',
+            title: 'Midday Drops · LOWERVIBE',
             body: songText
-              ? isNy
-                ? `Mverani ${songText} komanso nyimbo zomwe zikutchuka masana ano.`
-                : `Trending now: ${songText} — open LOWERVIBE to listen live.`
-              : isNy
-              ? 'Lowani mumvere nyimbo zomwe zikukwera pa tsamba lathu lero.'
+              ? `Trending now: ${songText} — open LOWERVIBE to listen live.`
               : 'New tracks and rising artists are climbing the charts right now.',
             icon: '/icons/pwa-192x192.png',
             ...(artworkUrl ? { image: artworkUrl } : {}),
@@ -6577,13 +6509,9 @@ async function startServer() {
       case 'afternoon_groove':
         return {
           notification: {
-            title: isNy ? 'Pumulani ndi Nyimbo · Masana' : 'Afternoon Reset · Press Play',
+            title: 'Afternoon Reset · Press Play',
             body: songText
-              ? isNy
-                ? `${songText} yakonzeka m’mndandanda wanu wa masana.`
-                : `Take a break with ${songText} and fresh playlists waiting in LOWERVIBE.`
-              : isNy
-              ? 'Bwererani mumvere ma albamu ndi mindandanda yatsopano.'
+              ? `Take a break with ${songText} and fresh playlists waiting in LOWERVIBE.`
               : 'Fresh playlists and smooth afternoon grooves are synced for your break.',
             icon: '/icons/pwa-192x192.png',
             ...(artworkUrl ? { image: artworkUrl } : {}),
@@ -6598,14 +6526,10 @@ async function startServer() {
       case 'evening_unwind':
         return {
           notification: {
-            title: isNy ? 'Madzulo Abwino pa LOWERVIBE' : 'Evening Unwind on LOWERVIBE',
+            title: 'Evening Unwind on LOWERVIBE',
             body: songText
-              ? isNy
-                ? `Madzulo afika — mverani ${songText} pa LOWERVIBE.`
-                : `Wind down tonight with ${songText} and curated community picks.`
-              : isNy
-              ? 'Madzulo afika — tsegulani LOWERVIBE mumvere nyimbo za chill.'
-              : 'Unwind this evening with calm soul, Afro-fusion, and new artist drops.',
+              ? `Wind down tonight with ${songText} and curated community picks.`
+              : 'Unwind this evening with calm soul, global sounds, and new artist drops.',
             icon: '/icons/pwa-192x192.png',
             ...(artworkUrl ? { image: artworkUrl } : {}),
           },
@@ -6620,13 +6544,9 @@ async function startServer() {
       default:
         return {
           notification: {
-            title: isNy ? 'Night Session · Mndandanda Wa Usiku' : 'Night Session Synced · LOWERVIBE',
+            title: 'Night Session Synced · LOWERVIBE',
             body: songText
-              ? isNy
-                ? `Mverani ${songText} m’mndandanda wanu wa usiku.`
-                : `Late-night chill waiting: ${songText} is queued for your night session.`
-              : isNy
-              ? 'Mndandanda wanu wa usiku wakonzedwa — bwererani mudzamvere.'
+              ? `Late-night chill waiting: ${songText} is queued for your night session.`
               : 'Calm late-night mixes are synced whenever you are ready to unwind.',
             icon: '/icons/pwa-192x192.png',
             ...(artworkUrl ? { image: artworkUrl } : {}),
@@ -6726,7 +6646,7 @@ async function startServer() {
     uid: string;
     email: string;
     displayName: string;
-    language: 'en' | 'ny';
+    language: 'en';
     timezoneOffsetMinutes: number;
     followingArtistIds: string[];
     optedInEmailReminders: boolean;
@@ -6858,9 +6778,9 @@ async function startServer() {
             templateId: 'comeback_digest',
             recipientName: user.displayName || 'Listener',
             recipientEmail: user.email,
-            language: user.language === 'ny' ? 'ny' : 'en',
+            language: 'en',
             origin,
-            slotLabel: user.language === 'ny' ? 'Nyimbo Zanu za Lero' : 'Waiting For You',
+            slotLabel: 'Waiting For You',
             trackTitle: featured?.title ? String(featured.title) : undefined,
             artistName: featured?.artistName ? String(featured.artistName) : undefined,
             genre: featured?.genre ? String(featured.genre) : undefined,
@@ -6932,7 +6852,7 @@ async function startServer() {
           typeof body.displayName === 'string' && body.displayName.trim()
             ? body.displayName.trim().slice(0, 80)
             : existing?.displayName || authUser.email.split('@')[0] || 'Listener',
-        language: body.language === 'ny' ? 'ny' : existing?.language || 'en',
+        language: 'en',
         timezoneOffsetMinutes: Number.isFinite(tzRaw)
           ? Math.max(-840, Math.min(840, Math.round(tzRaw)))
           : existing?.timezoneOffsetMinutes ?? -120,
@@ -7054,7 +6974,7 @@ async function startServer() {
             templateId: 'comeback_digest',
             recipientEmail: testTo,
             recipientName: 'LOWERVIBE Member',
-            language: body.language === 'ny' ? 'ny' : 'en',
+            language: 'en',
             origin: getRequestOrigin(req),
             slotLabel: 'Your Daily Mix',
             trackTitle: featured?.title ? String(featured.title) : 'Fresh Independent Pick',
@@ -7121,7 +7041,7 @@ async function startServer() {
         endpoint,
         keys: { p256dh, auth: authSecret },
         userId,
-        language: body.language === 'ny' ? 'ny' : 'en',
+        language: 'en',
         timezoneOffsetMinutes: Number.isFinite(tzRaw) ? Math.max(-840, Math.min(840, Math.round(tzRaw))) : -120,
         platform:
           body.platform === 'pwa-main' || body.platform === 'pwa-creator' ? body.platform : 'web',
@@ -7175,8 +7095,8 @@ async function startServer() {
       if (authUser?.uid) {
         existing.userId = authUser.uid;
       }
-      if (body.language === 'ny' || body.language === 'en') {
-        existing.language = body.language;
+      if (body.language === 'en') {
+        existing.language = 'en';
       }
       if (Number.isFinite(Number(body.timezoneOffsetMinutes))) {
         existing.timezoneOffsetMinutes = Math.max(

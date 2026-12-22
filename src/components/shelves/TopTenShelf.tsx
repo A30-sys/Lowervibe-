@@ -90,13 +90,11 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
               {
                 id: 'local' as const,
                 label: hasCountryScope
-                  ? language === 'ny'
-                    ? `Zotchuka ku ${selectedCountry}`
-                    : `Top in ${selectedCountry}`
+                  ? `Top in ${selectedCountry}`
                   : t('top_10', 'Top 10'),
               },
-              { id: 'africa' as const, label: language === 'ny' ? 'Africa Yonse' : 'All Africa' },
-              { id: 'rising' as const, label: language === 'ny' ? 'Zokwera' : 'New & Rising' },
+              { id: 'africa' as const, label: 'All Africa' },
+              { id: 'rising' as const, label: 'New & Rising' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -118,7 +116,7 @@ export const TopTenShelf: React.FC<TopTenShelfProps> = ({ onSelectArtist }) => {
             onClick={() => navigate('/charts')}
             className="px-3.5 py-2 rounded-2xl bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] text-xs font-bold text-[var(--lv-accent-text)] inline-flex items-center gap-1 transition cursor-pointer min-h-[42px] whitespace-nowrap"
           >
-            <span>{language === 'ny' ? 'Tchati & Kutsatsa' : 'Charts & Share'}</span>
+            <span>{'Charts & Share'}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>

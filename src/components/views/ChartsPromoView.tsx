@@ -73,7 +73,6 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
   const { language, t } = useLanguage();
   const { navigate, searchParams } = useRouter();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const initialTab = (() => {
     const raw = searchParams.get('tab');
@@ -257,11 +256,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
       (chosenGenre
         ? `Top ${translateGenreCategory(chosenGenre, language)} on LOWERVIBE`
         : chosenTab === 'trending'
-        ? isNy
-          ? 'Nyimbo Zomwe Zikukula Kwambiri'
-          : 'Most Trending Chart on LOWERVIBE'
-        : isNy
-        ? 'Nyimbo Zomwe Zikumveka Kwambiri'
+        ? 'Most Trending Chart on LOWERVIBE'
         : 'Most Played Songs on LOWERVIBE');
 
     const subtitle =
@@ -275,19 +270,11 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
       (chosenGenre
         ? `${translateGenreCategory(chosenGenre, language)} Chart`
         : chosenTab === 'trending'
-        ? isNy
-          ? 'Tchati cha Zomwe Zikukula'
-          : 'Live Trending Chart'
-        : isNy
-        ? 'Tchati cha Nyimbo Zotchuka'
+        ? 'Live Trending Chart'
         : 'Official Play Chart');
 
     const caption = topItem
-      ? isNy
-        ? `#1 pa LOWERVIBE tsopano: "${topItem.title}" ya ${topItem.artistName}${
-            chosenGenre ? ` (${translateGenreCategory(chosenGenre, language)})` : ''
-          }! Mverani ndi kugawana nawo tchati chathu: ${shortUrl} #LOWERVIBE #MalawiMusic`
-        : `#1 on LOWERVIBE right now: "${topItem.title}" by ${topItem.artistName}${
+      ? `#1 on LOWERVIBE right now: "${topItem.title}" by ${topItem.artistName}${
             chosenGenre ? ` (${translateGenreCategory(chosenGenre, language)})` : ''
           }! Stream the full chart free and support independent artists: ${shortUrl} #LOWERVIBE #AfricanMusic`
       : `Stream the hottest independent music on LOWERVIBE: ${shortUrl} #LOWERVIBE`;
@@ -384,25 +371,21 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
           <div className="flex-1 min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[var(--accent-text)]">
               <Trophy className="w-4 h-4 shrink-0" />
-              <span>{isNy ? 'Tchati Chogawana cha LOWERVIBE' : 'LOWERVIBE Shareable Charts & Promo'}</span>
+              <span>{'LOWERVIBE Shareable Charts & Promo'}</span>
             </div>
 
             <h1 className="text-2xl sm:text-4xl font-extrabold font-heading tracking-tight text-[var(--text)] leading-tight">
-              {isNy
-                ? 'Nyimbo Zotchuka & Mitundu Yomwe Ikukula'
-                : 'Most Played & Trending Music Charts'}
+              {'Most Played & Trending Music Charts'}
             </h1>
 
             <p className="text-sm text-[var(--text-muted)] max-w-2xl leading-relaxed">
-              {isNy
-                ? 'Onani nyimbo zomwe anthu akuzimvera kwambiri, ma chart otentha, ndi mitundu yotchuka — ndipo gawanani link kapena chithunzi chopromote ndi anzanu.'
-                : 'Track the most played songs, fastest-rising chart hits, and hottest sub-genres across LOWERVIBE. Share trusted links or download promo cards with one tap.'}
+              {'Track the most played songs, fastest-rising chart hits, and hottest sub-genres across LOWERVIBE. Share trusted links or download promo cards with one tap.'}
             </p>
 
             {/* Live Catalog Stats (Real only) */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--text-muted)] pt-1">
               <span className="font-semibold text-[var(--text)] font-mono tabular-nums">
-                {totalChartPlays.toLocaleString()} {isNy ? 'masewera' : 'total plays'}
+                {totalChartPlays.toLocaleString()} {'total plays'}
               </span>
               <span>·</span>
               <span className="font-mono tabular-nums">
@@ -410,7 +393,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
               </span>
               <span>·</span>
               <span className="font-mono tabular-nums">
-                {genreGroups.length} {isNy ? 'mitundu' : 'active genres'}
+                {genreGroups.length} {'active genres'}
               </span>
             </div>
 
@@ -427,7 +410,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                   ) : (
                     <Play className="w-4 h-4 fill-current" />
                   )}
-                  <span>{isNy ? 'Sewerani Tchati' : 'Play Chart'}</span>
+                  <span>{'Play Chart'}</span>
                 </button>
               )}
 
@@ -437,7 +420,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border-strong)] text-[var(--text)] text-xs font-bold transition cursor-pointer min-h-[42px]"
               >
                 <Share2 className="w-4 h-4 text-[var(--accent-text)]" />
-                <span>{isNy ? 'Gawani Tchati & Promo' : 'Share Chart Promo'}</span>
+                <span>{'Share Chart Promo'}</span>
               </button>
 
               <button
@@ -453,8 +436,6 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                 <span>
                   {copiedKey === 'chart-link'
                     ? t('link_copied', 'Copied!')
-                    : isNy
-                    ? 'Koperani Link'
                     : 'Copy Chart Link'}
                 </span>
               </button>
@@ -489,16 +470,12 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                   <Flame className="w-3.5 h-3.5" />
                   <span>
                     {activeTab === 'trending'
-                      ? isNy
-                        ? '#1 Yotentha Tsopano'
-                        : '#1 Trending Now'
-                      : isNy
-                      ? '#1 Yoyimbidwa Kwambiri'
+                      ? '#1 Trending Now'
                       : '#1 Most Played'}
                   </span>
                 </span>
                 <span className="font-mono text-[var(--text-muted)] tabular-nums">
-                  {(spotlightTrack.plays || 0).toLocaleString()} {isNy ? 'masewera' : 'plays'}
+                  {(spotlightTrack.plays || 0).toLocaleString()} {'plays'}
                 </span>
               </div>
 
@@ -592,11 +569,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                   )}
                   <span>
                     {copiedKey === 'spotlight-caption'
-                      ? isNy
-                        ? 'Mau akopedwa!'
-                        : 'Caption copied!'
-                      : isNy
-                      ? 'Koperani mau otsatsa'
+                      ? 'Caption copied!'
                       : 'Copy promo caption'}
                   </span>
                 </button>
@@ -605,7 +578,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                   onClick={() => setActiveShareTrack(spotlightTrack)}
                   className="font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
                 >
-                  {isNy ? 'Gawani #1 →' : 'Share #1 →'}
+                  {'Share #1 →'}
                 </button>
               </div>
             </div>
@@ -623,17 +596,17 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
           {[
             {
               id: 'most-played' as const,
-              label: isNy ? 'Zomwe Zikumveka Kwambiri' : 'Most Played Songs',
+              label: 'Most Played Songs',
               icon: Headphones,
             },
             {
               id: 'trending' as const,
-              label: isNy ? 'Tchati Chotentha' : 'Most Trending Chart',
+              label: 'Most Trending Chart',
               icon: TrendingUp,
             },
             {
               id: 'genres' as const,
-              label: isNy ? 'Mitundu & Ma Tag Otchuka' : 'Trending Genres & Tags',
+              label: 'Trending Genres & Tags',
               icon: Tag,
             },
           ].map((tab) => {
@@ -671,7 +644,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
             onClick={() => navigate('/discover')}
             className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--text)] font-semibold transition cursor-pointer"
           >
-            <span>{isNy ? 'Onani Zina' : 'Open Discover'}</span>
+            <span>{'Open Discover'}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -685,7 +658,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-bold font-heading text-[var(--text)] flex items-center gap-2">
                 <Disc3 className="w-4 h-4 text-[var(--accent-text)]" />
-                <span>{isNy ? 'Mitundu ya Nyimbo Yotsogola' : 'Top Performing Genres'}</span>
+                <span>{'Top Performing Genres'}</span>
               </h2>
               {selectedGenreGroup && (
                 <button
@@ -693,7 +666,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                   onClick={() => setSelectedGenre('')}
                   className="text-xs font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
                 >
-                  {isNy ? 'Onani mitundu yonse' : 'Show all genres'}
+                  {'Show all genres'}
                 </button>
               )}
             </div>
@@ -702,8 +675,6 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
               <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center text-sm text-[var(--text-muted)]">
                 {!isCatalogLoaded
                   ? t('loading', 'Loading charts...')
-                  : isNy
-                  ? 'Palibe mitundu ya nyimbo pakadali pano.'
                   : 'No ranked genres yet.'}
               </div>
             ) : (
@@ -746,7 +717,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                           </button>
                           <p className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5">
                             {formatTotalDuration(sumTracksDurationSeconds(group.tracks))} ·{' '}
-                            {group.totalPlays.toLocaleString()} {isNy ? 'masewera' : 'plays'}
+                            {group.totalPlays.toLocaleString()} {'plays'}
                           </p>
                           {leadTrack && (
                             <button
@@ -790,7 +761,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text)] text-[11px] font-semibold cursor-pointer"
                         >
                           <Share2 className="w-3 h-3 text-[var(--accent-text)]" />
-                          <span>{isNy ? 'Gawani' : 'Share'}</span>
+                          <span>{'Share'}</span>
                         </button>
                         <button
                           type="button"
@@ -799,7 +770,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                           }
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--bg)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] text-[11px] font-semibold cursor-pointer ml-auto"
                         >
-                          <span>{isNy ? 'Zambiri' : 'Explore'}</span>
+                          <span>{'Explore'}</span>
                           <ArrowRight className="w-3 h-3" />
                         </button>
                       </div>
@@ -817,11 +788,11 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                 <h3 className="text-sm font-bold font-heading text-[var(--text)] flex items-center gap-2">
                   <Tag className="w-4 h-4 text-[var(--violet)]" />
                   <span>
-                    {isNy ? 'Ma Tag ndi Zokonda Zomwe Zikuyenda' : 'Trending Sub-Genres & Mood Tags'}
+                    {'Trending Sub-Genres & Mood Tags'}
                   </span>
                 </h3>
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  {isNy ? 'Dinani tag kuti mufufuze' : 'Tap any tag to discover'}
+                  {'Tap any tag to discover'}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -851,14 +822,10 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
             <h2 className="text-lg font-bold font-heading text-[var(--text)]">
               {selectedGenreGroup && activeTab === 'genres'
                 ? `${translateGenreCategory(selectedGenreGroup.category, language)} — ${
-                    isNy ? 'Nyimbo Zotsogola' : 'Top Songs'
+                    'Top Songs'
                   }`
                 : activeTab === 'trending'
-                ? isNy
-                  ? 'Nyimbo 25 Zomwe Zikukula Kwambiri'
-                  : 'Top 25 Most Trending Songs'
-                : isNy
-                ? 'Nyimbo 25 Zomwe Zikumveka Kwambiri'
+                ? 'Top 25 Most Trending Songs'
                 : 'Top 25 Most Played Songs'}
             </h2>
             <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
@@ -872,8 +839,6 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
               <p className="text-sm font-semibold text-[var(--text)]">
                 {!isCatalogLoaded
                   ? t('loading', 'Loading tracks...')
-                  : isNy
-                  ? 'Palibe nyimbo zotchuka pakadali pano.'
                   : 'No published tracks available in charts yet.'}
               </p>
             </div>
@@ -1003,12 +968,12 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                     {/* Real Plays / Momentum Stats */}
                     <div className="hidden sm:flex flex-col items-end text-right shrink-0 pr-1">
                       <span className="text-xs font-mono font-bold text-[var(--text)] tabular-nums">
-                        {(track.plays || 0).toLocaleString()} {isNy ? 'masewera' : 'plays'}
+                        {(track.plays || 0).toLocaleString()} {'plays'}
                       </span>
                       <span className="text-[10.5px] font-mono text-[var(--text-muted)] tabular-nums">
                         {activeTab === 'trending'
-                          ? `${engagementScore.toLocaleString()} ${isNy ? 'mphamvu' : 'score'}`
-                          : `${getTrackLikeCount(track).toLocaleString()} ${isNy ? 'zikondedwa' : 'likes'}`}
+                          ? `${engagementScore.toLocaleString()} score`
+                          : `${getTrackLikeCount(track).toLocaleString()} likes`}
                       </span>
                     </div>
 
@@ -1061,10 +1026,10 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold font-heading text-[var(--text)] flex items-center gap-2">
               <Globe className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Mayiko & Madera Otchuka' : 'Top Music Scenes & Regions'}</span>
+              <span>{'Top Music Scenes & Regions'}</span>
             </h3>
             <span className="text-[11px] text-[var(--text-muted)]">
-              {isNy ? 'Dinani dziko kuti muone nyimbo' : 'Select a region to filter'}
+              {'Select a region to filter'}
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1086,7 +1051,7 @@ export const ChartsPromoView: React.FC<ChartsPromoViewProps> = ({
                       )
                     )
                   )}{' '}
-                  · {item.totalPlays.toLocaleString()} {isNy ? 'masewera' : 'plays'}
+                  · {item.totalPlays.toLocaleString()} {'plays'}
                 </div>
               </button>
             ))}

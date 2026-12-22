@@ -419,7 +419,7 @@ export async function registerUserAccount(
           userEmail: cleanEmail,
           stageName: extra.application.stageName || cleanName,
           legalName: extra.application.legalName || cleanName,
-          country: extra.application.country || extra?.country || 'Malawi',
+          country: extra.application.country || extra?.country || 'Global',
           primaryGenre: extra.application.primaryGenre || cleanPreferredGenres[0] || 'Afro-Fusion',
           bio: extra.application.bio || extra?.bio || '',
           avatarUrl: extra.application.avatarUrl || extra?.avatar || DEFAULT_AVATAR_SVG,
@@ -434,7 +434,7 @@ export async function registerUserAccount(
           userEmail: cleanEmail,
           stageName: cleanName,
           legalName: cleanName,
-          country: extra?.country || 'Malawi',
+          country: extra?.country || 'Global',
           primaryGenre: cleanPreferredGenres[0] || 'Afro-Fusion',
           bio: extra?.bio || '',
           avatarUrl: extra?.avatar || DEFAULT_AVATAR_SVG,
@@ -476,7 +476,7 @@ export async function registerUserAccount(
       isAdmin: isPlatformAdmin,
       avatar: extra?.avatar || DEFAULT_AVATAR_SVG,
       bio: (extra?.bio || '').slice(0, 500),
-      country: extra?.country || 'Malawi',
+      country: extra?.country || 'Global',
       ...(extra?.gender ? { gender: extra.gender } : {}),
       ...(typeof extra?.age === 'number' && extra.age >= 13 && extra.age <= 120 ? { age: Math.floor(extra.age) } : {}),
       ...(cleanPreferredGenres.length > 0 ? { preferredGenres: cleanPreferredGenres } : {}),
@@ -716,7 +716,7 @@ export async function checkEmailVerifiedNow(): Promise<{ verified: boolean; erro
  */
 export async function sendPasswordReset(
   email: string,
-  language: 'en' | 'ny' = 'en'
+  language: 'en' = 'en'
 ): Promise<{ success: boolean; message: string }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -758,9 +758,7 @@ export async function sendPasswordReset(
   return {
     success: true,
     message:
-      language === 'ny'
-        ? 'Ngati akaunti ilipo pa imeloyi, tatumiza malangizo obwezeretsa mawu achinsinsi ku imelo yanu.'
-        : 'If an account exists for that email, we automatically sent password reset instructions to your inbox.',
+      'If an account exists for that email, we automatically sent password reset instructions to your inbox.',
   };
 }
 

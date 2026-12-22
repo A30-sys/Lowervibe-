@@ -90,7 +90,6 @@ export const AppUpdateModal: React.FC = () => {
   const { language } = useLanguage();
   const { currentRoute } = useRouter();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const isNativeApk = isRunningInsideNativeAndroidApk();
   const installedVersionCode = isNativeApk
@@ -294,9 +293,7 @@ export const AppUpdateModal: React.FC = () => {
             };
           } else if (manualTrigger) {
             showToast(
-              isNy
-                ? 'Sitinapeze zidziwitso zatsopano panopa. Yesaninso pambuyo.'
-                : 'Could not reach the update server right now. Try again shortly.',
+              'Could not reach the update server right now. Try again shortly.',
               'info'
             );
             return;
@@ -338,13 +335,9 @@ export const AppUpdateModal: React.FC = () => {
               : '';
           if (!hasNotifiedUpdateForVersion(remoteCode)) {
             markUpdateNotifiedForVersion(remoteCode);
-            const notifTitle = isNy
-              ? `Zosintha za LOWERVIBE v${remoteLabel} Zafika`
-              : `LOWERVIBE v${remoteLabel} Update Available`;
+            const notifTitle = `LOWERVIBE v${remoteLabel} Update Available`;
             const notifBody = firstNote
-              ? `${firstNote} ${isNy ? 'Dinani kuti muike tsopano.' : 'Tap to install now.'}`
-              : isNy
-              ? 'Mtundu watsopano wa LOWERVIBE wakonzeka. Dinani kuti muike.'
+              ? `${firstNote} Tap to install now.`
               : 'A new LOWERVIBE release is ready to install.';
 
             if (isNativeApk) {
@@ -387,9 +380,7 @@ export const AppUpdateModal: React.FC = () => {
             setIsOpen(true);
           } else if (hasNewerVersion) {
             showToast(
-              isNy
-                ? `Zosintha za LOWERVIBE v${resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME} zikukuyembekezerani.`
-                : `LOWERVIBE v${resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME} update is ready.`,
+              `LOWERVIBE v${resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME} update is ready.`,
               'info'
             );
           }
@@ -398,9 +389,7 @@ export const AppUpdateModal: React.FC = () => {
           setIsOpen(false);
           if (manualTrigger) {
             showToast(
-              isNy
-                ? `LOWERVIBE yanu (v${installedVersionName}) ili ndi zosintha zonse zatsopano.`
-                : `Your LOWERVIBE app (v${installedVersionName}) is already up to date.`,
+              `Your LOWERVIBE app (v${installedVersionName}) is already up to date.`,
               'success'
             );
           }
@@ -414,7 +403,6 @@ export const AppUpdateModal: React.FC = () => {
       installedVersionCode,
       installedVersionName,
       isNativeApk,
-      isNy,
       showToast,
       syncTrialLockState,
     ]
@@ -542,9 +530,7 @@ export const AppUpdateModal: React.FC = () => {
     if (trialUsed || mandatoryLocked) {
       triggerHaptic('tap');
       showToast(
-        isNy
-          ? 'Mwyesa kale kamodzi — ikani zosintha zatsopano kuti mupitilize.'
-          : 'You already tested this update once. Install it now to unlock everything.',
+        'You already tested this update once. Install it now to unlock everything.',
         'info'
       );
       return;
@@ -561,9 +547,7 @@ export const AppUpdateModal: React.FC = () => {
     setMandatoryLocked(true);
     setPreviewActive(false);
     showToast(
-      isNy
-        ? `Mwaona zosintha za v${remoteVersionName} — ikani tsopano kuti musangalale nazo!`
-        : `Preview complete — install LOWERVIBE v${remoteVersionName} to unlock the new update.`,
+      `Preview complete — install LOWERVIBE v${remoteVersionName} to unlock the new update.`,
       'info'
     );
   };
@@ -573,9 +557,7 @@ export const AppUpdateModal: React.FC = () => {
     setProgressState({
       stage: 'downloading',
       percent: 4,
-      message: isNy
-        ? 'Ikutsitsa phukusi latsopano la LOWERVIBE...'
-        : 'Downloading latest LOWERVIBE update...',
+      message: 'Downloading latest LOWERVIBE update...',
     });
 
     try {
@@ -595,9 +577,7 @@ export const AppUpdateModal: React.FC = () => {
           setProgressState({
             stage: 'downloading',
             percent: pct,
-            message: isNy
-              ? `Ikutsitsa zosintha (${pct}%)...`
-              : `Downloading update (${pct}%)...`,
+            message: `Downloading update (${pct}%)...`,
           });
         }
         const blob = new Blob(parts, { type: 'application/vnd.android.package-archive' });
@@ -609,9 +589,7 @@ export const AppUpdateModal: React.FC = () => {
       setProgressState({
         stage: 'installing',
         percent: 100,
-        message: isNy
-          ? 'Fayilo yakonzeka — tsegulani LOWERVIBE-v2.apk kuti pulogalamu yatsopano iikidwe.'
-          : 'Update downloaded — open LOWERVIBE-v2.apk to finish installing.',
+        message: 'Update downloaded — open LOWERVIBE-v2.apk to finish installing.',
       });
 
       // Only record installed hint on external web browsers; inside the native APK wait until
@@ -635,9 +613,7 @@ export const AppUpdateModal: React.FC = () => {
       setProgressState({ stage: 'idle', percent: 0, message: '' });
       setIsOpen(false);
       showToast(
-        isNy
-          ? 'LOWERVIBE-v2.apk yatsitsidwa — tsegulani kuti muike.'
-          : 'LOWERVIBE-v2.apk downloaded — open it to finish installing.',
+        'LOWERVIBE-v2.apk downloaded — open it to finish installing.',
         'success'
       );
 
@@ -681,9 +657,7 @@ export const AppUpdateModal: React.FC = () => {
       const started = startNativeInAppApkUpdate(manifestUrl, directUrl);
       if (started) {
         showToast(
-          isNy
-            ? 'Zosintha zikutsitsidwa — pulogalamu idzatseka ndi kudzatsegulanso yokha pakatha.'
-            : 'Downloading update in background — LOWERVIBE will close and reopen with the new version.',
+          'Downloading update in background — LOWERVIBE will close and reopen with the new version.',
           'info'
         );
         return;
@@ -697,9 +671,7 @@ export const AppUpdateModal: React.FC = () => {
     if (mandatoryLocked) {
       triggerHaptic('tap');
       showToast(
-        isNy
-          ? 'Ikani zosintha zatsopano kuti mupitilize kugwiritsa ntchito pulogalamu.'
-          : `Install LOWERVIBE v${remoteVersionName} to continue enjoying the new update.`,
+        `Install LOWERVIBE v${remoteVersionName} to continue enjoying the new update.`,
         'info'
       );
       return;
@@ -714,9 +686,7 @@ export const AppUpdateModal: React.FC = () => {
     if (progressState.stage === 'downloading' || progressState.stage === 'verifying') {
       setIsOpen(false);
       showToast(
-        isNy
-          ? 'Zosintha zikupitilira kutsitsidwa — tikuuzani zikangotha.'
-          : 'Update continues downloading in background.',
+        'Update continues downloading in background.',
         'info'
       );
       return;
@@ -733,9 +703,7 @@ export const AppUpdateModal: React.FC = () => {
     registerPreviewInteraction();
     if (previewOnline) {
       setPreviewOnline(false);
-      const alertText = isNy
-        ? 'Admin: Nyimbo yatsopano yafika (yasungidwa popanda intaneti)'
-        : 'Release alert queued while offline for instant reconnect delivery';
+      const alertText = 'Release alert queued while offline for instant reconnect delivery';
       setPreviewQueuedAlert(alertText);
     } else {
       setPreviewOnline(true);
@@ -770,7 +738,7 @@ export const AppUpdateModal: React.FC = () => {
       className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label={isNy ? 'Zosintha zatsopano za LOWERVIBE' : 'LOWERVIBE App Update'}
+      aria-label={'LOWERVIBE App Update'}
     >
       <div className="relative w-full max-w-2xl rounded-t-[30px] sm:rounded-[30px] bg-[#0B0E0B] border border-[#242C24] shadow-[0_32px_90px_rgba(0,0,0,0.82)] text-[#F4F7F2] overflow-hidden max-h-[94dvh] flex flex-col">
         {/* Hero Header */}
@@ -796,12 +764,12 @@ export const AppUpdateModal: React.FC = () => {
                   {mandatoryLocked ? (
                     <>
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isNy ? 'Chonde Ikani Zosintha Tsopano' : 'Update Required to Continue'}</span>
+                      <span>{'Update Required to Continue'}</span>
                     </>
                   ) : (
                     <>
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isNy ? 'Zosintha Zatsopano Zafika' : 'Official Update Ready'}</span>
+                      <span>{'Official Update Ready'}</span>
                     </>
                   )}
                 </div>
@@ -820,7 +788,7 @@ export const AppUpdateModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDismiss}
-                aria-label={isNy ? 'Tsekani' : 'Close'}
+                aria-label={'Close'}
                 className="min-w-[44px] min-h-[44px] rounded-xl text-[#9EA89E] hover:text-white hover:bg-white/5 flex items-center justify-center transition cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
@@ -837,14 +805,10 @@ export const AppUpdateModal: React.FC = () => {
               <Lock className="w-5 h-5 text-[#C6FF3D] shrink-0 mt-0.5" />
               <div className="space-y-1 text-xs">
                 <div className="font-bold text-white text-sm">
-                  {isNy
-                    ? 'Mayeso anu a kamodzi atha'
-                    : 'Your one-time update preview has ended'}
+                  {'Your one-time update preview has ended'}
                 </div>
                 <p className="text-[#C6D0C6] leading-relaxed">
-                  {isNy
-                    ? `Kuti mupitilize kusangalala ndi zosintha zonse za v${remoteVersionName}, dinani batani la "Ikani Tsopano" pansipa.`
-                    : `Install LOWERVIBE v${remoteVersionName} below to unlock the live notification player, smooth duration timeline, and offline-resilient alerts permanently.`}
+                  {`Install LOWERVIBE v${remoteVersionName} below to unlock the live notification player, smooth duration timeline, and offline-resilient alerts permanently.`}
                 </p>
               </div>
             </div>
@@ -855,15 +819,11 @@ export const AppUpdateModal: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#1E261E]">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-white">
-                  {isNy ? 'Yesani zatsopano musanaike' : 'Try the new update before installing'}
+                  {'Try the new update before installing'}
                 </h3>
                 <p className="text-xs text-[#9EA89E]">
                   {mandatoryLocked || trialUsed
-                    ? isNy
-                      ? 'Mwayeso a kamodzi agwiritsidwa ntchito'
-                      : '1-time preview used · install to unlock full access'
-                    : isNy
-                    ? 'Mutha kuyesa kamodzi kokha musanatsitse'
+                    ? '1-time preview used · install to unlock full access'
                     : 'Test every new control once right here inside this prompt'}
                 </p>
               </div>
@@ -878,12 +838,12 @@ export const AppUpdateModal: React.FC = () => {
                   {trialUsed || mandatoryLocked ? (
                     <>
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isNy ? 'Mayeso Atha' : 'Preview Locked'}</span>
+                      <span>{'Preview Locked'}</span>
                     </>
                   ) : (
                     <>
                       <Play className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isNy ? 'Yesani Kamodzi' : 'Test Once'}</span>
+                      <span>{'Test Once'}</span>
                     </>
                   )}
                 </button>
@@ -1082,14 +1042,14 @@ export const AppUpdateModal: React.FC = () => {
 
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <span className="text-[11px] text-[#9EA89E] tabular-nums">
-                    {isNy ? 'Mukamaliza kuyesa, pulogalamu idzafuna kuika.' : 'When done testing, install to keep these features.'}
+                    {'When done testing, install to keep these features.'}
                   </span>
                   <button
                     type="button"
                     onClick={handleFinishPreviewAndLock}
                     className="min-h-[40px] px-3.5 rounded-xl bg-[#1A221A] border border-[#324032] text-xs font-semibold text-white hover:border-[#C6FF3D] transition cursor-pointer whitespace-nowrap"
                   >
-                    {isNy ? 'Malizani Kuyesa' : 'Done Testing'}
+                    {'Done Testing'}
                   </button>
                 </div>
               </div>
@@ -1111,9 +1071,7 @@ export const AppUpdateModal: React.FC = () => {
               <div className="flex items-start gap-2 text-amber-300 font-bold">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  {isNy
-                    ? 'Chonde chotsani LOWERVIBE yakale kamodzi yokha'
-                    : 'Previous Test Build Signature Detected'}
+                  {'Previous Test Build Signature Detected'}
                 </span>
               </div>
               <p className="text-[11px] text-[#E6DFC5] leading-relaxed">
@@ -1127,7 +1085,7 @@ export const AppUpdateModal: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 text-[#0A0B0A] text-[11px] font-extrabold hover:brightness-95 transition"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Tsegulani Tsamba la APK mu Chrome' : 'Open APK Page in Chrome'}</span>
+                <span>{'Open APK Page in Chrome'}</span>
               </a>
             </div>
           ) : (
@@ -1178,7 +1136,7 @@ export const AppUpdateModal: React.FC = () => {
                 }}
                 className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#161B16] border border-[#2A312A] text-xs font-semibold text-[#C6D0C6] hover:text-white transition cursor-pointer"
               >
-                {isNy ? 'Lekanitsani' : 'Cancel'}
+                {'Cancel'}
               </button>
               <button
                 type="button"
@@ -1186,7 +1144,7 @@ export const AppUpdateModal: React.FC = () => {
                 onClick={handleDismiss}
                 className="flex-[1.6] min-h-[48px] px-4 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-95 transition cursor-pointer disabled:opacity-60"
               >
-                <span>{isNy ? 'Pitiliza Kuseri' : 'Continue in Background'}</span>
+                <span>{'Continue in Background'}</span>
               </button>
             </>
           ) : (
@@ -1198,11 +1156,7 @@ export const AppUpdateModal: React.FC = () => {
                   className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#161B16] border border-[#2A312A] text-xs font-semibold text-[#C6D0C6] hover:text-white transition cursor-pointer"
                 >
                   {previewActive
-                    ? isNy
-                      ? 'Malizani Kuyesa'
-                      : 'Finish Preview'
-                    : isNy
-                    ? 'Pambuyo'
+                    ? 'Finish Preview'
                     : 'Later'}
                 </button>
               )}
@@ -1217,18 +1171,14 @@ export const AppUpdateModal: React.FC = () => {
                 {progressState.stage === 'installing' ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    <span>{isNy ? 'Ikutsegula Installer...' : 'Installing Update...'}</span>
+                    <span>{'Installing Update...'}</span>
                   </>
                 ) : (
                   <>
                     <Download className="w-4 h-4 shrink-0" />
                     <span>
                       {progressState.stage === 'error'
-                        ? isNy
-                          ? 'Yesaninso Kuika'
-                          : 'Retry Install'
-                        : isNy
-                        ? `Ikani LOWERVIBE v${remoteVersionName}`
+                        ? 'Retry Install'
                         : `Install Update v${remoteVersionName}`}
                     </span>
                   </>

@@ -1,10 +1,10 @@
 import { Album, Artist, FounderProfile, Track } from '../types';
 
-const DEFAULT_TITLE = 'LOWERVIBE — African Independent Music';
+const DEFAULT_TITLE = 'LOWERVIBE — Global Independent Music';
 const DEFAULT_DESCRIPTION =
-  'Stream independent music from Malawi, Nigeria, and across Africa. Discover new artists, save tracks offline, and support creators directly.';
+  'Stream independent music from artists worldwide. Discover rising creators, sync lyrics, save tracks offline, and support musicians directly on LOWERVIBE.';
 const DEFAULT_KEYWORDS =
-  'LOWERVIBE, LOWERVIBE Media House, African music streaming, independent African artists, Malawi music, John Innocent George, brownjnr, Nsanje Boma, TA Ngabu, offline music player, artist studio';
+  'LOWERVIBE, LOWERVIBE Media House, global independent music, music streaming platform, independent artists worldwide, Afro-Fusion, Amapiano, Hip-Hop, Pop, R&B, John Innocent George, brownjnr, Nsanje Boma, offline music player, artist studio';
 const PRODUCTION_ORIGIN = 'https://lowervibemusic.web.app';
 
 const FOUNDER_KEYWORDS =
@@ -115,7 +115,9 @@ function setCanonicalLink(href: string): void {
 
 function setHreflangLinks(href: string): void {
   if (typeof document === 'undefined') return;
-  for (const lang of ['en', 'ny', 'x-default']) {
+  const obsoleteNy = document.head.querySelector('link[rel="alternate"][hreflang="ny"]');
+  if (obsoleteNy) obsoleteNy.remove();
+  for (const lang of ['en', 'x-default']) {
     let el = document.head.querySelector(
       `link[rel="alternate"][hreflang="${lang}"]`
     ) as HTMLLinkElement | null;
@@ -257,7 +259,7 @@ export function buildArtistSeoPayload(
 
   const baseDesc = rawBio
     ? `${rawBio} Stream ${trackLabel} by ${safeName}${locClause} on LOWERVIBE.`
-    : `Listen to ${safeName}${locClause} on LOWERVIBE. Stream ${trackLabel}, explore top songs, and support independent African music creators directly.`;
+    : `Listen to ${safeName}${locClause} on LOWERVIBE. Stream ${trackLabel}, explore top songs, and support independent music creators directly.`;
   const description = truncateText(baseDesc, 160);
 
   const artistCoverPath = artist.id
@@ -336,12 +338,12 @@ export function applyArtistSeoMeta(artist: Artist, tracksCount = 0): void {
   setMetaTag(
     'name',
     'keywords',
-    `${artist.name}, ${(artist.genres || []).join(', ')}, LOWERVIBE artist, African independent music`
+    `${artist.name}, ${(artist.genres || []).join(', ')}, LOWERVIBE artist, independent music`
   );
 
   setMetaTag('property', 'og:type', 'profile');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -408,15 +410,11 @@ export function buildTrackSeoPayload(
   const audioUrl = resolvePublicAudioUrl(track.audioUrl, options.origin);
   const datePublished = track.releaseDate ? track.releaseDate.trim().slice(0, 10) : undefined;
 
-  const hasChichewaSignals = /chichewa|malawi|nsanje|blantyre|lilongwe|mzuzu/i.test(
-    `${track.genre || ''} ${track.region || ''} ${(track.vibeTags || []).join(' ')} ${track.story || ''}`
-  );
-
   const structuredData: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'MusicRecording',
     name: safeTrack,
-    inLanguage: hasChichewaSignals ? ['ny', 'en'] : ['en'],
+    inLanguage: ['en'],
     byArtist: {
       '@type': 'MusicGroup',
       name: safeArtist,
@@ -499,12 +497,12 @@ export function applyTrackSeoMeta(track: Track, artist?: Artist | null): void {
   setMetaTag(
     'name',
     'keywords',
-    `${track.title}, ${track.artistName}, ${track.genre || 'African music'}, LOWERVIBE`
+    `${track.title}, ${track.artistName}, ${track.genre || 'Independent music'}, LOWERVIBE`
   );
 
   setMetaTag('property', 'og:type', 'music.song');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -575,7 +573,7 @@ export function applyChartsSeoMeta(options?: {
   const description = truncateText(
     safeTrack
       ? `Explore ${options?.totalCount || 'top'} tracks on LOWERVIBE ${chartLabel}. #1 right now: "${safeTrack}"${safeArtist ? ` by ${safeArtist}` : ''}. Stream free offline & online.`
-      : 'Explore the most played songs, fastest-rising trending tracks, and top genres across LOWERVIBE Media House. Stream independent African music.',
+      : 'Explore the most played songs, fastest-rising trending tracks, and top genres worldwide on LOWERVIBE Media House. Stream independent music.',
     160
   );
 
@@ -607,7 +605,7 @@ export function applyChartsSeoMeta(options?: {
   );
   setMetaTag('property', 'og:type', 'website');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', title);
   setMetaTag('property', 'og:description', description);
@@ -688,7 +686,7 @@ function buildFounderAndCompanyGraph(
     alternateName: ['LOWERVIBE', 'LOWERVIBE Music'],
     url: `${origin}/`,
     description:
-      'LOWERVIBE Media House is an independent African music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
+      'LOWERVIBE Media House is a global independent music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
     logo: {
       '@type': 'ImageObject',
       url: logoUrl,
@@ -714,10 +712,10 @@ function buildFounderAndCompanyGraph(
       '@type': 'ContactPoint',
       email: 'lowervibe@gmail.com',
       contactType: 'Bookings, Press & Creator Support',
-      areaServed: ['MW', 'AF', 'Worldwide'],
-      availableLanguage: ['English', 'Chichewa'],
+      areaServed: 'Worldwide',
+      availableLanguage: ['English'],
     },
-    areaServed: ['Malawi', 'Africa', 'Worldwide'],
+    areaServed: 'Worldwide',
     ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 
@@ -818,9 +816,9 @@ function buildFounderAndCompanyGraph(
   }
 
   const canonicalUrl = `${origin}/about`;
-  const title = 'About LOWERVIBE Media House — Independent African Music';
+  const title = 'About LOWERVIBE Media House — Global Independent Music';
   const description = truncateText(
-    'Learn about LOWERVIBE Media House in Nsanje Boma, TA Ngabu, Malawi, founded by John Innocent George (brownjnr) for independent African musicians and listeners.',
+    'Learn about LOWERVIBE Media House, founded in Nsanje Boma, TA Ngabu, Malawi by John Innocent George (brownjnr) for independent musicians and listeners worldwide.',
     160
   );
   return {
@@ -879,7 +877,7 @@ export function applyFounderSeoMeta(profile?: Partial<FounderProfile> | null): v
 
   setMetaTag('property', 'og:type', 'profile');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -924,7 +922,7 @@ export function applyAboutSeoMeta(profile?: Partial<FounderProfile> | null): voi
 
   setMetaTag('property', 'og:type', 'website');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE Media House');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -983,7 +981,7 @@ export function buildAlbumSeoPayload(
 
   const albumTracks = options.albumTracks || [];
   const trackCount = albumTracks.length || album.trackIds?.length || 0;
-  const genreText = (album.genre || 'Independent African Music').trim();
+  const genreText = (album.genre || 'Independent Music').trim();
   const yearText = album.releaseDate ? ` (${album.releaseDate.slice(0, 4)})` : '';
   const rawDesc = (album.description || '').replace(/\s+/g, ' ').trim();
 
@@ -1061,8 +1059,8 @@ export function buildAlbumSeoPayload(
       safeArtist,
       `${safeTitle} ${typeLabel}`,
       `${safeTitle} download stream`,
-      album.genre || 'African Music',
-      album.region || 'Malawi',
+      album.genre || 'Independent Music',
+      album.region || 'Global',
       'LOWERVIBE',
       'LOWERVIBE Media House',
     ]
@@ -1101,7 +1099,7 @@ export function applyAlbumSeoMeta(
 
   setMetaTag('property', 'og:type', 'music.album');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', seo.title);
   setMetaTag('property', 'og:description', seo.description);
@@ -1145,13 +1143,13 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
 
   const routeMetaMap: Record<string, { title: string; description: string }> = {
     home: {
-      title: 'LOWERVIBE — Stream Independent African Music',
+      title: 'LOWERVIBE — Stream Independent Music Worldwide',
       description: DEFAULT_DESCRIPTION,
     },
     discover: {
       title: 'Discover Charts & Genres — LOWERVIBE Music',
       description:
-        'Explore Top 10 charts, Afro-Fusion, Amapiano, Chillout, and rising independent artists across Malawi, Nigeria, and the African diaspora.',
+        'Explore Top 10 charts, Afro-Fusion, Amapiano, Hip-Hop, Pop, Chillout, and rising independent artists from countries around the world.',
     },
     charts: {
       title: 'Most Played & Trending Charts — LOWERVIBE',
@@ -1161,7 +1159,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
     artists: {
       title: 'Independent Artists Directory — LOWERVIBE',
       description:
-        'Browse verified African musicians, follow creators directly, and explore original songs, albums, and regional playlists on LOWERVIBE.',
+        'Browse verified independent musicians worldwide, follow creators directly, and explore original songs, albums, and regional playlists on LOWERVIBE.',
     },
     library: {
       title: 'Your Music Library & Offline Saves — LOWERVIBE',
@@ -1183,7 +1181,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
         ? `Search "${truncateText(searchQuery, 28)}" — LOWERVIBE`
         : 'Search Songs, Artists & Genres — LOWERVIBE',
       description:
-        'Search across independent African tracks, artists, regional genres, and curated playlists on LOWERVIBE for instant high-quality streaming.',
+        'Search across independent tracks, artists, global genres, and curated playlists on LOWERVIBE for instant high-quality streaming.',
     },
     terms: {
       title: 'Terms of Service & Creator Rules — LOWERVIBE',
@@ -1201,9 +1199,9 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
         'Understand LOWERVIBE original audio rules, rights-holder verification, and how to submit a copyright infringement or DMCA takedown notice.',
     },
     about: {
-      title: 'About LOWERVIBE — African Independent Music',
+      title: 'About LOWERVIBE — Global Independent Music',
       description:
-        'Learn about LOWERVIBE, our Malawi and African independent music platform, creator tools, and direct support contacts.',
+        'Learn about LOWERVIBE Media House, our global independent music platform, creator tools, and direct support contacts.',
     },
     founder: {
       title: 'John Innocent George (brownjnr) — Founder of LOWERVIBE',
@@ -1235,9 +1233,9 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
       description: 'Verify your Google Account to return signed in to LOWERVIBE.',
     },
     download: {
-      title: 'Download LOWERVIBE V.2 APK — Offline African Music App',
+      title: 'Download LOWERVIBE V.2 APK — Offline Global Music App',
       description:
-        'Download the official LOWERVIBE V.2 Android APK for free. Stream Malawian and African music offline with synced lyrics and lock-screen controls.',
+        'Download the official LOWERVIBE V.2 Android APK for free. Stream independent music worldwide offline with synced lyrics and lock-screen controls.',
     },
     admin_dashboard: {
       title: 'LOWERVIBE — Administration Portal',
@@ -1287,7 +1285,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
 
   setMetaTag('property', 'og:type', 'website');
   setMetaTag('property', 'og:locale', 'en_US');
-  setMetaTag('property', 'og:locale:alternate', 'ny_MW');
+  removeMetaTag('property', 'og:locale:alternate');
   setMetaTag('property', 'og:site_name', 'LOWERVIBE');
   setMetaTag('property', 'og:title', meta.title);
   setMetaTag('property', 'og:description', meta.description);
@@ -1386,7 +1384,7 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
                     name: 'What is LOWERVIBE Music?',
                     acceptedAnswer: {
                       '@type': 'Answer',
-                      text: 'LOWERVIBE is an independent African music streaming and creator platform connecting listeners to Malawian, Afro-Fusion, Amapiano, Hip-Hop, and diaspora releases with offline saving and synced lyrics.',
+                      text: 'LOWERVIBE is a global independent music streaming and creator platform connecting listeners worldwide to Afro-Fusion, Amapiano, Hip-Hop, Pop, R&B, and emerging releases with offline saving and synced lyrics.',
                     },
                   },
                   {

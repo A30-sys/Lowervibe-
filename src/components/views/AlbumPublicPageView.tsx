@@ -28,7 +28,6 @@ export const AlbumPublicPageView: React.FC = () => {
   const { currentRoute, navigate } = useRouter();
   const albumId = currentRoute.params.id;
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const { showToast } = useToast();
 
   const {
@@ -145,7 +144,7 @@ export const AlbumPublicPageView: React.FC = () => {
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
         <p className="text-xs font-semibold text-[var(--text-muted)]">
-          {isNy ? 'Ikutsegula alubamu...' : 'Loading album...'}
+          {'Loading album...'}
         </p>
       </div>
     );
@@ -158,12 +157,10 @@ export const AlbumPublicPageView: React.FC = () => {
           <Disc3 className="w-7 h-7" />
         </div>
         <h1 className="text-xl font-extrabold font-heading text-[var(--text)]">
-          {isNy ? 'Alubamu sinapezeke' : 'Album not found'}
+          {'Album not found'}
         </h1>
         <p className="text-xs text-[var(--text-muted)]">
-          {isNy
-            ? 'Alubamu yomwe mukuifuna sinapezeke kapena yachotsedwa.'
-            : 'The album or EP you requested could not be found or is no longer public.'}
+          {'The album or EP you requested could not be found or is no longer public.'}
         </p>
         <button
           type="button"
@@ -210,7 +207,7 @@ export const AlbumPublicPageView: React.FC = () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedLink(true);
-      showToast(isNy ? 'Ulalo wa alubamu wakopedwa!' : 'Album link copied for sharing!');
+      showToast('Album link copied for sharing!');
       window.setTimeout(() => setCopiedLink(false), 2200);
     } catch {
       showToast('Copy link: ' + shareUrl);
@@ -240,7 +237,7 @@ export const AlbumPublicPageView: React.FC = () => {
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] min-h-[44px] cursor-pointer"
         >
           {copiedLink ? <Check className="w-4 h-4 text-[var(--accent-text)]" /> : <Share2 className="w-4 h-4" />}
-          <span>{copiedLink ? (isNy ? 'Zakopedwa' : 'Link Copied') : isNy ? 'Gawirani Alubamu' : 'Share Album'}</span>
+          <span>{copiedLink ? ('Link Copied') : 'Share Album'}</span>
         </button>
       </div>
 
@@ -322,11 +319,7 @@ export const AlbumPublicPageView: React.FC = () => {
                 )}
                 <span>
                   {isAlbumCurrentlyPlaying
-                    ? isNy
-                      ? 'Imani'
-                      : 'Pause Album'
-                    : isNy
-                    ? 'Imbani Alubamu'
+                    ? 'Pause Album'
                     : 'Play Album'}
                 </span>
               </button>
@@ -345,11 +338,7 @@ export const AlbumPublicPageView: React.FC = () => {
                   )}
                   <span>
                     {allSavedOffline
-                      ? isNy
-                        ? 'Zasungidwa Offline'
-                        : 'Saved Offline'
-                      : isNy
-                      ? 'Sungani Zonse Offline'
+                      ? 'Saved Offline'
                       : 'Save Album Offline'}
                   </span>
                 </button>
@@ -364,7 +353,7 @@ export const AlbumPublicPageView: React.FC = () => {
         <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
           <h2 className="text-sm font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
             <Music className="w-4 h-4 text-[var(--accent-text)]" />
-            <span>{isNy ? 'Nyimbo za mu Alubamu' : 'Tracklist'}</span>
+            <span>{'Tracklist'}</span>
           </h2>
           <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
             {albumTracks.length} {albumTracks.length === 1 ? 'track' : 'tracks'}
@@ -373,9 +362,7 @@ export const AlbumPublicPageView: React.FC = () => {
 
         {albumTracks.length === 0 ? (
           <div className="p-10 text-center text-xs text-[var(--text-muted)]">
-            {isNy
-              ? 'Palibe nyimbo zomwe zafalitsidwa mu alubamuyi pakali pano.'
-              : 'No published tracks found in this release yet.'}
+            {'No published tracks found in this release yet.'}
           </div>
         ) : (
           <div className="divide-y divide-[var(--border)]">

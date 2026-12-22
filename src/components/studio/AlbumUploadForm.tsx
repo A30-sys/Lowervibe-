@@ -100,14 +100,13 @@ function isValidHttpsUrl(val: string): boolean {
 export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
   mode,
   lockedArtist,
-  defaultRegion = 'Malawi',
+  defaultRegion = 'Global',
   onSuccess,
   onCancel,
 }) => {
   const { currentUser } = useAuth();
   const { artists, saveNewTrack, saveNewAlbum, upsertGenre } = useAudio();
   const { language } = useLanguage();
-  const isNy = language === 'ny';
 
   const [albumType, setAlbumType] = useState<AlbumType>('album');
   const [albumTitle, setAlbumTitle] = useState('');
@@ -115,7 +114,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
     lockedArtist?.name || (mode === 'studio' ? currentUser?.name || '' : '')
   );
   const [genre, setGenre] = useState('Afro-Fusion');
-  const [region, setRegion] = useState(defaultRegion || 'Malawi');
+  const [region, setRegion] = useState(defaultRegion || 'Global');
   const [releaseDate, setReleaseDate] = useState(new Date().toISOString().split('T')[0]);
   const [mood, setMood] = useState('');
   const [description, setDescription] = useState('');
@@ -250,9 +249,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
       const origKb = Math.max(1, Math.round(compressed.originalBytes / 1024));
       const newKb = Math.max(1, Math.round(compressed.compressedBytes / 1024));
       setCoverCompressionNote(
-        isNy
-          ? `Yachepetsedwa kuchokera ${origKb} KB kufika ${newKb} KB (${compressed.width}x${compressed.height}px)`
-          : `Optimized from ${origKb} KB to ${newKb} KB (${compressed.width}x${compressed.height}px)`
+        `Optimized from ${origKb} KB to ${newKb} KB (${compressed.width}x${compressed.height}px)`
       );
     } catch (err) {
       setCoverError(err instanceof Error ? err.message : 'Invalid cover image file.');
@@ -347,9 +344,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
     const { localId, lyricsText, audioFile, audioUrl, title, durationSeconds } = params;
     if (!lyricsText.trim()) {
       setUploadError(
-        isNy
-          ? `Lembani mawu enieni a "${title}" kaye kuti agwirizane ndi beat.`
-          : `Write real lyrics for "${title}" first so LOWERVIBE can detect the beat start and sync them.`
+        `Write real lyrics for "${title}" first so LOWERVIBE can detect the beat start and sync them.`
       );
       return;
     }
@@ -432,28 +427,22 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
   const validateReady = (): string | null => {
     if (!currentUser) return 'Please sign in before uploading an album.';
     if (!albumTitle.trim()) {
-      return isNy ? 'Lembani dzina la alubamu kapena EP.' : 'Enter an album or EP title.';
+      return 'Enter an album or EP title.';
     }
     const cleanArtist = (lockedArtist?.name || artistNameInput).trim();
     if (mode === 'admin' && !cleanArtist) {
       return 'Enter the artist name for this release.';
     }
     if (queuedTracks.length === 0) {
-      return isNy
-        ? 'Onjezani nyimbo imodzi kapena zambiri mu alubamuyi.'
-        : 'Add at least 1 song to this album.';
+      return 'Add at least 1 song to this album.';
     }
     for (let i = 0; i < queuedTracks.length; i++) {
       const tr = queuedTracks[i];
       if (!tr.title.trim()) {
-        return isNy
-          ? `Lembani dzina la nyimbo ya nambala ${i + 1}.`
-          : `Enter a title for track #${i + 1}.`;
+        return `Enter a title for track #${i + 1}.`;
       }
       if (!tr.audioFile && !isValidHttpsUrl(tr.audioUrlInput)) {
-        return isNy
-          ? `Sankhani fayilo kapena ulalo wa HTTPS pa nyimbo #${i + 1} ("${tr.title}").`
-          : `Select an audio file or valid HTTPS audio link for track #${i + 1} ("${tr.title}").`;
+        return `Select an audio file or valid HTTPS audio link for track #${i + 1} ("${tr.title}").`;
       }
       if (tr.audioFile && tr.audioFile.size <= 0) {
         return `Track #${i + 1}: Selected audio file is empty.`;
@@ -463,14 +452,10 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
       }
     }
     if (coverBlob && !artworkNoLogoConfirmed) {
-      return isNy
-        ? 'Tsimikizirani kuti chithunzi cha alubamu chilibe chizindikiro cha nsanja ina.'
-        : "Confirm the cover artwork has no other platform's logo and you own the rights.";
+      return "Confirm the cover artwork has no other platform's logo and you own the rights.";
     }
     if (!rightsConfirmed) {
-      return isNy
-        ? 'Tsimikizirani kuti muli ndi ufulu wofalitsa nyimbo zonse za alubamuyi.'
-        : 'Confirm you own or control the publishing rights for all tracks in this release.';
+      return 'Confirm you own or control the publishing rights for all tracks in this release.';
     }
     return null;
   };
@@ -515,11 +500,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
       // 1. Upload shared Album Cover Artwork once
       setUploadStatusText(
         coverBlob
-          ? isNy
-            ? 'Kukweza chithunzi cha alubamu...'
-            : 'Uploading shared album cover artwork...'
-          : isNy
-          ? 'Kukonzekera alubamu...'
+          ? 'Uploading shared album cover artwork...'
           : 'Preparing album release...'
       );
 
@@ -561,8 +542,8 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             name: cleanArtistName,
             handle: cleanHandle,
             genres: [canonicalGenre],
-            location: region || 'Malawi',
-            country: region || 'Malawi',
+            location: region || 'Global',
+            country: region || 'Global',
             avatar: finalCoverUrl !== LOWERVIBE_ICON_ARTWORK ? finalCoverUrl : artistAvatar,
             banner: DEFAULT_BANNER_SVG,
             bio:
@@ -605,9 +586,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         const trackId = `track-${baseStamp}-${trackNumber}`;
 
         setUploadStatusText(
-          isNy
-            ? `Kukweza nyimbo ${trackNumber} pa ${totalTracks}: "${row.title.trim()}"...`
-            : `Uploading track ${trackNumber} of ${totalTracks}: "${row.title.trim()}"...`
+          `Uploading track ${trackNumber} of ${totalTracks}: "${row.title.trim()}"...`
         );
 
         if (row.audioFile) {
@@ -654,9 +633,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         let resolvedRowLanguage = row.detectedLanguage;
         if (resolvedRowLyrics && !parseLrc(resolvedRowLyrics).isSynced && (row.audioFile || finalAudioUrl)) {
           setUploadStatusText(
-            isNy
-              ? `Kuyanjanitsa mawu ndi beat (${trackNumber}/${totalTracks}): ${row.title}`
-              : `Syncing lyrics to beat start (${trackNumber}/${totalTracks}): ${row.title}`
+            `Syncing lyrics to beat start (${trackNumber}/${totalTracks}): ${row.title}`
           );
           try {
             const synced = await Promise.race([
@@ -750,7 +727,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
       // 3. Save Album Document
       setUploadProgress(95);
       setUploadStatusText(
-        isNy ? 'Kusunga alubamu mu katalogi...' : 'Finalizing album tracklist...'
+        'Finalizing album tracklist...'
       );
 
       const savedAlbum = await saveNewAlbum({
@@ -820,9 +797,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             <HardDrive className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-bold text-[var(--text)] truncate">
-                {isNy
-                  ? 'Malo Oposungira Nyimbo & Momwe Mungawonjezere Zaulere'
-                  : 'Album Upload Storage & Multi-Stage Free Expansion'}
+                {'Album Upload Storage & Multi-Stage Free Expansion'}
               </div>
               <div className="text-[11px] text-[var(--text-muted)] truncate tabular-nums">
                 {storageSummary
@@ -992,7 +967,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
           <div className="flex items-center gap-2">
             <Disc3 className="w-4 h-4 text-[var(--accent-text)]" />
             <h3 className="text-sm font-bold text-[var(--text)]">
-              {isNy ? '1. Zambiri za Alubamu kapena EP' : '1. Album / EP Details'}
+              {'1. Album / EP Details'}
             </h3>
           </div>
           <div className="inline-flex rounded-xl bg-[var(--surface-2)] border border-[var(--border)] p-1">
@@ -1022,7 +997,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[var(--text)]">
-              {isNy ? 'Dzina la Alubamu *' : 'Album / EP Title *'}
+              {'Album / EP Title *'}
             </label>
             <input
               type="text"
@@ -1030,14 +1005,14 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
               maxLength={160}
               value={albumTitle}
               onChange={(e) => setAlbumTitle(e.target.value)}
-              placeholder={isNy ? 'Mwachitsanzo: Nsanje Nights' : 'e.g. Shire Valley Nights'}
+              placeholder={'e.g. Shire Valley Nights'}
               className="w-full min-h-[44px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[var(--text)]">
-              {isNy ? 'Dzina la Woimba *' : 'Artist Name *'}
+              {'Artist Name *'}
             </label>
             {mode === 'studio' && lockedArtist ? (
               <div className="min-h-[44px] px-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm font-semibold text-[var(--text)] flex items-center">
@@ -1065,7 +1040,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[var(--text)]">
-              {isNy ? 'Mtundu wa Nyimbo *' : 'Primary Genre *'}
+              {'Primary Genre *'}
             </label>
             <GenreSelectOrCustom
               value={genre}
@@ -1076,7 +1051,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[var(--text)]">
-              {isNy ? 'Dziko / Chigawo' : 'Country / Region'}
+              {'Country / Region'}
             </label>
             <RegionSelect
               value={region}
@@ -1087,7 +1062,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[var(--text)]">
-              {isNy ? 'Tsiku Lotulutsa' : 'Release Date'}
+              {'Release Date'}
             </label>
             <input
               type="date"
@@ -1099,7 +1074,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[var(--text)]">
-              {isNy ? 'Maganizo a Alubamu (zosankha)' : 'Mood (optional)'}
+              {'Mood (optional)'}
             </label>
             <MoodSelectOrCustom value={mood} onChange={setMood} />
           </div>
@@ -1107,7 +1082,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
 
         <div className="space-y-1">
           <label className="text-xs font-semibold text-[var(--text)]">
-            {isNy ? 'Mbiri ya Alubamu (zosankha)' : 'Album Notes / Story (optional)'}
+            {'Album Notes / Story (optional)'}
           </label>
           <textarea
             rows={2}
@@ -1115,9 +1090,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={
-              isNy
-                ? 'Fotokozani za alubamuyi, opanga nyimbo, kapena uthenga wake...'
-                : 'Share production credits, inspiration, or notes about this album...'
+              'Share production credits, inspiration, or notes about this album...'
             }
             className="w-full p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
           />
@@ -1126,9 +1099,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         {/* Shared Cover Artwork */}
         <div className="space-y-2">
           <label className="text-xs font-semibold text-[var(--text)]">
-            {isNy
-              ? 'Chithunzi cha Alubamu (1:1 · Chigwiritsidwa ntchito pa nyimbo zonse)'
-              : 'Shared Album Cover Artwork (Optional · Applied across all album tracks)'}
+            {'Shared Album Cover Artwork (Optional · Applied across all album tracks)'}
           </label>
           <div
             onClick={() => coverInputRef.current?.click()}
@@ -1158,16 +1129,12 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                 <span className="truncate">
                   {coverPreview
                     ? coverOriginalName
-                    : isNy
-                    ? 'Dinani kuti mukweze chithunzi cha alubamu'
                     : 'Tap to choose square cover artwork'}
                 </span>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
                 {coverCompressionNote ||
-                  (isNy
-                    ? 'Chithunzi chimachepetsedwa yokha kuti chizigwira ntchito mwachangu.'
-                    : 'Auto-cropped to 1:1 & compressed for instant playback and social previews.')}
+                  ('Auto-cropped to 1:1 & compressed for instant playback and social previews.')}
               </p>
             </div>
           </div>
@@ -1180,14 +1147,10 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-[var(--text)]">
-              {isNy
-                ? `2. Nyimbo za M'alubamu (${queuedTracks.length})`
-                : `2. Album Tracklist (${queuedTracks.length} track${queuedTracks.length === 1 ? '' : 's'})`}
+              {`2. Album Tracklist (${queuedTracks.length} track${queuedTracks.length === 1 ? '' : 's'})`}
             </h3>
             <p className="text-[11px] text-[var(--text-muted)]">
-              {isNy
-                ? 'Sankhani nyimbo zingapo nthawi imodzi kapena sinthani dongosolo.'
-                : 'Select multiple audio files at once and arrange their track order.'}
+              {'Select multiple audio files at once and arrange their track order.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1197,7 +1160,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
               className="min-h-[40px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <UploadCloud className="w-4 h-4" />
-              <span>{isNy ? 'Onjezani Mafayilo' : 'Add Audio Files'}</span>
+              <span>{'Add Audio Files'}</span>
             </button>
             <button
               type="button"
@@ -1205,7 +1168,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
               className="min-h-[40px] px-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>{isNy ? '+ Ulalo' : '+ HTTPS Link'}</span>
+              <span>{'+ HTTPS Link'}</span>
             </button>
           </div>
         </div>
@@ -1229,12 +1192,10 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
           >
             <FileAudio className="w-8 h-8 text-[var(--accent-text)] mx-auto" />
             <div className="text-sm font-bold text-[var(--text)]">
-              {isNy ? 'Dinani kuti musankhe nyimbo za alubamu' : 'Tap to select songs for this album'}
+              {'Tap to select songs for this album'}
             </div>
             <div className="text-xs text-[var(--text-muted)]">
-              {isNy
-                ? 'Mutha kusankha nyimbo 2 mpaka 30 nthawi imodzi (MP3, WAV, FLAC, M4A)'
-                : 'Select multiple tracks at once (MP3, WAV, FLAC, M4A · up to 30 tracks)'}
+              {'Select multiple tracks at once (MP3, WAV, FLAC, M4A · up to 30 tracks)'}
             </div>
           </div>
         ) : (
@@ -1296,7 +1257,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                       }
                       className="px-2.5 py-2 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer"
                     >
-                      {row.isExpanded ? (isNy ? 'Bisani' : 'Less') : isNy ? 'Mawu/BPM' : 'Lyrics/BPM'}
+                      {row.isExpanded ? ('Less') : 'Lyrics/BPM'}
                     </button>
                     <button
                       type="button"
@@ -1334,7 +1295,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                         <label className="text-[11px] font-semibold text-[var(--text-muted)]">
-                          {isNy ? 'Mtundu wa nyimboyi' : 'Track Genre'}
+                          {'Track Genre'}
                         </label>
                         <GenreSelectOrCustom
                           value={row.genre || genre}
@@ -1363,7 +1324,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                       </div>
                       <div className="space-y-1">
                         <label className="text-[11px] font-semibold text-[var(--text-muted)]">
-                          {isNy ? 'Mtima (zosankha)' : 'Track mood (optional)'}
+                          {'Track mood (optional)'}
                         </label>
                         <input
                           type="text"
@@ -1385,7 +1346,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                             }
                             className="accent-[var(--accent)]"
                           />
-                          <span>{isNy ? 'Mawu okhwima (Explicit)' : 'Explicit lyrics'}</span>
+                          <span>{'Explicit lyrics'}</span>
                         </label>
                       </div>
                     </div>
@@ -1394,14 +1355,12 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <label className="text-[11px] font-semibold text-[var(--text-muted)]">
-                            {isNy
-                              ? 'Mawu / LRC (Lembani nokha Chichewa kapena ena)'
-                              : 'Lyrics (Artist-written · Chichewa & any language)'}
+                            {'Lyrics (Artist-written · Any language)'}
                           </label>
                           {row.isRecognizingLyrics && (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)]">
                               <Loader2 className="w-3 h-3 animate-spin" />
-                              <span>{isNy ? 'Ikuyanjanitsa...' : 'Syncing to beat...'}</span>
+                              <span>{'Syncing to beat...'}</span>
                             </span>
                           )}
                           {!row.isRecognizingLyrics && row.detectedLanguage && (
@@ -1428,12 +1387,12 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/35 text-[11px] font-bold text-[var(--accent-text)] cursor-pointer disabled:opacity-50"
                             >
                               <Mic2 className="w-3 h-3" />
-                              <span>{isNy ? 'Gwirizanitsani ndi beat' : 'Sync to beat'}</span>
+                              <span>{'Sync to beat'}</span>
                             </button>
                           )}
                           <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer">
                             <AlignLeft className="w-3 h-3 text-[var(--accent-text)]" />
-                            <span>{isNy ? 'Tengani .lrc' : 'Import .lrc / .txt'}</span>
+                            <span>{'Import .lrc / .txt'}</span>
                             <input
                               type="file"
                               accept=".lrc,.txt,text/plain"
@@ -1458,9 +1417,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
                           updateQueuedTrack(row.localId, { lyrics: e.target.value })
                         }
                         placeholder={
-                          isNy
-                            ? 'Lembani mawu enieni a Chichewa kapena chilankhulo china — kenako dinani Gwirizanitsani ndi beat...'
-                            : 'Write your real Chichewa or English lyrics line by line, then tap Sync to beat...'
+                          'Write your real lyrics line by line in any language, then tap Sync to beat...'
                         }
                         className="w-full p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
                       />
@@ -1476,7 +1433,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
               className="w-full min-h-[42px] rounded-xl border border-dashed border-[var(--border-strong)] hover:border-[var(--accent)] text-xs font-bold text-[var(--accent-text)] flex items-center justify-center gap-1.5 cursor-pointer transition"
             >
               <Plus className="w-4 h-4" />
-              <span>{isNy ? 'Onjezani nyimbo zina' : 'Add more tracks to album'}</span>
+              <span>{'Add more tracks to album'}</span>
             </button>
           </div>
         )}
@@ -1493,9 +1450,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
               className="mt-0.5 accent-[var(--accent)]"
             />
             <span>
-              {isNy
-                ? 'Chithunzi cha alubamuchi chilibe chizindikiro cha nsanja ina ndipo ndili ndi ufulu wake *'
-                : "This album artwork has no other platform's logo and I own the rights *"}
+              {"This album artwork has no other platform's logo and I own the rights *"}
             </span>
           </label>
         )}
@@ -1508,9 +1463,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             className="mt-0.5 accent-[var(--accent)]"
           />
           <span>
-            {isNy
-              ? 'Ndili ndi ufulu wofalitsa nyimbo zonse zomwe zili mu alubamuyi *'
-              : 'I own or control the publishing rights for every track in this album *'}
+            {'I own or control the publishing rights for every track in this album *'}
           </span>
         </label>
       </div>
@@ -1538,7 +1491,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             onClick={onCancel}
             className="min-h-[44px] px-5 rounded-full bg-[var(--surface-2)] text-xs font-semibold text-[var(--text)] cursor-pointer disabled:opacity-50"
           >
-            {isNy ? 'Lekani' : 'Cancel'}
+            {'Cancel'}
           </button>
         ) : (
           <div />
@@ -1552,7 +1505,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
               onClick={() => void handlePublishAlbum(true)}
               className="min-h-[44px] px-5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold text-[var(--text)] cursor-pointer disabled:opacity-50"
             >
-              {isNy ? 'Sungani Zolembedwa' : 'Save Draft'}
+              {'Save Draft'}
             </button>
           )}
           <button
@@ -1564,11 +1517,7 @@ export const AlbumUploadForm: React.FC<AlbumUploadFormProps> = ({
             <CheckCircle2 className="w-4 h-4" />
             <span>
               {isUploading
-                ? isNy
-                  ? 'Ikukweza...'
-                  : 'Publishing Album...'
-                : isNy
-                ? 'Falitsani Alubamu'
+                ? 'Publishing Album...'
                 : `Publish ${albumType === 'ep' ? 'EP' : albumType === 'mixtape' ? 'Mixtape' : 'Album'}`}
             </span>
           </button>

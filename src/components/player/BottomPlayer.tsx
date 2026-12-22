@@ -305,7 +305,6 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   const { currentUser, toggleLikeTrack } = useAuth();
   const { language, t } = useLanguage();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
   const [likePopping, setLikePopping] = useState(false);
 
   // Smooth pull-up / swipe gesture state (mouse, touch & stylus via Pointer Events)
@@ -537,8 +536,6 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
         ? t('quality_saver_96', 'Data Saver · 96 kbps')
         : next === 'high'
         ? t('quality_high_320', 'High · 320 kbps')
-        : isNy
-        ? 'Yokha (Auto 96–320 kbps)'
         : 'Auto (96–320 kbps)';
     showToast(t('switched_quality_toast', 'Audio quality set to {quality}', { quality: label }));
   };
@@ -554,7 +551,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
 
   const quickQualityDesktopLabel =
     effectiveAudioQuality === 'saver'
-      ? isNy ? '96k Deta' : '96k Saver'
+      ? '96k Saver'
       : audioQuality === 'auto'
       ? 'Auto'
       : effectiveAudioQuality === 'lossless'
@@ -876,7 +873,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
   return (
     <div
       className="fixed bottom-[calc(64px+env(safe-area-inset-bottom,0px))] md:bottom-3 left-0 right-0 z-30 px-2 sm:px-4 pointer-events-none"
-      aria-label={isNy ? 'Choleretsa nyimbo' : 'Main audio player'}
+      aria-label={'Main audio player'}
     >
       <div className="relative max-w-5xl mx-auto">
         {/* Pull-up hint toast pill when user drags player upward */}
@@ -888,11 +885,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
             <ChevronUp className="w-3 h-3" />
             <span>
               {cardPullY <= -36
-                ? isNy
-                  ? 'Masulani kuti mutsegule choleretsa chonse'
-                  : 'Release for full player'
-                : isNy
-                ? 'Kokani mmwamba'
+                ? 'Release for full player'
                 : 'Pull up for full player'}
             </span>
           </div>
@@ -1015,7 +1008,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   type="button"
                   onClick={clearPlaybackError}
                   className="p-1 text-[var(--lv-muted)] hover:text-[var(--lv-text)] cursor-pointer"
-                  aria-label={isNy ? 'Chotsani uthenga' : 'Dismiss error'}
+                  aria-label={'Dismiss error'}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1033,8 +1026,8 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 triggerHaptic('tap');
                 onOpenFullscreen();
               }}
-              aria-label={isNy ? 'Kokani mmwamba kuti mutsegule choleretsa chonse' : 'Pull up or tap to expand full player'}
-              title={isNy ? 'Kokani mmwamba kapena dinani' : 'Pull up or click to expand'}
+              aria-label={'Pull up or tap to expand full player'}
+              title={'Pull up or click to expand'}
               className="group/handle px-6 py-1 rounded-full cursor-grab active:cursor-grabbing flex items-center justify-center touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
               <span className="w-9 h-1 rounded-full bg-white/25 group-hover/handle:bg-[var(--lv-accent)] transition-colors" />
@@ -1171,11 +1164,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 }`}
                 title={
                   effectiveShuffling
-                    ? isNy
-                      ? 'Kusakaniza kwayatsidwa (repeat yazimitsidwa)'
-                      : 'Shuffle on (Repeat off)'
-                    : isNy
-                    ? 'Kusakaniza kwazimitsidwa'
+                    ? 'Shuffle on (Repeat off)'
                     : 'Shuffle off'
                 }
                 aria-label={t('shuffle')}
@@ -1231,8 +1220,8 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                     ? 'ring-2 ring-[var(--accent)]/35 shadow-[0_0_20px_rgba(198,255,61,0.35)]'
                     : 'shadow-md'
                 }`}
-                title={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
-                aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo...' : 'Loading audio...') : isPlaying ? t('pause') : t('play')}
+                title={isBuffering ? ('Loading audio...') : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? ('Loading audio...') : isPlaying ? t('pause') : t('play')}
               >
                 {isBuffering ? (
                   <>
@@ -1296,8 +1285,8 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                     toggleMute();
                   }}
                   className="flex p-2 text-[var(--lv-muted)] hover:text-[var(--lv-text)] transition cursor-pointer min-h-[44px] min-w-[38px] items-center justify-center"
-                  title={effectiveMuted ? (isNy ? 'Yatsani phokoso' : 'Unmute') : (isNy ? 'Zimitsani phokoso' : 'Mute')}
-                  aria-label={effectiveMuted ? (isNy ? 'Yatsani phokoso' : 'Unmute') : (isNy ? 'Zimitsani phokoso' : 'Mute')}
+                  title={effectiveMuted ? ('Unmute') : ('Mute')}
+                  aria-label={effectiveMuted ? ('Unmute') : ('Mute')}
                 >
                   {effectiveMuted || effectiveVolume === 0 ? (
                     <VolumeX className="w-4 h-4 text-[var(--lv-danger)]" />
@@ -1319,7 +1308,7 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                   value={effectiveMuted ? 0 : effectiveVolume}
                   onChange={(e) => setVolume(parseFloat(e.target.value))}
                   className="hidden lg:block w-16 h-1 bg-[var(--lv-elevated)] rounded-full appearance-none cursor-pointer accent-[var(--lv-violet)]"
-                  aria-label={isNy ? 'Phokoso' : 'Volume'}
+                  aria-label={'Volume'}
                 />
               </div>
 
@@ -1419,8 +1408,8 @@ const BottomPlayerInner: React.FC<BottomPlayerProps> = ({
                 toggleMute();
               }}
               className="min-h-[40px] min-w-[44px] rounded-lg flex items-center justify-center text-[var(--lv-muted)] transition cursor-pointer"
-              title={effectiveMuted ? (isNy ? 'Yatsani phokoso' : 'Unmute') : (isNy ? 'Zimitsani phokoso' : 'Mute')}
-              aria-label={effectiveMuted ? (isNy ? 'Yatsani phokoso' : 'Unmute') : (isNy ? 'Zimitsani phokoso' : 'Mute')}
+              title={effectiveMuted ? ('Unmute') : ('Mute')}
+              aria-label={effectiveMuted ? ('Unmute') : ('Mute')}
             >
               {effectiveMuted || effectiveVolume === 0 ? (
                 <VolumeX className="w-4 h-4 text-[var(--lv-danger)]" />

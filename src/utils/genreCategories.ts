@@ -43,24 +43,6 @@ const GENRE_ALIAS_MAP: Record<string, string> = {
   'chill': 'Chill & Ambient',
 };
 
-const GENRE_CHICHEWA_MAP: Record<string, string> = {
-  'Afro-Pop': 'Afro-Pop',
-  'Afro-Fusion': 'Afro-Fusion',
-  'Afrobeats': 'Afrobeats',
-  'Dancehall': 'Dancehall',
-  'Trap': 'Trap',
-  'Hip-Hop': 'Hip-Hop',
-  'Amapiano': 'Amapiano',
-  'Gospel': 'Nyimbo za Uzimu',
-  'R&B': 'R&B',
-  'Afro-Soul': 'Afro-Soul',
-  'Reggae': 'Reggae',
-  'Acoustic': 'Nyimbo za Gitala',
-  'Lo-Fi': 'Nyimbo Zofewetsa',
-  'Chill & Ambient': 'Nyimbo Zopumulira',
-  'Other': 'Zina',
-};
-
 function toTitleCase(input: string): string {
   return input
     .split(/\s+/)
@@ -79,12 +61,8 @@ export function normalizeGenreCategory(raw?: string): string {
   return toTitleCase(cleaned);
 }
 
-export function translateGenreCategory(category: string, language: Language): string {
-  const canonical = normalizeGenreCategory(category);
-  if (language === 'ny') {
-    return GENRE_CHICHEWA_MAP[canonical] || canonical;
-  }
-  return canonical;
+export function translateGenreCategory(category: string, _language: Language = 'en'): string {
+  return normalizeGenreCategory(category);
 }
 
 export interface CategorizedTrackGroup {

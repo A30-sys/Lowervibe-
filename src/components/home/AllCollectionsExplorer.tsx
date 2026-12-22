@@ -92,7 +92,6 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
   const { currentUser } = useAuth();
   const { language, t } = useLanguage();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const [filter, setFilter] = useState<CollectionCategoryFilter>('all');
   const [expandedCollectionId, setExpandedCollectionId] = useState<string | null>(null);
@@ -147,7 +146,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         kind: 'playlist',
         title: pl.name,
         subtitle: pl.creatorName
-          ? `${isNy ? 'Wopanga' : 'By'} ${pl.creatorName}`
+          ? `By ${pl.creatorName}`
           : analysis.topGenres[0] || formatTotalDuration(sumTracksDurationSeconds(resolved)),
         reasonPreview: analysis.primaryReason,
         tracks: resolved,
@@ -199,7 +198,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
 
     // 3. Curated Session & Genre Explorer Mixes (synthesized strictly from live catalog tracks)
     if (isNightSession && nightTracks.length > 0) {
-      const title = isNy ? 'Nyimbo za Usiku (Night Session)' : 'Night Session Sync';
+      const title = 'Night Session Sync';
       const analysis = analyzeCollectionForDisplay({
         kind: 'mix',
         title,
@@ -218,7 +217,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         accentIcon: 'moon',
       });
     } else if (morningTracks.length > 0) {
-      const title = isNy ? 'Morning Freshup & Launch' : 'Morning Freshup & Launch';
+      const title = 'Morning Freshup & Launch';
       const analysis = analyzeCollectionForDisplay({
         kind: 'mix',
         title,
@@ -254,7 +253,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
       .forEach(([genreName, list]) => {
         const sorted = [...list].sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 10);
         const localizedGenre = translateGenreCategory(genreName, language);
-        const title = isNy ? `Zosankha za ${localizedGenre}` : `${localizedGenre} Collection`;
+        const title = `${localizedGenre} Collection`;
         const analysis = analyzeCollectionForDisplay({
           kind: 'mix',
           title,
@@ -266,7 +265,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
           id: `mix-genre-${genreName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
           kind: 'mix',
           title,
-          subtitle: `${analysis.artistNames.length || 1} ${isNy ? 'oimba' : 'artists'} · ${formatTotalDuration(sumTracksDurationSeconds(sorted))}`,
+          subtitle: `${analysis.artistNames.length || 1} artists · ${formatTotalDuration(sumTracksDurationSeconds(sorted))}`,
           reasonPreview: analysis.primaryReason,
           tracks: sorted,
           mixFocus: 'genre',
@@ -275,7 +274,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
       });
 
     return items;
-  }, [albums, isNightSession, isNy, language, morningTracks, nightTracks, playlists, publicTracks, t, trackById]);
+  }, [albums, isNightSession, language, morningTracks, nightTracks, playlists, publicTracks, t, trackById]);
 
   const filteredCollections = useMemo(() => {
     if (filter === 'all') return collections;
@@ -315,14 +314,14 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
       : '/discover';
     const fullUrl = typeof window !== 'undefined' ? `${window.location.origin}${sharePath}` : sharePath;
     navigator.clipboard?.writeText(fullUrl).catch(() => {});
-    showToast(isNy ? 'Ulalo wakopedwa' : 'Collection link copied', 'success');
+    showToast('Collection link copied', 'success');
   };
 
   const filterTabs: { id: CollectionCategoryFilter; label: string }[] = [
-    { id: 'all', label: isNy ? 'Zonse' : 'All' },
-    { id: 'playlists', label: isNy ? 'Mindandanda' : 'Playlists' },
-    { id: 'albums', label: isNy ? 'Ma Albamu' : 'Albums' },
-    { id: 'mixes', label: isNy ? 'Zosakaniza' : 'Mixes' },
+    { id: 'all', label: 'All' },
+    { id: 'playlists', label: 'Playlists' },
+    { id: 'albums', label: 'Albums' },
+    { id: 'mixes', label: 'Mixes' },
   ];
 
   return (
@@ -331,12 +330,10 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
         <div>
           <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[var(--text)] flex items-center gap-2">
             <Layers className="w-5 h-5 text-[var(--accent-text)]" />
-            <span>{isNy ? 'Zosonkhanitsa Zonse' : 'All collections'}</span>
+            <span>{'All collections'}</span>
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
-            {isNy
-              ? 'Mindandanda, ma albamu ndi nyimbo zosonkhanitsidwa pamodzi — dinani kuti muwone cholinga chenicheni.'
-              : 'Playlists, stacked song artworks, and albums — tap any card to view why it exists and stream.'}
+            {'Playlists, stacked song artworks, and albums — tap any card to view why it exists and stream.'}
           </p>
         </div>
 
@@ -443,17 +440,13 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                       onPlayNext={() => {
                         [...col.tracks].reverse().forEach((tr) => playNextInQueue(tr));
                         showToast(
-                          isNy
-                            ? `${col.title} iikidwa zotsatira`
-                            : `${col.title} queued to play next`
+                          `${col.title} queued to play next`
                         );
                       }}
                       onAddToQueue={() => {
                         col.tracks.forEach((tr) => addToQueue(tr));
                         showToast(
-                          isNy
-                            ? `${formatTotalDuration(sumTracksDurationSeconds(col.tracks))} zaikidwa mu queue`
-                            : `Added ${formatTotalDuration(sumTracksDurationSeconds(col.tracks))} to queue`
+                          `Added ${formatTotalDuration(sumTracksDurationSeconds(col.tracks))} to queue`
                         );
                       }}
                       onToggleLike={
@@ -468,9 +461,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                                 const removed = await removeTracksOfflineBatch(downloadableIds);
                                 if (removed > 0) {
                                   showToast(
-                                    isNy
-                                      ? 'Zosungidwa zachotsedwa'
-                                      : 'Removed from offline storage'
+                                    'Removed from offline storage'
                                   );
                                 }
                               } else if (col.playlistObj) {
@@ -487,7 +478,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                         isOwner && col.playlistObj
                           ? async () => {
                               await deletePublicPlaylist(col.playlistObj!.id);
-                              showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                              showToast('Playlist deleted');
                             }
                           : undefined
                       }
@@ -535,11 +526,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                   />
                   <span>
                     {isExpanded
-                      ? isNy
-                        ? 'Bisa'
-                        : 'Hide preview'
-                      : isNy
-                      ? 'Nyimbo zake'
+                      ? 'Hide preview'
                       : 'Quick tracks'}
                   </span>
                 </button>
@@ -569,7 +556,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                 ) : (
                   <span className="text-[10px] font-mono text-[var(--text-muted)] inline-flex items-center gap-1">
                     <Info className="w-3.5 h-3.5" />
-                    <span>{isNy ? 'Zambiri' : 'Details'}</span>
+                    <span>{'Details'}</span>
                   </span>
                 )}
               </div>
@@ -612,7 +599,7 @@ export const AllCollectionsExplorer: React.FC<AllCollectionsExplorerProps> = ({
                 className="px-3.5 py-2 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer min-h-[44px]"
               >
                 <Info className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                <span>{isNy ? 'Zambiri & Cholinga' : 'Full details'}</span>
+                <span>{'Full details'}</span>
               </button>
               <button
                 type="button"

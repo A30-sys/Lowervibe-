@@ -49,7 +49,6 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
   const { navigate } = useRouter();
   const [isHeartAnimating, setIsHeartAnimating] = React.useState(false);
 
-  const isNy = language === 'ny';
   const isCurrent = currentTrack?.id === track.id;
   const isLoadingThis = isCurrent && isBuffering;
   const isPlayingThis = isCurrent && isPlaying;
@@ -192,7 +191,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
               type="button"
               onClick={() => navigate(`/search?tag=${encodeURIComponent(tag)}`)}
               className="px-2.5 min-h-[32px] rounded-lg text-[11px] font-medium bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)] border border-[var(--border)] hover:border-[var(--border-strong)] transition cursor-pointer"
-              title={isNy ? `Fufuzani #${tag}` : `Explore #${tag}`}
+              title={`Explore #${tag}`}
             >
               #{tag}
             </button>
@@ -215,7 +214,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
               ? 'text-[var(--accent-text)]'
               : 'text-[var(--text-muted)] hover:text-[var(--text)]'
           }`}
-          title={isSaved ? (isNy ? 'Zasungidwa mu Nyumba' : 'Saved to Library') : (isNy ? 'Sungani mu Nyumba' : 'Save to Library')}
+          title={isSaved ? ('Saved to Library') : ('Save to Library')}
           aria-label={isSaved ? 'Saved to Library' : 'Save to Library'}
           aria-pressed={isSaved}
         >
@@ -246,7 +245,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({ track, index }) => {
           type="button"
           onClick={() => setActiveDetailTrack(track)}
           className="min-h-[44px] min-w-[44px] hidden sm:flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          title={isNy ? 'Zambiri za nyimbo' : 'Track details & comments'}
+          title={'Track details & comments'}
           aria-label="Track details"
         >
           <MessageSquare className="w-4 h-4" />

@@ -12,7 +12,6 @@ export const ReauthModal: React.FC = () => {
     cancelReauth,
   } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -28,14 +27,14 @@ export const ReauthModal: React.FC = () => {
     e.preventDefault();
     setError('');
     if (!password) {
-      setError(isNy ? 'Lembani mawu achinsinsi anu apano.' : 'Enter your current password.');
+      setError('Enter your current password.');
       return;
     }
     setSubmitting(true);
     const res = await submitReauth({ password });
     setSubmitting(false);
     if (!res.success) {
-      setError(res.error || (isNy ? 'Sitinathe kutsimikizira mawu achinsinsi.' : 'Could not confirm your password.'));
+      setError(res.error || ('Could not confirm your password.'));
     } else {
       setPassword('');
     }
@@ -47,7 +46,7 @@ export const ReauthModal: React.FC = () => {
     const res = await submitReauth({ useGoogle: true });
     setSubmitting(false);
     if (!res.success) {
-      setError(res.error || (isNy ? 'Kutsimikizira ndi Google kwalephereka.' : 'Google confirmation failed.'));
+      setError(res.error || ('Google confirmation failed.'));
     }
   };
 
@@ -64,11 +63,11 @@ export const ReauthModal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-bold text-[var(--text)]">
-                {isNy ? 'Tsimikizirani kuti ndi inu' : 'Confirm it’s you'}
+                {'Confirm it’s you'}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
                 {reauthPromptReason ||
-                  (isNy ? 'Tsimikizirani akaunti yanu musanapitirize.' : 'Verify your sign-in before continuing.')}
+                  ('Verify your sign-in before continuing.')}
               </p>
             </div>
           </div>
@@ -96,7 +95,7 @@ export const ReauthModal: React.FC = () => {
           <form onSubmit={handlePasswordSubmit} className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
-                {isNy ? 'Mawu achinsinsi apano' : 'Current password'}
+                {'Current password'}
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
@@ -104,7 +103,7 @@ export const ReauthModal: React.FC = () => {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isNy ? 'Lembani mawu achinsinsi' : 'Enter password'}
+                  placeholder={'Enter password'}
                   className="w-full h-11 pl-10 pr-10 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                   autoFocus
                 />
@@ -123,7 +122,7 @@ export const ReauthModal: React.FC = () => {
               disabled={submitting}
               className="w-full h-11 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm hover:brightness-95 transition cursor-pointer disabled:opacity-50"
             >
-              {submitting ? (isNy ? 'Ikuyang\'ana...' : 'Checking...') : isNy ? 'Tsimikizirani' : 'Confirm'}
+              {submitting ? ('Checking...') : 'Confirm'}
             </button>
           </form>
         )}
@@ -142,9 +141,7 @@ export const ReauthModal: React.FC = () => {
         {!hasPassword && !hasGoogle && (
           <div className="space-y-3">
             <p className="text-xs text-[var(--text-muted)]">
-              {isNy
-                ? 'Dinani pitilizani kuti mutsimikizire kuchita zimenezi.'
-                : 'Tap continue to confirm and proceed with this action.'}
+              {'Tap continue to confirm and proceed with this action.'}
             </p>
             <button
               type="button"

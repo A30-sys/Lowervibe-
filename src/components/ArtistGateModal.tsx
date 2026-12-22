@@ -21,7 +21,6 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
   const { currentUser } = useAuth();
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
-  const isNy = language === 'ny';
 
   if (!isOpen) return null;
 
@@ -48,15 +47,13 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
 
           <div className="space-y-1">
             <p className="text-xs font-semibold text-[var(--accent-text)]">
-              {isNy ? 'Akaunti ya Woimba Ikufunika' : 'Artist Account Required'}
+              {'Artist Account Required'}
             </p>
             <h3 className="text-xl font-extrabold font-heading text-[var(--text)]">
-              {isNy ? 'Gawani Nyimbo Ngati Woimba' : 'Share Music as an Artist'}
+              {'Share Music as an Artist'}
             </h3>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xs mx-auto">
-              {isNy
-                ? 'Kukweza nyimbo ndi kwa oimba ovomerezeka. Lembani dzina lanu la woimba kuti mugawane nyimbo zanu ndi omvera padziko lonse.'
-                : 'Uploading songs and albums is reserved for registered artists and creators. Sign up with your artist stage name to share your music with listeners worldwide.'}
+              {'Uploading songs and albums is reserved for registered artists and creators. Sign up with your artist stage name to share your music with listeners worldwide.'}
             </p>
           </div>
         </div>
@@ -65,25 +62,19 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
           <div className="flex items-center gap-2 text-[var(--text)]">
             <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
             <span>
-              {isNy
-                ? 'Kwezani nyimbo za MP3 / WAV, zithunzi ndi ma alibamu'
-                : 'Upload MP3 / WAV songs, cover artwork & albums'}
+              {'Upload MP3 / WAV songs, cover artwork & albums'}
             </span>
           </div>
           <div className="flex items-center gap-2 text-[var(--text)]">
             <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
             <span>
-              {isNy
-                ? '100% Ufulu wa nyimbo zanu ndi uwa woimba yekha'
-                : '100% Artist retained copyright & master rights'}
+              {'100% Artist retained copyright & master rights'}
             </span>
           </div>
           <div className="flex items-center gap-2 text-[var(--text)]">
             <CheckCircle2 className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
             <span>
-              {isNy
-                ? 'Lowani pa Top Charts ndi kuona chiwerengero cha nyimbo'
-                : 'Rank on Top 10 Music Chart & track downloads'}
+              {'Rank on Top 10 Music Chart & track downloads'}
             </span>
           </div>
         </div>
@@ -98,11 +89,7 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
                 <UserCheck className="w-4 h-4" />
                 <span>
                   {currentUser.applicationStatus === 'pending'
-                    ? isNy
-                      ? 'Onani Ngati Mwavomerezedwa'
-                      : 'Check Artist Approval Status'
-                    : isNy
-                    ? 'Lembani mu Situdiyo ya Woimba'
+                    ? 'Check Artist Approval Status'
                     : 'Apply in Artist Creator Studio'}
                 </span>
               </button>
@@ -110,7 +97,7 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
                 onClick={onClose}
                 className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-[var(--text-muted)] hover:bg-[var(--surface-2)] transition cursor-pointer"
               >
-                {isNy ? 'Pitirizani Ngati Womvera' : 'Stay as Listener'}
+                {'Stay as Listener'}
               </button>
             </>
           ) : (
@@ -124,7 +111,7 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
               >
                 <Upload className="w-4 h-4" />
                 <span>
-                  {isNy ? 'Lembani Ngati Woimba & Kwezani' : 'Sign Up as Artist & Upload Music'}
+                  {'Sign Up as Artist & Upload Music'}
                 </span>
               </button>
 
@@ -135,7 +122,7 @@ export const ArtistGateModal: React.FC<ArtistGateModalProps> = ({
                 }}
                 className="w-full py-2.5 px-4 rounded-2xl bg-[var(--surface-2)] text-[var(--text)] font-semibold text-xs border border-[var(--border)] transition flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
               >
-                <span>{isNy ? 'Muli ndi akaunti ya woimba? Lowani' : 'Already an Artist? Sign In'}</span>
+                <span>{'Already an Artist? Sign In'}</span>
               </button>
             </>
           )}

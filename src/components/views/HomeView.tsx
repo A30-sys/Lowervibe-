@@ -387,16 +387,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           setSelectedCountry(found.country);
         }
         showToast(
-          language === 'ny'
-            ? `Malo anu apezeka: ${found.displayLabel}`
-            : `Location updated: ${found.displayLabel}`,
+          `Location updated: ${found.displayLabel}`,
           'success'
         );
       } else {
         showToast(
-          language === 'ny'
-            ? 'Talephera kupeza malo. Onani GPS kapena chilolezo cha malo.'
-            : 'Could not detect GPS location. Check location permission.',
+          'Could not detect GPS location. Check location permission.',
           'info'
         );
       }
@@ -418,7 +414,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     morningFreshupTracks,
     nightSessionTracks,
   } = useDayNightCadence();
-  const isNy = language === 'ny';
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
   const [flowTrackIndex, setFlowTrackIndex] = useState(0);
   const [flowTapPulse, setFlowTapPulse] = useState(false);
@@ -504,9 +499,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     refreshVisitMix();
     if (result.offline) {
       showToast(
-        language === 'ny'
-          ? 'Muli popanda intaneti — mndandanda wanu wakonzedwa.'
-          : 'Offline — local library refreshed.',
+        'Offline — local library refreshed.',
         'info'
       );
       return;
@@ -514,9 +507,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (result.ok) {
       triggerHaptic('confirm');
       showToast(
-        language === 'ny'
-          ? `Pulatifomu yakonzedwa`
-          : `Platform refreshed`,
+        `Platform refreshed`,
         'success'
       );
     } else {
@@ -959,7 +950,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {getLocalizedGreeting(language, currentUser?.name)}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-            {language === 'ny' ? 'Simuli pa intaneti' : 'Offline mode · Local cache'}
+            {'Offline mode · Local cache'}
           </p>
         </div>
 
@@ -969,12 +960,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <div className="space-y-2">
             <h2 className="text-xl font-extrabold font-heading text-[var(--text)]">
-              {language === 'ny' ? 'Palibe nyimbo zosungidwa pa chipangizochi' : 'No cached songs on this device yet'}
+              {'No cached songs on this device yet'}
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-              {language === 'ny'
-                ? 'Lumikizani ku intaneti kuti mumvere kapena kusunga nyimbo zoti muzimvera popanda ma bando.'
-                : 'Connect once to browse the catalog or save songs for offline listening.'}
+              {'Connect once to browse the catalog or save songs for offline listening.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -985,7 +974,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="px-5 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm inline-flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer min-h-[48px] disabled:opacity-60"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{language === 'ny' ? 'Yesaninso' : 'Reconnect'}</span>
+              <span>{'Reconnect'}</span>
             </button>
             <button
               type="button"
@@ -993,7 +982,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="px-5 py-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-semibold text-sm inline-flex items-center gap-2 cursor-pointer min-h-[48px]"
             >
               <HardDrive className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{language === 'ny' ? 'Zosungidwa' : 'Downloads'}</span>
+              <span>{'Downloads'}</span>
             </button>
           </div>
         </div>
@@ -1011,7 +1000,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)]">
             {t('music_feed_for', 'Music feed for {country}', {
-              country: selectedCountry || 'Africa',
+              country: selectedCountry || 'Global',
             })}
           </p>
         </div>
@@ -1070,11 +1059,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={handleRefreshLocation}
                 disabled={isDetectingLocation}
                 className="inline-flex items-center gap-1.5 min-h-[34px] text-left hover:text-[var(--accent-text)] transition cursor-pointer disabled:opacity-70"
-                title={language === 'ny' ? 'Sinthani malo anu' : 'Detect my real location'}
+                title={'Detect my real location'}
               >
                 <MapPin className={`w-3.5 h-3.5 text-[var(--accent-text)] shrink-0 ${isDetectingLocation ? 'animate-pulse' : ''}`} />
                 <span className="font-semibold text-[var(--text)]">
-                  {detectedLocation?.displayLabel || selectedCountry || 'Africa'}
+                  {detectedLocation?.displayLabel || selectedCountry || 'Global'}
                 </span>
               </button>
               {activityParts.length > 0 && (
@@ -1106,15 +1095,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="px-4 py-3 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)]/50 text-[var(--accent-text)] font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer min-h-[48px] whitespace-nowrap"
             >
               <Trophy className="w-4 h-4" />
-              <span>{language === 'ny' ? 'Tchati' : 'Charts'}</span>
+              <span>{'Charts'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={handlePlatformRefresh}
               disabled={isSyncing}
-              aria-label={language === 'ny' ? 'Konzerani pulatifomu yonse' : 'Refresh & warm platform'}
-              title={language === 'ny' ? 'Konzerani pulatifomu yonse' : 'Sync catalog, profile & artwork'}
+              aria-label={'Refresh & warm platform'}
+              title={'Sync catalog, profile & artwork'}
               className="px-3.5 py-3 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] font-semibold text-xs sm:text-sm inline-flex items-center gap-2 active:scale-95 transition cursor-pointer min-h-[48px] whitespace-nowrap disabled:opacity-70"
             >
               <RefreshCw
@@ -1123,35 +1112,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span>
                 {isSyncing
                   ? syncStage === 'warming'
-                    ? language === 'ny'
-                      ? 'Ikukonza...'
-                      : 'Warming...'
-                    : language === 'ny'
-                    ? 'Ikupanga sync...'
+                    ? 'Warming...'
                     : 'Syncing...'
-                  : language === 'ny'
-                  ? 'Konza'
                   : 'Refresh'}
               </span>
             </button>
             <GooeyPlusButton
-              ariaLabel={language === 'ny' ? 'Zochita zachangu' : 'Quick actions'}
+              ariaLabel={'Quick actions'}
               actions={[
                 {
                   id: 'library',
-                  label: language === 'ny' ? 'Laibulale' : 'Library',
+                  label: 'Library',
                   icon: <ListMusic className="w-3.5 h-3.5 text-[var(--accent-text)]" />,
                   onClick: () => navigate('/library?tab=playlists'),
                 },
                 {
                   id: 'upload',
-                  label: language === 'ny' ? 'Ikani' : 'Upload',
+                  label: 'Upload',
                   icon: <Upload className="w-3.5 h-3.5 text-[var(--accent-text)]" />,
                   onClick: () => navigate('/studio'),
                 },
                 {
                   id: 'discover',
-                  label: language === 'ny' ? 'Pezani' : 'Discover',
+                  label: 'Discover',
                   icon: <Disc3 className="w-3.5 h-3.5 text-[var(--accent-text)]" />,
                   onClick: () => navigate('/discover'),
                 },
@@ -1197,48 +1180,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
         const flowMeta =
           flowMode === 'night'
             ? {
-                kicker: isNy ? 'Nyimbo za Usiku' : 'Night Vibe',
-                title: isNy ? 'Nyimbo za Usiku Wabata' : 'Night Session',
-                subtitle: isNy
-                  ? 'Nyimbo zofewa usiku — dinani kuti mutsegule ndi kumvera.'
-                  : 'Smooth late-night sounds — tap to open player & listen.',
-                playLabel: isNy ? 'Yambani Usiku' : 'Play Night',
-                toastText: isNy ? 'Night Vibe ikuyimba' : 'Playing Night Vibe',
+                kicker: 'Night Vibe',
+                title: 'Night Session',
+                subtitle: 'Smooth late-night sounds — tap to open player & listen.',
+                playLabel: 'Play Night',
+                toastText: 'Playing Night Vibe',
                 ambientGradient:
                   'radial-gradient(circle at 82% 38%, rgba(129, 140, 248, 0.24) 0%, rgba(30, 41, 59, 0.14) 44%, transparent 72%)',
               }
             : flowMode === 'morning'
             ? {
-                kicker: isNy ? "Nyimbo za M'mawa" : 'Morning Vibe',
-                title: isNy ? "Kuwala kwa M'mawa" : 'Morning Sunrise',
-                subtitle: isNy
-                  ? "Dzukani ndi mphamvu za m'mawa — dinani kuti mutsegule ndi kumvera."
-                  : 'Warm sunrise energy — tap to open player & start your day.',
-                playLabel: isNy ? "Yambani M'mawa" : 'Play Morning',
-                toastText: isNy ? "Morning Vibe ikuyimba" : 'Playing Morning Vibe',
+                kicker: 'Morning Vibe',
+                title: 'Morning Sunrise',
+                subtitle: 'Warm sunrise energy — tap to open player & start your day.',
+                playLabel: 'Play Morning',
+                toastText: 'Playing Morning Vibe',
                 ambientGradient:
                   'radial-gradient(circle at 82% 72%, rgba(251, 146, 60, 0.24) 0%, rgba(251, 191, 36, 0.14) 40%, transparent 72%)',
               }
             : flowMode === 'launch'
             ? {
-                kicker: isNy ? 'Nthawi ya Launch' : 'Launch Time',
-                title: isNy ? 'Kuwala kwa Dzuwa la Launch' : 'Launch Sun Flow',
-                subtitle: isNy
-                  ? 'Dzuwa likuwala ndi nyimbo zamphamvu — dinani kuti mutsegule ndi kumvera.'
-                  : 'Bright midday sun momentum — tap to open player & launch right in.',
-                playLabel: isNy ? 'Yambani Launch' : 'Play Launch',
-                toastText: isNy ? 'Launch Vibe ikuyimba' : 'Playing Launch Vibe',
+                kicker: 'Launch Time',
+                title: 'Launch Sun Flow',
+                subtitle: 'Bright midday sun momentum — tap to open player & launch right in.',
+                playLabel: 'Play Launch',
+                toastText: 'Playing Launch Vibe',
                 ambientGradient:
                   'linear-gradient(120deg, rgba(251, 191, 36, 0.16) 0%, rgba(245, 158, 11, 0.1) 50%, rgba(198, 255, 61, 0.12) 100%)',
               }
             : {
-                kicker: isNy ? 'Nyimbo za Masana' : 'Afternoon Flow',
-                title: isNy ? 'Masana Oyenda Bwino' : 'Golden Afternoon',
-                subtitle: isNy
-                  ? 'Nyimbo za masana — dinani kuti mutsegule ndi kumvera.'
-                  : 'Warm golden-hour rhythm — tap to open player & keep listening.',
-                playLabel: isNy ? 'Yambani Masana' : 'Play Afternoon',
-                toastText: isNy ? 'Afternoon Flow ikuyimba' : 'Playing Afternoon Flow',
+                kicker: 'Afternoon Flow',
+                title: 'Golden Afternoon',
+                subtitle: 'Warm golden-hour rhythm — tap to open player & keep listening.',
+                playLabel: 'Play Afternoon',
+                toastText: 'Playing Afternoon Flow',
                 ambientGradient:
                   'radial-gradient(circle at 76% 42%, rgba(251, 146, 60, 0.2) 0%, rgba(251, 191, 36, 0.12) 44%, transparent 72%)',
               };
@@ -1482,9 +1457,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="flex items-center pt-0.5"
                     >
                       <span className="text-[11px] text-[var(--text-muted)] truncate">
-                        {isNy
-                          ? 'Yendetsani zithunzi kapena dinani khadi kuti musankhe nyimbo'
-                          : 'Swipe or tap stacked cards to pick a song'}
+                        {'Swipe or tap stacked cards to pick a song'}
                       </span>
                     </div>
                   )}
@@ -1520,11 +1493,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Offline Downloaded Songs Shelf (surfaces immediately when offline) */}
       {!isOnline && offlineDownloadedTracks.length > 0 && (
         <HorizontalTrackShelf
-          title={language === 'ny' ? 'Nyimbo zanu zosungidwa' : 'Ready to play offline'}
+          title={'Ready to play offline'}
           subtitle={
-            language === 'ny'
-              ? 'Nyimbo zomwe munasunga pa foni yanu'
-              : 'Saved audio tracks available without mobile data'
+            'Saved audio tracks available without mobile data'
           }
           items={offlineDownloadedTracks}
           minItems={1}
@@ -1966,17 +1937,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onPlayNext={() => {
                             [...resolvedTracks].reverse().forEach((tr) => playNextInQueue(tr));
                             showToast(
-                              isNy
-                                ? `${album.title} iikidwa zotsatira`
-                                : `${album.title} queued to play next`
+                              `${album.title} queued to play next`
                             );
                           }}
                           onAddToQueue={() => {
                             resolvedTracks.forEach((tr) => addToQueue(tr));
                             showToast(
-                              isNy
-                                ? `${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} zaikidwa mu queue`
-                                : `Added ${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} to queue`
+                              `Added ${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} to queue`
                             );
                           }}
                           onToggleOffline={
@@ -1986,9 +1953,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                     const removed = await removeTracksOfflineBatch(downloadableIds);
                                     if (removed > 0) {
                                       showToast(
-                                        isNy
-                                          ? 'Zosungidwa zachotsedwa'
-                                          : 'Removed from offline storage'
+                                        'Removed from offline storage'
                                       );
                                     }
                                   } else {
@@ -2004,7 +1969,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onShareLink={() => {
                             const url = `${window.location.origin}/albums/${encodeURIComponent(album.id)}`;
                             navigator.clipboard?.writeText(url).catch(() => {});
-                            showToast(isNy ? 'Ulalo wakopedwa' : 'Album link copied', 'success');
+                            showToast('Album link copied', 'success');
                           }}
                         />
                       </div>
@@ -2137,17 +2102,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onPlayNext={() => {
                             [...resolvedTracks].reverse().forEach((tr) => playNextInQueue(tr));
                             showToast(
-                              isNy
-                                ? `${playlist.name} iikidwa zotsatira`
-                                : `${playlist.name} queued to play next`
+                              `${playlist.name} queued to play next`
                             );
                           }}
                           onAddToQueue={() => {
                             resolvedTracks.forEach((tr) => addToQueue(tr));
                             showToast(
-                              isNy
-                                ? `${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} zaikidwa mu queue`
-                                : `Added ${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} to queue`
+                              `Added ${formatTotalDuration(sumTracksDurationSeconds(resolvedTracks))} to queue`
                             );
                           }}
                           onToggleLike={() => toggleLikePlaylist(playlist.id)}
@@ -2158,9 +2119,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                     const removed = await removeTracksOfflineBatch(downloadableIds);
                                     if (removed > 0) {
                                       showToast(
-                                        isNy
-                                          ? 'Zosungidwa zachotsedwa'
-                                          : 'Removed from offline storage'
+                                        'Removed from offline storage'
                                       );
                                     }
                                   } else {
@@ -2177,13 +2136,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onShareLink={() => {
                             const url = `${window.location.origin}/playlists?id=${encodeURIComponent(playlist.id)}`;
                             navigator.clipboard?.writeText(url).catch(() => {});
-                            showToast(isNy ? 'Ulalo wakopedwa' : 'Playlist link copied', 'success');
+                            showToast('Playlist link copied', 'success');
                           }}
                           onDelete={
                             isOwner
                               ? async () => {
                                   await deletePublicPlaylist(playlist.id);
-                                  showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                                  showToast('Playlist deleted');
                                 }
                               : undefined
                           }
@@ -2309,7 +2268,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onOpenTrackDetails={onOpenTrackDetails}
       />
 
-      {selectedCountry && selectedCountry !== 'Global' && selectedCountry !== 'Malawi' && (
+      {selectedCountry && selectedCountry !== 'Global' && (
         <HorizontalTrackShelf
           title={t('trending_in_country', 'Trending in {country}', {
             country: selectedCountry,

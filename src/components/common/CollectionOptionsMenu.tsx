@@ -54,7 +54,6 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
   onDelete,
 }) => {
   const { language } = useLanguage();
-  const isNy = language === 'ny';
   const [rendered, setRendered] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -142,7 +141,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
             openMenu();
           }
         }}
-        aria-label={isNy ? `Zosankha za ${title}` : `Options for ${title}`}
+        aria-label={`Options for ${title}`}
         aria-expanded={rendered && !closing}
         aria-haspopup="menu"
         className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] transition-all duration-150 active:scale-90 cursor-pointer shrink-0 ${buttonClassName}`}
@@ -197,7 +196,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:scale-[0.98] flex items-center gap-2.5 cursor-pointer transition-all duration-150"
               >
                 <Info className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                <span>{isNy ? 'Onani zambiri & cholinga' : 'View details & reason'}</span>
+                <span>{'View details & reason'}</span>
               </button>
 
               <button
@@ -207,7 +206,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:scale-[0.98] flex items-center gap-2.5 cursor-pointer transition-all duration-150"
               >
                 <Play className="w-4 h-4 text-[var(--accent-text)] fill-current shrink-0" />
-                <span>{isNy ? 'Lizani zonse' : 'Play all'}</span>
+                <span>{'Play all'}</span>
               </button>
 
               {onPlayNext && (
@@ -218,7 +217,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                   className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:scale-[0.98] flex items-center gap-2.5 cursor-pointer transition-all duration-150"
                 >
                   <ListEnd className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                  <span>{isNy ? 'Lizani zotsatira' : 'Play next'}</span>
+                  <span>{'Play next'}</span>
                 </button>
               )}
 
@@ -230,7 +229,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                   className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:scale-[0.98] flex items-center gap-2.5 cursor-pointer transition-all duration-150"
                 >
                   <ListPlus className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                  <span>{isNy ? 'Onjezani ku queue' : 'Add to queue'}</span>
+                  <span>{'Add to queue'}</span>
                 </button>
               )}
 
@@ -248,11 +247,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                   />
                   <span>
                     {isLiked
-                      ? isNy
-                        ? 'Chotsani chokonda'
-                        : 'Unlike playlist'
-                      : isNy
-                      ? 'Kondani mndandanda'
+                      ? 'Unlike playlist'
                       : 'Like playlist'}
                   </span>
                 </button>
@@ -268,11 +263,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                   <Download className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
                   <span>
                     {isSavedOffline
-                      ? isNy
-                        ? 'Chotsani pafoni (offline)'
-                        : 'Remove offline files'
-                      : isNy
-                      ? 'Sungani popanda intaneti'
+                      ? 'Remove offline files'
                       : 'Save offline'}
                   </span>
                 </button>
@@ -286,7 +277,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                   className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-2)] active:scale-[0.98] flex items-center gap-2.5 cursor-pointer transition-all duration-150"
                 >
                   <Pencil className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                  <span>{isNy ? 'Sinthani cholinga / dzina' : 'Edit description'}</span>
+                  <span>{'Edit description'}</span>
                 </button>
               )}
 
@@ -311,11 +302,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                 )}
                 <span>
                   {copied
-                    ? isNy
-                      ? 'Ulalo wakopedwa'
-                      : 'Link copied'
-                    : isNy
-                    ? 'Koperani ulalo'
+                    ? 'Link copied'
                     : 'Share / Copy link'}
                 </span>
               </button>
@@ -328,7 +315,7 @@ export const CollectionOptionsMenu: React.FC<CollectionOptionsMenuProps> = ({
                   className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[var(--danger)] hover:bg-rose-500/10 active:scale-[0.98] flex items-center gap-2.5 cursor-pointer transition-all duration-150"
                 >
                   <Trash2 className="w-4 h-4 shrink-0" />
-                  <span>{isNy ? 'Fufutani mndandanda' : 'Delete playlist'}</span>
+                  <span>{'Delete playlist'}</span>
                 </button>
               )}
             </div>

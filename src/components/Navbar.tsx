@@ -7,7 +7,6 @@ import {
   Download,
   Eye,
   Flame,
-  Globe,
   History,
   ListMusic,
   LogOut,
@@ -27,7 +26,7 @@ import {
 import React, { useState } from 'react';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
-import { LANGUAGES, Language, useLanguage } from '../context/LanguageContext';
+import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 
 interface NavbarProps {
@@ -62,7 +61,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   } = useAudio();
   const { currentUser, requestLogout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
-  const { language, setLanguage, currentLanguage, t } = useLanguage();
+  const { t } = useLanguage();
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
@@ -250,7 +249,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             title="Download LOWERVIBE Android APK"
           >
             <Download className="w-3.5 h-3.5 text-amber-400" />
-            <span>{language === 'ny' ? 'Tsitsani APK' : 'Download APK'}</span>
+            <span>Download APK</span>
           </button>
 
           {/* Artist Submission Trigger with Permission Gate */}

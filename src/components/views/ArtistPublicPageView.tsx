@@ -71,7 +71,6 @@ export const ArtistPublicPageView: React.FC = () => {
   const { currentUser, toggleFollowArtist, toggleLikeTrack } = useAuth();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
 
   const [activeTab, setActiveTab] = useState<'popular' | 'releases' | 'albums' | 'about'>('popular');
   const [expandedAlbumId, setExpandedAlbumId] = useState<string | null>(null);
@@ -230,7 +229,7 @@ export const ArtistPublicPageView: React.FC = () => {
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
         <p className="text-xs font-semibold text-[var(--text-muted)]">
-          {isNy ? 'Ikutsegula mbiri ya woimba...' : 'Loading artist profile...'}
+          {'Loading artist profile...'}
         </p>
       </div>
     );
@@ -244,12 +243,10 @@ export const ArtistPublicPageView: React.FC = () => {
         </div>
         <div className="space-y-1.5">
           <h1 className="text-xl font-extrabold text-[var(--text)]">
-            {isNy ? 'Woimba sanapezeke' : 'Artist not found'}
+            {'Artist not found'}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
-            {isNy
-              ? 'Sitinathe kupeza mbiri ya woimba uyu. Onani oimba ena pa LOWERVIBE.'
-              : 'We couldn’t find that artist profile. Explore other creators on LOWERVIBE.'}
+            {'We couldn’t find that artist profile. Explore other creators on LOWERVIBE.'}
           </p>
         </div>
         <button
@@ -257,7 +254,7 @@ export const ArtistPublicPageView: React.FC = () => {
           onClick={() => navigate('/artists')}
           className="px-6 py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer"
         >
-          {isNy ? 'Onani oimba' : 'Browse artists'}
+          {'Browse artists'}
         </button>
       </div>
     );
@@ -288,7 +285,7 @@ export const ArtistPublicPageView: React.FC = () => {
 
   const handlePlayPopular = () => {
     if (popularTracks.length === 0) {
-      showToast(isNy ? 'Palibe nyimbo zokwezedwa pakadali pano' : 'No tracks uploaded yet');
+      showToast('No tracks uploaded yet');
       return;
     }
     const first = popularTracks[0];
@@ -302,13 +299,13 @@ export const ArtistPublicPageView: React.FC = () => {
 
   const handleShufflePlay = () => {
     if (popularTracks.length === 0) {
-      showToast(isNy ? 'Palibe nyimbo zokwezedwa pakadali pano' : 'No tracks uploaded yet');
+      showToast('No tracks uploaded yet');
       return;
     }
     const shuffled = [...popularTracks].sort(() => Math.random() - 0.5);
     playTrack(shuffled[0]);
     shuffled.slice(1).forEach((t) => addToQueue(t));
-    showToast(isNy ? `Ikusakaniza nyimbo za ${safeName}` : `Playing ${safeName} on shuffle`);
+    showToast(`Playing ${safeName} on shuffle`);
   };
 
   const handleShareProfile = () => {
@@ -329,9 +326,9 @@ export const ArtistPublicPageView: React.FC = () => {
     if (res.success) {
       setReportModalOpen(false);
       setReportReason('');
-      showToast(isNy ? 'Dandaulo latumizidwa kwa oyang\'anira' : 'Report sent to moderation');
+      showToast('Report sent to moderation');
     } else {
-      showToast(res.error || (isNy ? 'Sitinathe kutumiza dandaulo' : 'Could not send report'));
+      showToast(res.error || ('Could not send report'));
     }
   };
 
@@ -356,7 +353,7 @@ export const ArtistPublicPageView: React.FC = () => {
             onClick={() => navigate('/artistcreator')}
             className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold transition cursor-pointer min-h-[40px]"
           >
-            {isNy ? 'Yendetsani mu Situdiyo' : 'Manage in Artist Creator'}
+            {'Manage in Artist Creator'}
           </button>
         )}
       </div>
@@ -433,17 +430,17 @@ export const ArtistPublicPageView: React.FC = () => {
                 </>
               )}
               <span className="tabular-nums">
-                {formatNumber(monthlyListeners)} {isNy ? 'omvera pamwezi' : 'monthly listeners'}
+                {formatNumber(monthlyListeners)} {'monthly listeners'}
               </span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">
-                {formatNumber(followersCount)} {isNy ? 'otsatira' : 'followers'}
+                {formatNumber(followersCount)} {'followers'}
               </span>
               <span aria-hidden="true">·</span>
               <CatalogRuntimeBadge
                 variant="artist"
                 totalSeconds={sumTracksDurationSeconds(artistTracks)}
-                label={isNy ? 'nyimbo' : 'music'}
+                label={'music'}
               />
             </div>
 
@@ -487,7 +484,7 @@ export const ArtistPublicPageView: React.FC = () => {
                     onClick={() => navigate(`/search?tag=${encodeURIComponent(selectedTag)}`)}
                     className="px-3 py-1 rounded-full bg-[var(--violet)]/15 border border-[var(--violet)]/35 text-[var(--violet)] text-xs font-bold hover:brightness-110 transition cursor-pointer whitespace-nowrap"
                   >
-                    {isNy ? `Fufuzani ${selectedTag} ponse →` : `Explore "${selectedTag}" on LOWERVIBE →`}
+                    {`Explore "${selectedTag}" on LOWERVIBE →`}
                   </button>
                 )}
               </div>
@@ -537,11 +534,7 @@ export const ArtistPublicPageView: React.FC = () => {
                 if (currentUser) {
                   showToast(
                     isFollowing
-                      ? isNy
-                        ? `Mwasiya kutsatira ${safeName}`
-                        : `Unfollowed ${safeName}`
-                      : isNy
-                      ? `Mukutsatira ${safeName}`
+                      ? `Unfollowed ${safeName}`
                       : `Following ${safeName}`
                   );
                 }
@@ -575,7 +568,7 @@ export const ArtistPublicPageView: React.FC = () => {
                   triggerHaptic('tap');
                   setMenuOpen((prev) => !prev);
                 }}
-                aria-label={isNy ? 'Zochita zina' : 'More options'}
+                aria-label={'More options'}
                 className="w-11 h-11 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text)] flex items-center justify-center transition cursor-pointer"
               >
                 <MoreHorizontal className="w-4 h-4" />
@@ -592,7 +585,7 @@ export const ArtistPublicPageView: React.FC = () => {
                     className="w-full px-3 py-2 rounded-lg text-left text-xs font-semibold text-[var(--danger)] hover:bg-[var(--surface-2)] flex items-center gap-2 cursor-pointer"
                   >
                     <Flag className="w-3.5 h-3.5" />
-                    <span>{isNy ? 'Nenani woimba' : 'Report artist'}</span>
+                    <span>{'Report artist'}</span>
                   </button>
                 </div>
               )}
@@ -605,8 +598,8 @@ export const ArtistPublicPageView: React.FC = () => {
       {/* Tabs: Popular / Releases / Albums (when present) / About */}
       <div className="flex items-center gap-2 border-b border-[var(--border)] overflow-x-auto scrollbar-none">
         {[
-          { id: 'popular' as const, label: isNy ? 'Zotchuka' : 'Popular' },
-          { id: 'releases' as const, label: isNy ? 'Nyimbo' : 'Releases' },
+          { id: 'popular' as const, label: 'Popular' },
+          { id: 'releases' as const, label: 'Releases' },
           ...(artistAlbums.length > 0
             ? [{ id: 'albums' as const, label: t('albums_and_eps', 'Albums & EPs') }]
             : []),
@@ -635,11 +628,7 @@ export const ArtistPublicPageView: React.FC = () => {
               <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center text-sm text-[var(--text-muted)] space-y-2">
                 <p>
                   {selectedTag
-                    ? isNy
-                      ? `Palibe nyimbo zokhala ndi tag ya "${selectedTag}".`
-                      : `No tracks tagged "${selectedTag}" for this artist.`
-                    : isNy
-                    ? 'Palibe nyimbo zotulutsidwa pakadali pano.'
+                    ? `No tracks tagged "${selectedTag}" for this artist.`
                     : 'No songs released yet.'}
                 </p>
                 {selectedTag && (
@@ -648,7 +637,7 @@ export const ArtistPublicPageView: React.FC = () => {
                     onClick={() => setSelectedTag('')}
                     className="text-xs font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
                   >
-                    {isNy ? 'Onani nyimbo zonse' : 'Show all tracks'}
+                    {'Show all tracks'}
                   </button>
                 )}
               </div>
@@ -776,7 +765,7 @@ export const ArtistPublicPageView: React.FC = () => {
                         }}
                         className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] px-2 py-1.5 rounded-lg cursor-pointer min-h-[36px]"
                       >
-                        {isNy ? 'Zambiri' : 'Details'}
+                        {'Details'}
                       </button>
                     </LongPressDiv>
                   );
@@ -789,7 +778,7 @@ export const ArtistPublicPageView: React.FC = () => {
           <aside className="lg:col-span-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-extrabold font-heading tracking-tight text-[var(--text)]">
-                {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
+                {'Artist Bio'}
               </h2>
               {isVerified && <VerifiedArtistBadge variant="chip" size="xs" animated />}
             </div>
@@ -802,8 +791,6 @@ export const ArtistPublicPageView: React.FC = () => {
               >
                 {artist.bio?.trim()
                   ? artist.bio
-                  : isNy
-                  ? 'Woimbayu sanaike mbiri yake pakadali pano.'
                   : `${safeName} shares original releases and sessions directly with listeners on LOWERVIBE.`}
               </p>
               {(artist.bio?.length || 0) > 220 && (
@@ -813,11 +800,7 @@ export const ArtistPublicPageView: React.FC = () => {
                   className="text-xs font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
                 >
                   {bioExpanded
-                    ? isNy
-                      ? 'Bisani zina'
-                      : 'Show less'
-                    : isNy
-                    ? 'Werengani zonse'
+                    ? 'Show less'
                     : 'Read full bio'}
                 </button>
               )}
@@ -826,29 +809,29 @@ export const ArtistPublicPageView: React.FC = () => {
             <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] text-xs">
               {locationText && (
                 <div className="py-2.5 flex items-center justify-between gap-3">
-                  <span className="text-[var(--text-muted)]">{isNy ? 'Malo' : 'Based in'}</span>
+                  <span className="text-[var(--text-muted)]">{'Based in'}</span>
                   <span className="font-semibold text-[var(--text)] text-right truncate">
                     {locationText}
                   </span>
                 </div>
               )}
               <div className="py-2.5 flex items-center justify-between gap-3">
-                <span className="text-[var(--text-muted)]">{isNy ? 'Omvera pamwezi' : 'Monthly listeners'}</span>
+                <span className="text-[var(--text-muted)]">{'Monthly listeners'}</span>
                 <span className="font-mono font-bold tabular-nums text-[var(--text)]">
                   {formatNumber(monthlyListeners)}
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between gap-3">
-                <span className="text-[var(--text-muted)]">{isNy ? 'Otsatira' : 'Followers'}</span>
+                <span className="text-[var(--text-muted)]">{'Followers'}</span>
                 <span className="font-mono font-bold tabular-nums text-[var(--text)]">
                   {formatNumber(followersCount)}
                 </span>
               </div>
               {artist.joinedDate && (
                 <div className="py-2.5 flex items-center justify-between gap-3">
-                  <span className="text-[var(--text-muted)]">{isNy ? 'Analowa' : 'Joined'}</span>
+                  <span className="text-[var(--text-muted)]">{'Joined'}</span>
                   <span className="font-mono tabular-nums text-[var(--text)]">
-                    {new Date(artist.joinedDate).toLocaleDateString(isNy ? 'en-MW' : 'en-GB', {
+                    {new Date(artist.joinedDate).toLocaleDateString('en-GB', {
                       year: 'numeric',
                       month: 'short',
                     })}
@@ -860,7 +843,7 @@ export const ArtistPublicPageView: React.FC = () => {
             {socials.length > 0 && (
               <div className="pt-2 border-t border-[var(--border)] space-y-2.5">
                 <p className="text-xs font-bold text-[var(--text-muted)]">
-                  {isNy ? 'Maulalo a Woimba' : 'Links'}
+                  {'Links'}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {socials.map(([label, href]) => (
@@ -956,11 +939,7 @@ export const ArtistPublicPageView: React.FC = () => {
                               className="px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer min-h-[36px]"
                             >
                               {isExpanded
-                                ? isNy
-                                  ? 'Bisani nyimbo'
-                                  : 'Hide tracklist'
-                                : isNy
-                                ? 'Onani nyimbo'
+                                ? 'Hide tracklist'
                                 : 'Tracklist'}
                             </button>
                             <a
@@ -971,7 +950,7 @@ export const ArtistPublicPageView: React.FC = () => {
                               }}
                               className="px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1 min-h-[36px]"
                             >
-                              <span>{isNy ? 'Tsamba la Alubamu' : 'Album Page'}</span>
+                              <span>{'Album Page'}</span>
                             </a>
                           </div>
                         </div>
@@ -1011,11 +990,7 @@ export const ArtistPublicPageView: React.FC = () => {
           {latestReleases.length === 0 ? (
             <div className="p-8 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-center text-sm text-[var(--text-muted)]">
               {selectedTag
-                ? isNy
-                  ? `Palibe nyimbo zokhala ndi tag ya "${selectedTag}".`
-                  : `No releases tagged "${selectedTag}".`
-                : isNy
-                ? 'Palibe nyimbo zotulutsidwa pakadali pano.'
+                ? `No releases tagged "${selectedTag}".`
                 : 'No releases yet.'}
             </div>
           ) : (
@@ -1052,7 +1027,7 @@ export const ArtistPublicPageView: React.FC = () => {
                         {track.title}
                       </button>
                       <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
-                        <span>{track.releaseDate ? track.releaseDate.slice(0, 4) : isNy ? 'Nyimbo' : 'Single'}</span>
+                        <span>{track.releaseDate ? track.releaseDate.slice(0, 4) : 'Single'}</span>
                         <span aria-hidden="true">·</span>
                         <button
                           type="button"
@@ -1187,10 +1162,10 @@ export const ArtistPublicPageView: React.FC = () => {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
                 <h2 className="text-lg font-extrabold font-heading text-[var(--text)] tracking-tight">
-                  {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
+                  {'Artist Bio'}
                 </h2>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  {isNy ? `Moyo ndi nyimbo za ${safeName}` : `Story & creative background of ${safeName}`}
+                  {`Story & creative background of ${safeName}`}
                 </p>
               </div>
               {isVerified && <VerifiedArtistBadge variant="chip" size="sm" animated />}
@@ -1200,8 +1175,6 @@ export const ArtistPublicPageView: React.FC = () => {
               <p className="text-[15px] sm:text-base text-[var(--text)] leading-[1.72] max-w-[65ch] whitespace-pre-line">
                 {artist.bio?.trim()
                   ? artist.bio
-                  : isNy
-                  ? 'Woimbayu sanaike mbiri yake pakadali pano.'
                   : 'This artist has not added a bio yet.'}
               </p>
             </div>
@@ -1209,7 +1182,7 @@ export const ArtistPublicPageView: React.FC = () => {
             {artistTags.length > 0 && (
               <div className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">
                 <span className="font-semibold text-[var(--text)]">
-                  {isNy ? 'Mitundu ya nyimbo:' : 'Sound & Genres:'}
+                  {'Sound & Genres:'}
                 </span>
                 {artistTags.map((tagItem, i) => (
                   <React.Fragment key={tagItem.key}>
@@ -1234,7 +1207,7 @@ export const ArtistPublicPageView: React.FC = () => {
 
           <div className="lg:col-span-5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-6 space-y-5">
             <h3 className="text-sm font-extrabold font-heading text-[var(--text)]">
-              {isNy ? 'Zambiri za Woimba' : 'Profile Overview'}
+              {'Profile Overview'}
             </h3>
 
             <div className="divide-y divide-[var(--border)] text-xs sm:text-[13px]">
@@ -1242,25 +1215,25 @@ export const ArtistPublicPageView: React.FC = () => {
                 <div className="py-3 flex items-center justify-between gap-3">
                   <span className="text-[var(--text-muted)] inline-flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5" />
-                    <span>{isNy ? 'Malo' : 'Origin'}</span>
+                    <span>{'Origin'}</span>
                   </span>
                   <span className="font-semibold text-[var(--text)] text-right">{locationText}</span>
                 </div>
               )}
               <div className="py-3 flex items-center justify-between gap-3">
-                <span className="text-[var(--text-muted)]">{isNy ? 'Omvera pamwezi' : 'Monthly listeners'}</span>
+                <span className="text-[var(--text-muted)]">{'Monthly listeners'}</span>
                 <span className="font-mono font-bold tabular-nums text-[var(--text)]">
                   {formatNumber(monthlyListeners)}
                 </span>
               </div>
               <div className="py-3 flex items-center justify-between gap-3">
-                <span className="text-[var(--text-muted)]">{isNy ? 'Otsatira' : 'Followers'}</span>
+                <span className="text-[var(--text-muted)]">{'Followers'}</span>
                 <span className="font-mono font-bold tabular-nums text-[var(--text)]">
                   {formatNumber(followersCount)}
                 </span>
               </div>
               <div className="py-3 flex items-center justify-between gap-3">
-                <span className="text-[var(--text-muted)]">{isNy ? 'Nyimbo zonse' : 'Releases'}</span>
+                <span className="text-[var(--text-muted)]">{'Releases'}</span>
                 <span className="font-mono font-bold tabular-nums text-[var(--text)]">
                   {artistTracks.length}
                 </span>
@@ -1269,10 +1242,10 @@ export const ArtistPublicPageView: React.FC = () => {
                 <div className="py-3 flex items-center justify-between gap-3">
                   <span className="text-[var(--text-muted)] inline-flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>{isNy ? 'Analowa' : 'Member since'}</span>
+                    <span>{'Member since'}</span>
                   </span>
                   <span className="font-mono tabular-nums text-[var(--text)]">
-                    {new Date(artist.joinedDate).toLocaleDateString(isNy ? 'en-MW' : 'en-GB', {
+                    {new Date(artist.joinedDate).toLocaleDateString('en-GB', {
                       year: 'numeric',
                       month: 'short',
                       day: 'numeric',
@@ -1285,7 +1258,7 @@ export const ArtistPublicPageView: React.FC = () => {
             {socials.length > 0 && (
               <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
                 <h4 className="text-xs font-bold text-[var(--text-muted)]">
-                  {isNy ? 'Maulalo' : 'Connect'}
+                  {'Connect'}
                 </h4>
                 <div className="flex flex-wrap gap-2">
                   {socials.map(([label, href]) => (
@@ -1321,7 +1294,7 @@ export const ArtistPublicPageView: React.FC = () => {
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[var(--text)]">
-                {isNy ? `Nenani ${safeName}` : `Report ${safeName}`}
+                {`Report ${safeName}`}
               </h3>
               <button
                 type="button"
@@ -1337,9 +1310,7 @@ export const ArtistPublicPageView: React.FC = () => {
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value)}
               placeholder={
-                isNy
-                  ? 'Tiuzeni chomwe chalakwika (kutengera dzina, kuba nyimbo, kapena zosayenera)'
-                  : 'Tell us what is wrong (impersonation, copyright, spam, or abuse)'
+                'Tell us what is wrong (impersonation, copyright, spam, or abuse)'
               }
               className="w-full p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             />
@@ -1357,11 +1328,7 @@ export const ArtistPublicPageView: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-[var(--danger)] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 {reportSending
-                  ? isNy
-                    ? 'Ikutumiza...'
-                    : 'Sending...'
-                  : isNy
-                  ? 'Tumizani dandaulo'
+                  ? 'Sending...'
                   : 'Submit report'}
               </button>
             </div>

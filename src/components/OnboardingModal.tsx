@@ -38,20 +38,19 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
   const { currentUser, updateCurrentUser, toggleFollowArtist } = useAuth();
   const { artists, tracks, setSelectedCountry } = useAudio();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const { showToast } = useToast();
 
   const GENDER_OPTIONS: Array<{ value: GenderOption; label: string }> = [
-    { value: 'male', label: isNy ? 'Mwamuna' : 'Male' },
-    { value: 'female', label: isNy ? 'Mkazi' : 'Female' },
-    { value: 'non-binary', label: isNy ? 'Zina' : 'Non-binary' },
-    { value: 'prefer_not_to_say', label: isNy ? 'Sindikufuna kunena' : 'Prefer not to say' },
+    { value: 'male', label: 'Male' },
+    { value: 'female', label: 'Female' },
+    { value: 'non-binary', label: 'Non-binary' },
+    { value: 'prefer_not_to_say', label: 'Prefer not to say' },
   ];
 
   const STEP_META: Array<{ id: 'about' | 'genres' | 'artists'; label: string }> = [
-    { id: 'about', label: isNy ? 'Zokhudza inu' : 'About you' },
-    { id: 'genres', label: isNy ? 'Mitundu' : 'Genres' },
-    { id: 'artists', label: isNy ? 'Oimba' : 'Artists' },
+    { id: 'about', label: 'About you' },
+    { id: 'genres', label: 'Genres' },
+    { id: 'artists', label: 'Artists' },
   ];
 
   const [step, setStep] = useState<'about' | 'genres' | 'artists'>('about');
@@ -60,7 +59,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
   const [age, setAge] = useState<string>(() =>
     typeof currentUser?.age === 'number' ? String(currentUser.age) : ''
   );
-  const [country, setCountry] = useState(() => currentUser?.country || detectDefaultCountry() || 'Malawi');
+  const [country, setCountry] = useState(() => currentUser?.country || detectDefaultCountry() || 'Global');
   const [selectedGenres, setSelectedGenres] = useState<string[]>(() => currentUser?.preferredGenres || []);
   const [followedIds, setFollowedIds] = useState<string[]>(() => currentUser?.followingArtistIds || []);
 
@@ -137,7 +136,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
       }
     } catch {}
     if (!skipped) {
-      showToast(isNy ? 'Tsamba lanu lakonzeka' : 'Your home feed is ready');
+      showToast('Your home feed is ready');
     }
     onComplete();
   };
@@ -147,7 +146,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={isNy ? 'Konzani LOWERVIBE yanu' : 'Personalize your LOWERVIBE experience'}
+        aria-label={'Personalize your LOWERVIBE experience'}
         className="w-full max-w-[490px] rounded-3xl bg-[var(--surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-[var(--text)]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -156,9 +155,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]">
               <span className="text-[var(--text)] font-bold">
-                {isNy
-                  ? `Gawo ${currentStepIdx + 1} pa ${STEP_ORDER.length}`
-                  : `Step ${currentStepIdx + 1} of ${STEP_ORDER.length}`}
+                {`Step ${currentStepIdx + 1} of ${STEP_ORDER.length}`}
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums text-[var(--accent-text)]">{progressPct}%</span>
@@ -168,7 +165,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
               onClick={() => finishOnboarding(true)}
               className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] flex items-center gap-1 cursor-pointer min-h-[36px]"
             >
-              <span>{isNy ? 'Dumphani kaye' : 'Skip for now'}</span>
+              <span>{'Skip for now'}</span>
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -234,18 +231,16 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-xl font-extrabold text-[var(--text)]">
-                    {isNy ? 'Tiuzeni za inu' : 'Tell us about you'}
+                    {'Tell us about you'}
                   </h2>
                   <p className="text-sm text-[var(--text-muted)]">
-                    {isNy
-                      ? 'Sankhani ubale wanu, zaka, ndi dziko kuti tikonze bwino LOWERVIBE yanu.'
-                      : 'Select your gender, age, and country so we can tailor LOWERVIBE for you.'}
+                    {'Select your gender, age, and country so we can tailor LOWERVIBE for you.'}
                   </p>
                 </div>
 
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-[var(--text-muted)]">
-                    {isNy ? 'Ubale (Gender)' : 'Gender'}
+                    {'Gender'}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     {GENDER_OPTIONS.map((opt) => {
@@ -276,7 +271,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                   <div className="flex items-center justify-between">
                     <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                       <Calendar className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                      <span>{isNy ? 'Zaka' : 'Age'}</span>
+                      <span>{'Age'}</span>
                     </label>
                     {age.trim().length > 0 && (
                       <span
@@ -284,7 +279,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                           isAgeValid ? 'text-[var(--accent-text)]' : 'text-[var(--danger)]'
                         }`}
                       >
-                        {isAgeValid ? (isNy ? 'Zabwino' : 'Looks good') : (isNy ? 'Ziyenera kukhala 13–120' : 'Must be 13–120')}
+                        {isAgeValid ? ('Looks good') : ('Must be 13–120')}
                       </span>
                     )}
                   </div>
@@ -295,7 +290,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                     inputMode="numeric"
                     value={age}
                     onChange={(e) => setAge(e.target.value)}
-                    placeholder={isNy ? 'mwachitsanzo 22 (13+)' : 'e.g. 22 (13+)'}
+                    placeholder={'e.g. 22 (13+)'}
                     className="w-full h-12 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] transition-colors focus:outline-none focus:border-[var(--accent)]"
                   />
                 </div>
@@ -303,7 +298,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                     <MapPin className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                    <span>{isNy ? 'Dziko' : 'Country'}</span>
+                    <span>{'Country'}</span>
                   </label>
                   <RegionSelect
                     value={country}
@@ -341,16 +336,14 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-xl font-extrabold text-[var(--text)]">
-                      {isNy ? 'Sankhani mitundu yomwe mumakonda' : 'Pick your favourite genres'}
+                      {'Pick your favourite genres'}
                     </h2>
                     <span className="text-xs font-mono tabular-nums text-[var(--accent-text)]">
-                      {isNy ? `${selectedGenres.length} zasankhidwa` : `${selectedGenres.length} picked`}
+                      {`${selectedGenres.length} picked`}
                     </span>
                   </div>
                   <p className="text-sm text-[var(--text-muted)]">
-                    {isNy
-                      ? 'Sankhani mtundu umodzi kapena kuposerapo kuti tikuwonetseni nyimbo zanu.'
-                      : 'Choose at least 1 sound (3+ recommended) so we can tune your Home feed.'}
+                    {'Choose at least 1 sound (3+ recommended) so we can tune your Home feed.'}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -384,23 +377,19 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-xl font-extrabold text-[var(--text)]">
-                      {isNy ? 'Tsatirani oimba omwe mumakonda' : 'Follow your favourite artists'}
+                      {'Follow your favourite artists'}
                     </h2>
                     <span className="text-xs font-mono tabular-nums text-[var(--accent-text)]">
-                      {isNy ? `Mukutsatira ${followedIds.length}` : `${followedIds.length} following`}
+                      {`${followedIds.length} following`}
                     </span>
                   </div>
                   <p className="text-sm text-[var(--text-muted)]">
-                    {isNy
-                      ? 'Sankhani oimba kuti mudzilandira zidziwitso nyimbo zatsopano zikatuluka.'
-                      : 'Pick creators to start your setup and get their new drops in your feed.'}
+                    {'Pick creators to start your setup and get their new drops in your feed.'}
                   </p>
                 </div>
                 {artistSuggestions.length === 0 ? (
                   <div className="p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text-muted)]">
-                    {isNy
-                      ? 'Palibe oimba omwe atulutsa nyimbo pano. Mutha kuwatsatira nthawi ina.'
-                      : 'No artists are published yet. You can follow artists anytime as tracks go live.'}
+                    {'No artists are published yet. You can follow artists anytime as tracks go live.'}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -426,7 +415,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
                           <div className="min-w-0 flex-1">
                             <div className="text-sm font-bold text-[var(--text)] truncate">{artist.name}</div>
                             <div className="text-xs text-[var(--text-muted)] truncate">
-                              {artist.country || 'Malawi'}
+                              {artist.country || 'Global'}
                             </div>
                           </div>
                           <div
@@ -467,11 +456,11 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
               type="button"
               onClick={() => {
                 if (!gender) {
-                  showToast(isNy ? 'Sankhani ubale wanu' : 'Please select your gender option');
+                  showToast('Please select your gender option');
                   return;
                 }
                 if (!isAgeValid) {
-                  showToast(isNy ? 'Lowetsani zaka zolondola (13+)' : 'Please enter a valid age (minimum 13)');
+                  showToast('Please enter a valid age (minimum 13)');
                   return;
                 }
                 goToStep('genres');
@@ -488,7 +477,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
               type="button"
               onClick={() => {
                 if (selectedGenres.length < 1) {
-                  showToast(isNy ? 'Sankhani mtundu umodzi kapena dumphani' : 'Pick at least 1 genre or tap Skip');
+                  showToast('Pick at least 1 genre or tap Skip');
                   return;
                 }
                 goToStep('artists');
@@ -496,9 +485,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
               className="px-6 h-11 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer"
             >
               <span>
-                {isNy
-                  ? `Pitilizani (${selectedGenres.length} zasankhidwa)`
-                  : `Next (${selectedGenres.length} picked)`}
+                {`Next (${selectedGenres.length} picked)`}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
@@ -510,7 +497,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ isOpen, onComp
               onClick={() => finishOnboarding(false)}
               className="px-6 h-11 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center gap-2 hover:brightness-95 active:scale-95 transition cursor-pointer"
             >
-              <span>{isNy ? 'Yambani kumvera & Lowani' : 'Start listening & Enter'}</span>
+              <span>{'Start listening & Enter'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           )}

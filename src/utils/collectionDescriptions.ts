@@ -19,11 +19,10 @@ export function analyzeCollectionForDisplay(params: {
   tracks: Track[];
   playlist?: Playlist;
   album?: Album;
-  language: 'en' | 'ny';
+  language?: 'en';
   mixFocus?: 'morning_freshup' | 'night_session' | 'genre';
 }): CollectionAnalysis {
   const { kind, title, tracks, playlist, album, language, mixFocus } = params;
-  const isNy = language === 'ny';
 
   const totalDurationSeconds = tracks.reduce(
     (sum, tr) => sum + Math.max(0, Number(tr.durationSeconds || tr.metadata?.Duration || 0)),
@@ -88,9 +87,7 @@ export function analyzeCollectionForDisplay(params: {
       ? translateGenreCategory(playlist.genre, language)
       : album?.genre
       ? translateGenreCategory(album.genre, language)
-      : isNy
-      ? 'mitundu yosiyanasiyana'
-      : 'independent African sounds';
+      : 'independent global sounds';
 
   const artistPhrase =
     artistNames.length === 0
@@ -99,8 +96,6 @@ export function analyzeCollectionForDisplay(params: {
       ? artistNames[0]
       : artistNames.length === 2
       ? `${artistNames[0]} & ${artistNames[1]}`
-      : isNy
-      ? `${artistNames[0]}, ${artistNames[1]} ndi ena ${artistNames.length - 2}`
       : `${artistNames[0]}, ${artistNames[1]} & ${artistNames.length - 2} more`;
 
   const regionPhrase =
@@ -122,36 +117,22 @@ export function analyzeCollectionForDisplay(params: {
           ? 'EP'
           : album.albumType === 'mixtape'
           ? 'Mixtape'
-          : isNy
-          ? 'Alubamu'
           : 'Album';
-      primaryReason = isNy
-        ? `${releaseKind} ya ${album.artistName} yosonkhanitsa nyimbo ${tracks.length} za ${genrePhrase}${regionPhrase ? ` kuchokera ku ${regionPhrase}` : ''}${topMoods.length > 0 ? ` zokhala ndi mphamvu ya ${topMoods.join(', ')}` : ''}.`
-        : `${releaseKind} by ${album.artistName} bringing together ${tracks.length} ${genrePhrase} tracks${regionPhrase ? ` rooted in ${regionPhrase}` : ''}${topMoods.length > 0 ? ` with a ${topMoods.join(' & ').toLowerCase()} atmosphere` : ''}.`;
+      primaryReason = `${releaseKind} by ${album.artistName} bringing together ${tracks.length} ${genrePhrase} tracks${regionPhrase ? ` rooted in ${regionPhrase}` : ''}${topMoods.length > 0 ? ` with a ${topMoods.join(' & ').toLowerCase()} atmosphere` : ''}.`;
     } else if (kind === 'mix') {
       if (mixFocus === 'night_session') {
-        primaryReason = isNy
-          ? `Mndandanda wa Night Session wokonzedwa okha usiku kuchokera ku nyimbo ${tracks.length} zofewa za ${genrePhrase}${tempoPhrase ? ` (${tempoPhrase})` : ''} za ${artistPhrase || 'oimba a pa LOWERVIBE'}.`
-          : `Built specifically for Night Session listening by grouping ${tracks.length} lower-tempo ${genrePhrase} tracks${tempoPhrase ? ` (${tempoPhrase})` : ''} from ${artistPhrase || 'independent artists'} so late-night playback stays calm until morning freshup.`;
+        primaryReason = `Built specifically for Night Session listening by grouping ${tracks.length} lower-tempo ${genrePhrase} tracks${tempoPhrase ? ` (${tempoPhrase})` : ''} from ${artistPhrase || 'independent artists'} so late-night playback stays calm until morning freshup.`;
       } else if (mixFocus === 'morning_freshup') {
-        primaryReason = isNy
-          ? `Mndandanda wa Morning Freshup womwe umasonkhanitsa nyimbo ${tracks.length} zolimbikitsa za ${genrePhrase}${tempoPhrase ? ` (${tempoPhrase})` : ''} kuti uyambitse tsiku ndi mphamvu.`
-          : `Created for Morning Freshup & Launch Hours from ${tracks.length} high-energy ${genrePhrase} tracks${tempoPhrase ? ` (${tempoPhrase})` : ''} by ${artistPhrase || 'independent creators'} to start your day fresh.`;
+        primaryReason = `Created for Morning Freshup & Launch Hours from ${tracks.length} high-energy ${genrePhrase} tracks${tempoPhrase ? ` (${tempoPhrase})` : ''} by ${artistPhrase || 'independent creators'} to start your day fresh.`;
       } else {
-        primaryReason = isNy
-          ? `Zosonkhanitsa za ${title} zomwe zimabweretsa pamodzi nyimbo ${tracks.length} zapamwamba za ${genrePhrase} kuchokera kwa ${artistPhrase || 'oimba osiyanasiyana'}.`
-          : `Dynamically grouped from real catalog plays to showcase ${tracks.length} ${genrePhrase} songs across ${artistPhrase || 'multiple independent artists'}.`;
+        primaryReason = `Dynamically grouped from real catalog plays to showcase ${tracks.length} ${genrePhrase} songs across ${artistPhrase || 'multiple independent artists'}.`;
       }
     } else {
-      const creatorLabel = playlist?.creatorName || (isNy ? 'Womvera wa LOWERVIBE' : 'LOWERVIBE curator');
+      const creatorLabel = playlist?.creatorName || ('LOWERVIBE curator');
       if (tracks.length === 0) {
-        primaryReason = isNy
-          ? `Mndandanda wa "${title}" wopangidwa ndi ${creatorLabel} wa nyimbo za ${genrePhrase}${regionPhrase ? ` (${regionPhrase})` : ''}.`
-          : `Curated by ${creatorLabel} as a dedicated space for ${genrePhrase}${regionPhrase ? ` tracks from ${regionPhrase}` : ' tracks'}.`;
+        primaryReason = `Curated by ${creatorLabel} as a dedicated space for ${genrePhrase}${regionPhrase ? ` tracks from ${regionPhrase}` : ' tracks'}.`;
       } else {
-        primaryReason = isNy
-          ? `Mndandandawu udapangidwa ndi ${creatorLabel} kuti usonkhanitse nyimbo ${tracks.length} za ${genrePhrase} zochokera kwa ${artistPhrase || 'oimba osiyanasiyana'}${regionPhrase ? ` za ku ${regionPhrase}` : ''}${tempoPhrase ? ` pa liwiro la ${tempoPhrase}` : ''}.`
-          : `Curated by ${creatorLabel} to connect ${tracks.length} ${genrePhrase} songs across ${artistPhrase || 'independent artists'}${regionPhrase ? ` from ${regionPhrase}` : ''}${tempoPhrase ? ` (${tempoPhrase})` : ''} for seamless listening.`;
+        primaryReason = `Curated by ${creatorLabel} to connect ${tracks.length} ${genrePhrase} songs across ${artistPhrase || 'independent artists'}${regionPhrase ? ` from ${regionPhrase}` : ''}${tempoPhrase ? ` (${tempoPhrase})` : ''} for seamless listening.`;
       }
     }
   }
@@ -160,20 +141,16 @@ export function analyzeCollectionForDisplay(params: {
   const detailBits: string[] = [];
   if (tracks.length > 0) {
     detailBits.push(
-      isNy
-        ? `Nyimbo ${tracks.length} (${runtimeMinutes} mphindi)`
-        : `${tracks.length} track${tracks.length === 1 ? '' : 's'} · ${runtimeMinutes} min total`
+      `${tracks.length} track${tracks.length === 1 ? '' : 's'} · ${runtimeMinutes} min total`
     );
   }
   if (artistNames.length > 1) {
     detailBits.push(
-      isNy
-        ? `Oimba ${artistNames.length} opatsirana zithunzi`
-        : `${artistNames.length} contributing artists`
+      `${artistNames.length} contributing artists`
     );
   }
   if (topMoods.length > 0) {
-    detailBits.push(`${isNy ? 'Maganizo' : 'Mood'}: ${topMoods.join(', ')}`);
+    detailBits.push(`Mood: ${topMoods.join(', ')}`);
   }
   if (tempoPhrase) {
     detailBits.push(tempoPhrase);

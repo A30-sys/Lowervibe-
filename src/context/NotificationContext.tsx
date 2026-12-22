@@ -401,7 +401,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       userId: currentUser?.id,
       followingArtistIds: currentUser?.followingArtistIds || [],
       notifications: userSettings.notifications,
-      language: language === 'ny' ? 'ny' : 'en',
+      language: 'en',
       requestPermission: true,
     });
     setFcmStatus(res.status);
@@ -438,7 +438,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         userId: currentUser?.id,
         followingArtistIds: currentUser?.followingArtistIds || [],
         notifications: userSettings.notifications,
-        language: language === 'ny' ? 'ny' : 'en',
+        language: 'en',
         requestPermission: false,
       }).then((res) => {
         if (!cancelled) {
@@ -459,7 +459,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       userId: currentUser?.id,
       followingArtistIds: currentUser?.followingArtistIds || [],
       notifications: userSettings.notifications,
-      language: language === 'ny' ? 'ny' : 'en',
+      language: 'en',
     });
   }, [fcmStatus, currentUser?.id, currentUser?.followingArtistIds, userSettings.notifications, language]);
 

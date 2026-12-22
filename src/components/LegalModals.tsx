@@ -9,7 +9,6 @@ import { useToast } from '../context/ToastContext';
 export const LegalModals: React.FC = () => {
   const { needTermsUpdateAck, acceptLatestTerms } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const { currentRoute, navigate } = useRouter();
   const { showToast } = useToast();
 
@@ -30,29 +29,10 @@ export const LegalModals: React.FC = () => {
           </div>
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-[var(--text)]">
-              {isNy ? 'Malamulo asinthidwa' : 'Terms updated'}
+              {'Terms updated'}
             </h3>
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              {isNy ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/terms')}
-                    className="underline text-[var(--text)] hover:text-[var(--accent-text)] cursor-pointer"
-                  >
-                    {t('footer_terms')}
-                  </button>{' '}
-                  ndi{' '}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/privacy')}
-                    className="underline text-[var(--text)] hover:text-[var(--accent-text)] cursor-pointer"
-                  >
-                    {t('footer_privacy')}
-                  </button>{' '}
-                  athu anasinthidwa pa {LEGAL_CONFIG.lastUpdated}.
-                </>
-              ) : (
+              {(
                 <>
                   Our{' '}
                   <button
@@ -81,11 +61,11 @@ export const LegalModals: React.FC = () => {
           type="button"
           onClick={async () => {
             await acceptLatestTerms();
-            showToast(isNy ? 'Zokonda zasungidwa' : 'Preferences saved');
+            showToast('Preferences saved');
           }}
           className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs hover:brightness-95 transition shrink-0 cursor-pointer min-h-[44px]"
         >
-          {isNy ? 'Ndavomera' : 'I accept'}
+          {'I accept'}
         </button>
       </div>
     </div>

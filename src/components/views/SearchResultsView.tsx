@@ -96,7 +96,6 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
   } = useAudio();
   const { currentRoute, navigate, searchParams } = useRouter();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
 
   const urlTag = (searchParams.get('tag') || searchParams.get('mood') || '').trim();
   const initialQuery = currentRoute.searchQuery || '';
@@ -365,7 +364,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               setClearDissolveKey((k) => k + 1);
               navigate('/search');
             }}
-            aria-label={isNy ? 'Chotsani mawu' : 'Clear search'}
+            aria-label={'Clear search'}
             className="absolute right-20 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer transition active:scale-90"
           >
             <X className="w-4 h-4" />
@@ -385,7 +384,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
           <div className="flex items-center gap-2 text-xs">
             <Tag className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
             <span className="text-[var(--text-muted)]">
-              {isNy ? 'Mukuyang\'ana tag:' : 'Filtering by tag:'}
+              {'Filtering by tag:'}
             </span>
             <span className="font-bold text-[var(--accent-text)]">#{selectedTag}</span>
           </div>
@@ -395,7 +394,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               onClick={() => applyTagFilter(selectedTag)}
               className="px-3 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] hover:border-[var(--danger)] hover:text-[var(--danger)] cursor-pointer"
             >
-              {isNy ? 'Chotsani' : 'Clear tag'}
+              {'Clear tag'}
             </button>
           </div>
         </div>
@@ -439,7 +438,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
             <section className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[var(--text)]">
-                  {isNy ? 'Zomwe munasaka posachedwa' : 'Recent searches'}
+                  {'Recent searches'}
                 </h2>
                 <button
                   type="button"
@@ -475,7 +474,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
                   <Tag className="w-4 h-4 text-[var(--accent-text)]" />
-                  <span>{isNy ? 'Fufuzani ndi Mitundu & Ma Tag' : 'Sub-Genres & Mood Tags'}</span>
+                  <span>{'Sub-Genres & Mood Tags'}</span>
                 </h2>
                 <button
                   type="button"
@@ -483,7 +482,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                   className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
                 >
                   <Trophy className="w-3.5 h-3.5" />
-                  <span>{isNy ? 'Tchati & Promo' : 'View Charts & Promo'}</span>
+                  <span>{'View Charts & Promo'}</span>
                 </button>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -510,7 +509,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
 
           <section className="space-y-3">
             <h2 className="text-sm font-bold text-[var(--text)]">
-              {isNy ? 'Mitundu yotchuka' : 'Trending genres'}
+              {'Trending genres'}
             </h2>
             {trendingGenres.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)]">
@@ -546,7 +545,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
           {catalogTags.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
               <span className="text-[11px] font-bold text-[var(--text-muted)] shrink-0 mr-1">
-                {isNy ? 'Ma Tag:' : 'Tags:'}
+                {'Tags:'}
               </span>
               {catalogTags.slice(0, 12).map((item) => {
                 const isActive = selectedTag.toLowerCase() === item.key;
@@ -577,7 +576,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               { id: 'tracks' as const, label: `${t('artist_songs', 'Songs')} (${matchedTracks.length})` },
               { id: 'artists' as const, label: `${t('artists', 'Artists')} (${matchedArtists.length})` },
               { id: 'playlists' as const, label: `${t('playlists', 'Playlists')} (${matchedPlaylists.length})` },
-              { id: 'genres' as const, label: `${isNy ? 'Mitundu' : 'Genres'} (${matchedGenres.length})` },
+              { id: 'genres' as const, label: `Genres (${matchedGenres.length})` },
             ].map((chip) => (
               <button
                 key={chip.id}
@@ -602,9 +601,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                   {t('search_no_match', 'Nothing matched your search yet.')}
                 </h2>
                 <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-                  {isNy
-                    ? `Sitinapeze "${debouncedQuery || selectedTag}". Yesani mitundu, oimba, kapena nyimbo zomwe zilipo pansipa.`
-                    : `We could not find "${debouncedQuery || selectedTag}". Explore available genres, artists, or songs below.`}
+                  {`We could not find "${debouncedQuery || selectedTag}". Explore available genres, artists, or songs below.`}
                 </p>
               </div>
 
@@ -691,7 +688,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               {activeCategory === 'all' && topResult && (
                 <section className="space-y-2.5">
                   <h2 className="text-sm font-bold text-[var(--text)]">
-                    {isNy ? 'Chotsogola' : 'Top result'}
+                    {'Top result'}
                   </h2>
                   {topResult.kind === 'artist' ? (
                     <div
@@ -717,12 +714,12 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                           <div className="text-xs text-[var(--text-muted)]">
                             {t('artist', 'Artist')}
                             {topResult.item.country ? ` · ${topResult.item.country}` : ''} ·{' '}
-                            {topResult.item.followersCount || 0} {isNy ? 'otsatira' : 'followers'}
+                            {topResult.item.followersCount || 0} {'followers'}
                           </div>
                         </div>
                       </div>
                       <span className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold shrink-0">
-                        {isNy ? 'Onani woimba' : 'View artist'}
+                        {'View artist'}
                       </span>
                     </div>
                   ) : topResult.kind === 'track' ? (
@@ -827,7 +824,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                         <div className="min-w-0">
                           <div className="text-base font-extrabold text-[var(--text)] truncate">{topResult.item.name}</div>
                           <div className="text-xs text-[var(--text-muted)]">
-                            {isNy ? 'Mndandanda' : 'Playlist'} ·{' '}
+                            {'Playlist'} ·{' '}
                             {formatTotalDuration(
                               sumTracksDurationSeconds(
                                 (topResult.item.trackIds || [])
@@ -945,7 +942,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
                               }}
                               className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer"
                             >
-                              {isNy ? 'Zambiri' : 'Details'}
+                              {'Details'}
                             </button>
                           </div>
                         </LongPressDiv>
@@ -1043,7 +1040,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
               {(activeCategory === 'all' || activeCategory === 'genres') && matchedGenres.length > 0 && (
                 <section className="space-y-2.5">
                   <h2 className="text-sm font-bold text-[var(--text)]">
-                    {isNy ? 'Ma Alubamu & Mitundu' : 'Albums & Genres'}
+                    {'Albums & Genres'}
                   </h2>
                   <div className="flex flex-wrap gap-2">
                     {matchedGenres.map((g) => (

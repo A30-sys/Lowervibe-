@@ -11,7 +11,6 @@ interface CookieBannerProps {
 export const CookieBanner: React.FC<CookieBannerProps> = ({ hasPlayerOffset = false }) => {
   const { navigate } = useRouter();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -37,7 +36,7 @@ export const CookieBanner: React.FC<CookieBannerProps> = ({ hasPlayerOffset = fa
   return (
     <aside
       role="region"
-      aria-label={isNy ? 'Zokonda za ma cookie' : 'Cookie consent'}
+      aria-label={'Cookie consent'}
       className={`fixed left-3 right-3 sm:left-6 sm:right-auto sm:max-w-md z-40 rounded-[22px] bg-[var(--surface)] border border-[var(--border-strong)] shadow-2xl p-4 space-y-3 animate-slideUp ${
         hasPlayerOffset ? 'bottom-36 md:bottom-24' : 'bottom-20 md:bottom-5'
       }`}
@@ -48,7 +47,7 @@ export const CookieBanner: React.FC<CookieBannerProps> = ({ hasPlayerOffset = fa
         </div>
         <div className="space-y-1 min-w-0">
           <h2 className="text-xs font-extrabold text-[var(--text)] flex items-center gap-1.5">
-            <span>{isNy ? 'Ma Cookie & Chinsinsi' : 'Cookies & Privacy Preferences'}</span>
+            <span>{'Cookies & Privacy Preferences'}</span>
             <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
           </h2>
           <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">

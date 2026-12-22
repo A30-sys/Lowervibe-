@@ -1,4 +1,4 @@
-import { AFRICAN_COUNTRIES, findRegionOption } from '../data/regions';
+import { findCountryByIsoCode, findRegionOption } from '../data/regions';
 import {
   getNativeLastKnownLocation,
   isRunningInsideNativeAndroidApk,
@@ -24,7 +24,7 @@ const COUNTRY_STORAGE_KEY = 'lowervibe_user_country';
 function normalizeCountryName(rawCountry?: string, rawCode?: string): string {
   const code = (rawCode || '').trim().toUpperCase();
   if (code) {
-    const byCode = AFRICAN_COUNTRIES.find((c) => c.code === code);
+    const byCode = findCountryByIsoCode(code);
     if (byCode) return byCode.name;
   }
   const clean = (rawCountry || '').trim();
@@ -58,7 +58,7 @@ export function formatLocationLabel(loc: {
   if (country && place && place.toLowerCase() !== country.toLowerCase()) {
     return `${country}, ${place}`;
   }
-  return country || place || 'Malawi';
+  return country || place || 'Global';
 }
 
 export function getSavedDetectedLocation(): DetectedLocation | null {
@@ -240,7 +240,7 @@ async function reverseGeocodeCoords(
 ): Promise<DetectedLocation | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
 
-  // Try Nominatim first (high street/district accuracy in Malawi & Africa),
+  // Try Nominatim first (high street/district accuracy worldwide),
   // then BigDataCloud (fast CORS-safe client geocoder with zero rate-limit rejections)
   const primary = await reverseGeocodeNominatim(lat, lon, source);
   if (primary?.city && primary.country) {

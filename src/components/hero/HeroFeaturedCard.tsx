@@ -245,7 +245,7 @@ export const HeroFeaturedCard: React.FC<HeroFeaturedCardProps> = ({
                   <span key="loading" className="lv-icon-swap">
                     <Loader2 className="w-4 h-4 animate-lv-spin text-[#0A0B0A]" />
                   </span>
-                  <StateSwapText text={language === 'ny' ? 'Ikutsegula...' : 'Loading...'} />
+                  <StateSwapText text={'Loading...'} />
                 </>
               ) : isCurrentPlaying ? (
                 <>

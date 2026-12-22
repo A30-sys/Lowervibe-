@@ -22,7 +22,6 @@ export const GenreSelectOrCustom: React.FC<GenreSelectOrCustomProps> = ({
   placeholder,
 }) => {
   const { language } = useLanguage();
-  const isNy = language === 'ny';
   const [liveGenres, setLiveGenres] = useState<FirestoreGenre[]>(
     CANONICAL_GENRES.map((g) => ({ ...g, trackCount: 0 }))
   );
@@ -76,9 +75,7 @@ export const GenreSelectOrCustom: React.FC<GenreSelectOrCustomProps> = ({
 
   const resolvedPlaceholder =
     placeholder ||
-    (isNy
-      ? 'Lembani mtundu wanu (mwachitsanzo, Lake Lo-Fi, Mangolongondo)...'
-      : 'Type custom genre (e.g. Lake Lo-Fi, Gqom Chill)...');
+    ('Type custom genre (e.g. Lake Lo-Fi, Gqom Chill)...');
 
   return (
     <div className="space-y-2">
@@ -105,7 +102,7 @@ export const GenreSelectOrCustom: React.FC<GenreSelectOrCustomProps> = ({
               </option>
             ))}
             <option value="__CUSTOM__">
-              {isNy ? '+ Pangani mtundu wanu...' : '+ Create Custom Genre...'}
+              {'+ Create Custom Genre...'}
             </option>
           </select>
         ) : (
@@ -142,16 +139,16 @@ export const GenreSelectOrCustom: React.FC<GenreSelectOrCustomProps> = ({
           className="px-3 py-2.5 rounded-xl bg-[var(--surface-2)] hover:border-[var(--border-strong)] border border-[var(--border)] text-[11px] font-bold text-[var(--text)] flex items-center gap-1 shrink-0 cursor-pointer transition"
           title={
             customMode
-              ? isNy ? 'Sankhani pa mndandanda' : 'Choose from existing genres'
-              : isNy ? 'Pangani mtundu wanu' : 'Create custom genre'
+              ? 'Choose from existing genres'
+              : 'Create custom genre'
           }
         >
           {customMode ? (
-            <span>{isNy ? 'Mndandanda' : 'List'}</span>
+            <span>{'List'}</span>
           ) : (
             <>
               <Plus className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Wanu' : 'Custom'}</span>
+              <span>{'Custom'}</span>
             </>
           )}
         </button>
@@ -159,9 +156,7 @@ export const GenreSelectOrCustom: React.FC<GenreSelectOrCustomProps> = ({
 
       {customMode && (
         <p className="text-[10px] font-mono text-[var(--text-muted)]">
-          {isNy
-            ? 'Mitundu yanu imasungidwa ndi kuikidwa m\'gulu omvera akamamvera nyimbo yanu.'
-            : 'Custom genres are saved and grouped as listeners play your song.'}
+          {'Custom genres are saved and grouped as listeners play your song.'}
         </p>
       )}
     </div>

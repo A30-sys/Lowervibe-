@@ -83,7 +83,7 @@ export const VibeTrendsShelf: React.FC<VibeTrendsShelfProps> = ({ onFilterVibe }
           onClick={() => navigate('/charts?tab=genres')}
           className="px-3.5 py-2 rounded-2xl bg-[var(--lv-surface)] hover:bg-[var(--lv-elevated)] border border-[var(--lv-border)] text-xs font-bold text-[var(--lv-accent-text)] inline-flex items-center gap-1 transition cursor-pointer min-h-[40px] whitespace-nowrap"
         >
-          <span>{language === 'ny' ? 'Mitundu Yotchuka' : 'Trending Charts'}</span>
+          <span>{'Trending Charts'}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>

@@ -643,7 +643,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   ): Promise<void> => {
     const cleanText = uploadLyrics.trim();
     if (!cleanText) {
-      showToast('Paste or write the artist’s real Chichewa/English lyrics first, then tap Sync to beat.');
+      showToast('Paste or write the artist’s real lyrics first, then tap Sync to beat.');
       return;
     }
     if (!targetFile && !targetUrl) {
@@ -825,8 +825,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           name: cleanArtist,
           handle: cleanHandle,
           genres: [uploadGenre.trim() || 'Afro Chillout'],
-          location: uploadRegion || 'Malawi',
-          country: uploadRegion || 'Malawi',
+          location: uploadRegion || 'Global',
+          country: uploadRegion || 'Global',
           avatar: finalArtwork,
           banner: DEFAULT_BANNER_SVG,
           bio: 'Independent artist on LOWERVIBE.',
@@ -936,8 +936,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         },
         genre: finalGenre,
         mood: uploadMood.trim() || undefined,
-        region: uploadRegion || 'Malawi',
-        vibeTags: [finalGenre, ...(uploadMood.trim() ? [uploadMood.trim()] : []), uploadRegion || 'Malawi'].filter(Boolean),
+        region: uploadRegion || 'Global',
+        vibeTags: [finalGenre, ...(uploadMood.trim() ? [uploadMood.trim()] : []), uploadRegion || 'Global'].filter(Boolean),
         bpm: resolvedBpm,
         plays: 0,
         downloads: 0,
@@ -5366,7 +5366,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               )}
                             </div>
                             <p className="text-[11px] font-mono text-[var(--text-muted)] truncate mt-0.5">
-                              {artist.country || artist.location || 'Malawi'} · {artistStreams} plays · {artist.followersCount || 0} followers
+                              {artist.country || artist.location || 'Global'} · {artistStreams} plays · {artist.followersCount || 0} followers
                             </p>
                           </div>
                         </div>
@@ -6870,7 +6870,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             {adminUploadMode === 'album' ? (
               <AlbumUploadForm
                 mode="admin"
-                defaultRegion={selectedCountry || 'Malawi'}
+                defaultRegion={selectedCountry || 'Global'}
                 onSuccess={(album, savedTracks) => {
                   setIsUploadModalOpen(false);
                   setAdminUploadMode('single');
@@ -7034,7 +7034,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-mono font-bold text-[var(--text)]">
-                    Lyrics (Artist-written · Chichewa &amp; any language)
+                    Lyrics (Artist-written · Any language)
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
                     {isRecognizingAdminLyrics && (
@@ -7092,7 +7092,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   rows={3}
                   value={uploadLyrics}
                   onChange={(e) => setUploadLyrics(e.target.value)}
-                  placeholder="Write or paste the artist's real Chichewa/English lyrics line by line, then click Sync to beat..."
+                  placeholder="Write or paste the artist's real lyrics line by line, then click Sync to beat..."
                   className="w-full px-3.5 py-2 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
                 />
               </div>

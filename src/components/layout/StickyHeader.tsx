@@ -312,7 +312,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
   const desktopLinks = [
     { label: t('home', 'Home'), path: '/', active: currentRoute.route === 'home' },
     {
-      label: t('charts', language === 'ny' ? 'Tchati' : 'Charts'),
+      label: t('charts', 'Charts'),
       path: '/charts',
       active: currentRoute.route === 'charts',
     },
@@ -371,13 +371,13 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
               type="button"
               onClick={handleHeaderInstallTap}
               className="flex items-center gap-1.5 px-2.5 sm:px-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] hover:brightness-95 transition-all active:scale-95 min-h-[44px] sm:min-h-[48px] cursor-pointer text-xs font-extrabold whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-              title={language === 'ny' ? 'Tsitsani LOWERVIBE APK' : 'Download Android APK'}
-              aria-label={language === 'ny' ? 'Tsitsani LOWERVIBE APK' : 'Download Android APK'}
+              title={'Download Android APK'}
+              aria-label={'Download Android APK'}
             >
               <Download className="w-4 h-4 shrink-0" />
-              <span className="sm:hidden">{language === 'ny' ? 'APK' : 'APK'}</span>
+              <span className="sm:hidden">{'APK'}</span>
               <span className="hidden sm:inline">
-                {language === 'ny' ? 'Tsitsani APK' : 'Download APK'}
+                {'Download APK'}
               </span>
             </button>
           )}
@@ -459,24 +459,20 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                           const result = await syncWholePlatform({ reason: 'button' });
                           if (result.offline) {
                             showToast(
-                              language === 'ny'
-                                ? 'Muli popanda intaneti — mndandanda wanu wakonzedwa.'
-                                : 'Offline — local library refreshed.',
+                              'Offline — local library refreshed.',
                               'info'
                             );
                           } else {
                             triggerHaptic('confirm');
                             showToast(
-                              language === 'ny'
-                                ? 'Pulatifomu yakonzedwa bwino'
-                                : 'Platform synced · catalog ready',
+                              'Platform synced · catalog ready',
                               'success'
                             );
                           }
                         }}
                         className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl border bg-[var(--surface-2)] hover:border-[var(--border-strong)] border-[var(--border)] text-[var(--text)] flex items-center justify-center gap-1.5 transition cursor-pointer text-[11px] font-semibold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-                        title={language === 'ny' ? 'Konzerani pulatifomu yonse' : 'Sync whole platform'}
-                        aria-label={language === 'ny' ? 'Konzerani pulatifomu' : 'Sync platform'}
+                        title={'Sync whole platform'}
+                        aria-label={'Sync platform'}
                       >
                         <RefreshCw
                           className={`w-3.5 h-3.5 text-[var(--accent-text)] ${
@@ -485,11 +481,7 @@ export const StickyHeader: React.FC<StickyHeaderProps> = ({
                         />
                         <span className="hidden sm:inline">
                           {isSyncing
-                            ? language === 'ny'
-                              ? 'Ikugwira...'
-                              : 'Syncing'
-                            : language === 'ny'
-                            ? 'Konza'
+                            ? 'Syncing'
                             : 'Sync'}
                         </span>
                       </button>

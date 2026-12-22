@@ -91,7 +91,6 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
   const { currentUser, isAdmin, toggleLikeTrack } = useAuth();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const [activeTab, setActiveTab] = useState<DrawerTab>('overview');
   const [commentText, setCommentText] = useState('');
   const [useCurrentTimeForComment, setUseCurrentTimeForComment] = useState(true);
@@ -189,15 +188,13 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
   const handleSaveMetadata = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditMetadata) {
-      const msg = isNy
-        ? 'Simuli ndi chilolezo: mwini nyimbo yekha ndi amene angasinthe izi.'
-        : 'Permission denied: only the track owner can edit this song.';
+      const msg = 'Permission denied: only the track owner can edit this song.';
       setMetadataError(msg);
       showToast(msg);
       return;
     }
     if (!editTitle.trim()) {
-      const msg = isNy ? 'Dzina la nyimbo silingakhale lopanda kanthu.' : 'Track title cannot be empty.';
+      const msg = 'Track title cannot be empty.';
       setMetadataError(msg);
       showToast(msg);
       return;
@@ -225,9 +222,9 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
       });
       upsertGenre(cleanGenre, { region: track.region }).catch(() => {});
       setIsEditingMetadata(false);
-      showToast(isNy ? 'Zambiri za nyimbo zasungidwa' : 'Song info saved');
+      showToast('Song info saved');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : isNy ? 'Kusunga kwalephereka.' : 'Failed to save changes.';
+      const msg = err instanceof Error ? err.message : 'Failed to save changes.';
       setMetadataError(msg);
       showToast(msg);
     } finally {
@@ -282,9 +279,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 {activeTab === 'lyrics'
                   ? t('lyrics', 'Lyrics')
                   : activeTab === 'reflections'
-                  ? isNy
-                    ? 'Ndemanga'
-                    : 'Comments'
+                  ? 'Comments'
                   : t('track_details', 'Song details')}
               </h3>
             </div>
@@ -363,7 +358,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 />
               )}
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>{isNy ? 'Ndemanga' : 'Comments'}</span>
+              <span>{'Comments'}</span>
               <span
                 className={`text-[10px] font-mono px-1 rounded-full ${
                   activeTab === 'reflections' ? 'bg-black/20 text-white font-bold' : 'text-[var(--text-muted)]'
@@ -458,7 +453,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                       }`}
                     >
                       <CheckCircle2 className={`w-3.5 h-3.5 ${isSaved ? 'fill-[var(--accent)]/20' : ''}`} />
-                      <span>{isSaved ? (isNy ? 'Zasungidwa' : 'Saved') : t('save', 'Save')}</span>
+                      <span>{isSaved ? ('Saved') : t('save', 'Save')}</span>
                     </button>
                   );
                 })()}
@@ -493,11 +488,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     <Edit3 className="w-3 h-3" />
                     <span>
                       {isEditingMetadata
-                        ? isNy
-                          ? 'Ikukonza...'
-                          : 'Editing...'
-                        : isNy
-                        ? 'Konzani Zambiri'
+                        ? 'Editing...'
                         : 'Edit Metadata'}
                     </span>
                   </button>
@@ -521,7 +512,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 <div className="flex items-center gap-2">
                   <Edit3 className="w-4 h-4 text-[var(--accent-text)]" />
                   <h4 className="text-xs font-bold text-[var(--text)] font-heading">
-                    {isNy ? 'Konzani zambiri za nyimbo' : 'Edit song details'}
+                    {'Edit song details'}
                   </h4>
                 </div>
                 <button
@@ -541,21 +532,21 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text-dim)]">
-                  {isNy ? 'Dzina la nyimbo' : 'Title'}
+                  {'Title'}
                 </label>
                 <input
                   type="text"
                   required
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  placeholder={isNy ? 'Lembani dzina la nyimbo' : 'Enter song title'}
+                  placeholder={'Enter song title'}
                   className="w-full px-3 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[var(--text-dim)]">
-                  {isNy ? 'Mtundu' : 'Genre'}
+                  {'Genre'}
                 </label>
                 <GenreSelectOrCustom
                   value={editGenre}
@@ -568,7 +559,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[var(--text-dim)]">
-                  {isNy ? 'Maganizo (posankha)' : 'Mood (optional)'}
+                  {'Mood (optional)'}
                 </label>
                 <MoodSelectOrCustom
                   value={editMood}
@@ -579,7 +570,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text-dim)]">
-                  {isNy ? 'Utali (mm:ss kapena masekondi)' : 'Duration (mm:ss or seconds)'}
+                  {'Duration (mm:ss or seconds)'}
                 </label>
                 <input
                   type="text"
@@ -592,13 +583,13 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text-dim)]">
-                  {isNy ? 'Kufotokozera' : 'Description'}
+                  {'Description'}
                 </label>
                 <textarea
                   rows={3}
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
-                  placeholder={isNy ? 'Uzani omvera za nyimboyi...' : 'Tell listeners about this song...'}
+                  placeholder={'Tell listeners about this song...'}
                   className="w-full px-3 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent-text)] resize-none"
                 />
               </div>
@@ -620,8 +611,6 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                   <span>
                     {isSavingMetadata
                       ? t('saving', 'Saving...')
-                      : isNy
-                      ? 'Sungani zosintha'
                       : 'Save changes'}
                   </span>
                 </button>
@@ -672,7 +661,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     {sleepTimerRemainingSeconds !== null && sleepTimerRemainingSeconds > 0 ? (
                       <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-[var(--violet)]/15 text-[var(--violet)]">
                         {Math.floor(sleepTimerRemainingSeconds / 60)}:
-                        {(sleepTimerRemainingSeconds % 60).toString().padStart(2, '0')} {isNy ? 'yatsala' : 'left'}
+                        {(sleepTimerRemainingSeconds % 60).toString().padStart(2, '0')} {'left'}
                       </span>
                     ) : (
                       <span className="text-[11px] font-mono text-[var(--text-muted)]">
@@ -685,7 +674,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-between gap-3">
                       <div className="space-y-0.5">
                         <div className="text-[11px] text-[var(--text-muted)]">
-                          {isNy ? 'Imayima patatha' : 'Stops in'}
+                          {'Stops in'}
                         </div>
                         <div className="text-base font-mono font-bold text-[var(--text)]">
                           {Math.floor(sleepTimerRemainingSeconds / 60)}m{' '}
@@ -699,9 +688,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                             const newMins = (sleepTimerMinutes || 0) + 15;
                             setSleepTimer(newMins);
                             showToast(
-                              isNy
-                                ? `Nthawi yoimitsa yaikidwa ku mphindi ${newMins}`
-                                : `Sleep timer updated to ${newMins} minutes`
+                              `Sleep timer updated to ${newMins} minutes`
                             );
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)] text-xs font-mono font-semibold cursor-pointer"
@@ -712,11 +699,11 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                           type="button"
                           onClick={() => {
                             cancelSleepTimer();
-                            showToast(isNy ? 'Nthawi yoimitsa yazimitsidwa' : 'Sleep timer turned off');
+                            showToast('Sleep timer turned off');
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)] border border-[var(--border)] text-xs font-medium cursor-pointer"
                         >
-                          {isNy ? 'Zimitsani' : 'Turn off'}
+                          {'Turn off'}
                         </button>
                       </div>
                     </div>
@@ -732,13 +719,11 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                           onClick={() => {
                             if (isSelected) {
                               cancelSleepTimer();
-                              showToast(isNy ? 'Nthawi yoimitsa yazimitsidwa' : 'Sleep timer turned off');
+                              showToast('Sleep timer turned off');
                             } else {
                               setSleepTimer(minutes);
                               showToast(
-                                isNy
-                                  ? `Nyimbo iyima patatha mphindi ${minutes}`
-                                  : `Music will stop in ${minutes} minutes`
+                                `Music will stop in ${minutes} minutes`
                               );
                             }
                           }}
@@ -769,9 +754,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     </div>
                     <span className="text-[11px] font-mono text-[var(--text-muted)]">
                       {parsedTrackLyrics.isSynced && parsedTrackLyrics.lines.length > 0
-                        ? isNy
-                          ? 'Mawu ogwirizana'
-                          : 'Synced LRC'
+                        ? 'Synced LRC'
                         : '🎶'}
                     </span>
                   </div>
@@ -794,7 +777,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                         className="w-full py-2.5 px-3 rounded-xl bg-[var(--surface)] hover:bg-[var(--bg)] border border-[var(--border-strong)] text-[var(--text)] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer min-h-[44px]"
                       >
                         <Mic2 className="w-3.5 h-3.5" />
-                        <span>{isNy ? 'Werengani mawu onse' : 'Read full lyrics'}</span>
+                        <span>{'Read full lyrics'}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -809,7 +792,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3">
                   <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
                     <h4 className="text-xs font-bold text-[var(--text)] font-heading">
-                      {isNy ? 'Zambiri za nyimbo' : 'Song info'}
+                      {'Song info'}
                     </h4>
                     {canEditMetadata && (
                       <button
@@ -823,7 +806,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                         className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface)] border border-[var(--border-strong)] text-[var(--text)] hover:opacity-80 cursor-pointer flex items-center gap-1"
                       >
                         <Edit3 className="w-3 h-3" />
-                        <span>{isNy ? 'Konzani' : 'Edit'}</span>
+                        <span>{'Edit'}</span>
                       </button>
                     )}
                   </div>
@@ -840,7 +823,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                             setTimeout(() => setCopiedIsrc(false), 2000);
                           }}
                           className="text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
-                          title={isNy ? 'Koperani nambala' : 'Copy code'}
+                          title={'Copy code'}
                         >
                           {copiedIsrc ? (
                             <Check className="w-3 h-3 text-emerald-500" />
@@ -850,13 +833,13 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                         </button>
                       </div>
                       <div className="text-xs font-mono font-bold text-[var(--text)] mt-0.5 truncate">
-                        {track.isrcCode || (isNy ? 'Sinaikidwe' : 'Not set')}
+                        {track.isrcCode || ('Not set')}
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        {isNy ? 'Utali' : 'Duration'}
+                        {'Duration'}
                       </div>
                       <div className="text-xs font-mono font-bold text-[var(--text)] mt-0.5 tabular-nums">
                         {track.metadata?.durationFormatted || formatTime(trackDurationSec)}
@@ -865,7 +848,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
                     <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        {isNy ? 'Mtundu' : 'Genre'}
+                        {'Genre'}
                       </div>
                       <button
                         type="button"
@@ -881,10 +864,10 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
                     <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
                       <div className="text-[11px] text-[var(--text-muted)]">
-                        {isNy ? 'Tsiku lotulutsidwa' : 'Release date'}
+                        {'Release date'}
                       </div>
                       <div className="text-xs font-mono font-bold text-[var(--text)] mt-0.5 truncate">
-                        {track.releaseDate || (isNy ? 'Sinatchulidwe' : 'Not specified')}
+                        {track.releaseDate || ('Not specified')}
                       </div>
                     </div>
 
@@ -893,7 +876,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                         {track.region && (
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] text-[var(--text-muted)]">
-                              {isNy ? 'Dziko' : 'Region'}
+                              {'Region'}
                             </span>
                             <button
                               type="button"
@@ -929,7 +912,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
 
                     <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] col-span-2 flex items-center justify-between">
                       <span className="text-[11px] text-[var(--text-muted)]">
-                        {isNy ? 'Wolemba / Lebolo' : 'Composer / Label'}
+                        {'Composer / Label'}
                       </span>
                       <span className="text-xs font-semibold text-[var(--text)] truncate max-w-[200px]">
                         {track.composer || track.artistName}
@@ -945,7 +928,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     <div className="flex items-center gap-2">
                       <Music className="w-4 h-4 text-[var(--accent-text)]" />
                       <h4 className="text-xs font-bold text-[var(--text)] font-heading">
-                        {isNy ? `Zina za ${track.artistName}` : `More from ${track.artistName}`}
+                        {`More from ${track.artistName}`}
                       </h4>
                       <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--surface-2)] text-[var(--text-muted)]">
                         {artistTracks.length}
@@ -1046,7 +1029,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                                   handleQuickSwitchDrawerTrack(otherTrack);
                                 }}
                                 className="p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--bg)] text-[var(--text-muted)] hover:text-[var(--text)] border border-[var(--border)] cursor-pointer"
-                                title={isNy ? 'Onani zambiri' : 'Inspect song'}
+                                title={'Inspect song'}
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
@@ -1057,7 +1040,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                                   handleNavigateToTrack(otherTrack);
                                 }}
                                 className="p-2 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] cursor-pointer"
-                                title={isNy ? 'Tsegulani tsamba la nyimbo' : 'Open song page'}
+                                title={'Open song page'}
                               >
                                 <ArrowRight className="w-3.5 h-3.5" />
                               </button>
@@ -1070,9 +1053,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-center space-y-1.5">
                       <Disc className="w-6 h-6 text-[var(--text-muted)] mx-auto" />
                       <p className="text-xs text-[var(--text-muted)]">
-                        {isNy
-                          ? `Palibe nyimbo zina za ${track.artistName} pakadali pano.`
-                          : `No other tracks from ${track.artistName} yet.`}
+                        {`No other tracks from ${track.artistName} yet.`}
                       </p>
                     </div>
                   )}
@@ -1130,10 +1111,10 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 >
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold text-[var(--text)] font-heading">
-                      {isNy ? 'Ndemanga' : 'Comments'} ({visibleComments.length})
+                      {'Comments'} ({visibleComments.length})
                     </h4>
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      {isNy ? 'Dinani nthawi kuti mupiteko' : 'Tap timestamp to jump'}
+                      {'Tap timestamp to jump'}
                     </span>
                   </div>
 
@@ -1142,14 +1123,12 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                       <MessageSquare className="w-6 h-6 mx-auto mb-2 opacity-60" />
                       <p className="font-semibold text-[var(--text)]">
                         {commentsAllowed
-                          ? isNy
-                            ? 'Palibe ndemanga pakadali pano'
-                            : 'No comments yet'
+                          ? 'No comments yet'
                           : t('comments_disabled', 'Comments are turned off for this track.')}
                       </p>
                       {commentsAllowed && (
                         <p>
-                          {isNy ? 'Khalani woyamba kunena maganizo anu.' : 'Be the first to share what you think.'}
+                          {'Be the first to share what you think.'}
                         </p>
                       )}
                     </div>
@@ -1177,7 +1156,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                                 <span className="text-xs font-semibold text-[var(--text)] truncate">{c.userName}</span>
                                 {c.hiddenByModeration && (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-mono">
-                                    {isNy ? 'Yobisika' : 'Hidden'}
+                                    {'Hidden'}
                                   </span>
                                 )}
                               </div>
@@ -1216,15 +1195,15 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                                       if (res.success) {
                                         showToast(
                                           c.hiddenByModeration
-                                            ? isNy ? 'Ndemanga ikuwonekeranso' : 'Comment restored'
-                                            : isNy ? 'Ndemanga yabisika' : 'Comment hidden'
+                                            ? 'Comment restored'
+                                            : 'Comment hidden'
                                         );
                                       }
                                     }}
                                     className="inline-flex items-center gap-1 hover:text-[var(--text)] cursor-pointer"
                                   >
                                     {c.hiddenByModeration ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                                    <span>{c.hiddenByModeration ? (isNy ? 'Onetsani' : 'Show') : (isNy ? 'Bisani' : 'Hide')}</span>
+                                    <span>{c.hiddenByModeration ? ('Show') : ('Hide')}</span>
                                   </button>
                                 )}
                                 {canDelete && (
@@ -1233,7 +1212,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                                     onClick={async () => {
                                       const res = await deleteTrackComment(track.id, c.id);
                                       if (res.success) {
-                                        showToast(isNy ? 'Ndemanga yafufutidwa' : 'Comment deleted');
+                                        showToast('Comment deleted');
                                       }
                                     }}
                                     className="inline-flex items-center gap-1 hover:text-[var(--danger)] cursor-pointer"
@@ -1254,7 +1233,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                                         reason: 'Flagged listener comment',
                                         details: `Comment by ${c.userName}: "${c.content}"`,
                                       });
-                                      showToast(isNy ? 'Ndemanga yanenedwa kwa oyang\'anira' : 'Comment reported for review');
+                                      showToast('Comment reported for review');
                                     }}
                                     className="inline-flex items-center gap-1 hover:text-amber-500 cursor-pointer"
                                   >
@@ -1310,8 +1289,6 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 <span className="truncate font-semibold text-[var(--text)]">
                   {isCurrentTrackSelected
                     ? t('now_playing', 'Now playing')
-                    : isNy
-                    ? 'Dinani kuti mumvere'
                     : 'Tap play to listen'}
                 </span>
                 <span>
@@ -1342,8 +1319,8 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
           <form onSubmit={handlePostComment} className="p-4 border-t border-[var(--border)] bg-[var(--bg)]">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[11px] text-[var(--text-muted)]">
-                {isNy ? 'Ikutumiza ngati' : 'Posting as'}{' '}
-                <strong className="text-[var(--text)]">{currentUser?.name || (isNy ? 'Mlendo' : 'Guest')}</strong>
+                {'Posting as'}{' '}
+                <strong className="text-[var(--text)]">{currentUser?.name || ('Guest')}</strong>
               </span>
               {isCurrentTrackSelected && (
                 <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
@@ -1354,7 +1331,7 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                     className="accent-[var(--violet)] rounded cursor-pointer"
                   />
                   <span>
-                    {isNy ? `Chongani pa ${formatTime(currentTime)}` : `Tag at ${formatTime(currentTime)}`}
+                    {`Tag at ${formatTime(currentTime)}`}
                   </span>
                 </label>
               )}
@@ -1365,14 +1342,14 @@ export const TrackDetailDrawer: React.FC<TrackDetailDrawerProps> = ({ track, onC
                 type="text"
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
-                placeholder={isNy ? 'Lembani ndemanga...' : 'Write a comment...'}
+                placeholder={'Write a comment...'}
                 className="flex-1 px-3.5 py-2.5 bg-[var(--surface)] border border-[var(--border-strong)] rounded-xl text-xs text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-text)]"
               />
               <button
                 type="submit"
                 disabled={!commentText.trim()}
                 className="p-2.5 rounded-xl bg-[var(--accent)] hover:brightness-95 disabled:opacity-40 text-[var(--accent-contrast)] transition cursor-pointer"
-                aria-label={isNy ? 'Tumizani ndemanga' : 'Post comment'}
+                aria-label={'Post comment'}
               >
                 <Send className="w-4 h-4" />
               </button>

@@ -74,7 +74,6 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
 }) => {
   const { currentUser, userSettings, createPlaylist, toggleFollowArtist } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const {
     tracks,
     offlineDeviceTracks,
@@ -167,16 +166,12 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
         setActiveTab('downloads');
         setSelectedPlaylistId(null);
         showToast(
-          isNy
-            ? `Nyimbo ${added.length} za pafoni zasungidwa mu Offline Playing.`
-            : `Scanned & added ${added.length} song${added.length === 1 ? '' : 's'} to Offline Playing.`,
+          `Scanned & added ${added.length} song${added.length === 1 ? '' : 's'} to Offline Playing.`,
           'success'
         );
       } else if (failed > 0) {
         showToast(
-          isNy
-            ? 'Sitinathe kuwonjezera fayilo imeneyi. Sankhani fayilo yanyimbo (MP3, M4A, WAV, FLAC).'
-            : 'Could not import selected file(s). Please choose audio files (MP3, M4A, WAV, FLAC).',
+          'Could not import selected file(s). Please choose audio files (MP3, M4A, WAV, FLAC).',
           'error'
         );
       }
@@ -233,14 +228,12 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
               setActiveTab('downloads');
               setSelectedPlaylistId(null);
               showToast(
-                isNy
-                  ? `Nyimbo ${added.length} za pafoni zapezeka mu Offline Playing.`
-                  : `Scanned ${added.length} device song${added.length === 1 ? '' : 's'} into Offline Playing.`,
+                `Scanned ${added.length} device song${added.length === 1 ? '' : 's'} into Offline Playing.`,
                 'success'
               );
             } else {
               showToast(
-                isNy ? 'Palibe nyimbo zatsopano zomwe zapezeka pafoni.' : 'No audio files found in device storage.',
+                'No audio files found in device storage.',
                 'info'
               );
             }
@@ -255,9 +248,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           cleanup();
           setIsImportingDeviceSongs(false);
           showToast(
-            isNy
-              ? 'Chonde lolani chilolezo cha nyimbo kuti LOWERVIBE ifufuze nyimbo za pafoni.'
-              : 'Audio permission denied. Allow audio permission to scan device songs.',
+            'Audio permission denied. Allow audio permission to scan device songs.',
             'error'
           );
         },
@@ -295,15 +286,13 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             setActiveTab('downloads');
             setSelectedPlaylistId(null);
             showToast(
-              isNy
-                ? `Nyimbo ${added.length} za pafoni zapezeka mu Offline Playing.`
-                : `Scanned & added ${added.length} song${added.length === 1 ? '' : 's'} to Offline Playing.`,
+              `Scanned & added ${added.length} song${added.length === 1 ? '' : 's'} to Offline Playing.`,
               'success'
             );
           }
         } else {
           showToast(
-            isNy ? 'Palibe nyimbo zomwe zapezeka mufoda iyi.' : 'No audio files found in the selected folder.',
+            'No audio files found in the selected folder.',
             'info'
           );
         }
@@ -428,7 +417,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
     e.preventDefault();
     if (!newPlName.trim() || !currentUser) return;
     const pl = createPlaylist(newPlName.trim(), newPlDesc.trim(), undefined, {
-      country: currentUser.country || 'Malawi',
+      country: currentUser.country || 'Global',
       isPublic: newPlPublic,
     });
     setNewPlName('');
@@ -481,7 +470,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             }}
             className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] cursor-pointer"
           >
-            {isNy ? 'Zambiri' : 'Info'}
+            {'Info'}
           </button>
         </div>
       </LongPressDiv>
@@ -498,16 +487,14 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
         multiple
         onChange={handleImportDeviceAudioFiles}
         className="sr-only"
-        aria-label={isNy ? 'Sankhani nyimbo za pafoni' : 'Add songs from device'}
+        aria-label={'Add songs from device'}
       />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-[var(--text)]">{t('library')}</h1>
           <p className="text-xs text-[var(--text-muted)]">
-            {isNy
-              ? 'Nyimbo zosungidwa, zokondedwa, mindandanda ndi zosewerera popanda intaneti'
-              : 'Your saved songs, likes, playlists, and offline playing library'}
+            {'Your saved songs, likes, playlists, and offline playing library'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -524,8 +511,8 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             )}
             <span>
               {isImportingDeviceSongs
-                ? isNy ? 'Ikufufuza nyimbo...' : 'Scanning...'
-                : isNy ? 'Onjezani nyimbo zapafoni' : 'Add device songs'}
+                ? 'Scanning...'
+                : 'Add device songs'}
             </span>
           </button>
 
@@ -542,7 +529,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             }`}
           >
             <HardDrive className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-            <span>{isNy ? 'Zopanda Intaneti' : 'Offline Playing'} · {formatStorageBytes(offlineStats.totalBytes)}</span>
+            <span>{'Offline Playing'} · {formatStorageBytes(offlineStats.totalBytes)}</span>
           </button>
 
           {currentUser && (
@@ -555,7 +542,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
               className="px-4 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--text)] text-xs font-bold flex items-center gap-1.5 cursor-pointer min-h-[44px]"
             >
               <Plus className="w-4 h-4" />
-              <span>{isNy ? 'Mndandanda watsopano' : 'New playlist'}</span>
+              <span>{'New playlist'}</span>
             </button>
           )}
         </div>
@@ -567,8 +554,8 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           { id: 'saved' as const, label: `${t('saved')} (${savedTracks.length})` },
           { id: 'liked' as const, label: `${t('library_liked')} (${likedTracks.length})` },
           { id: 'playlists' as const, label: `${t('library_playlists')} (${myPlaylists.length})` },
-          { id: 'downloads' as const, label: `${isNy ? 'Zopanda Intaneti' : 'Offline Playing'} (${downloadedTracks.length})` },
-          { id: 'following' as const, label: `${isNy ? 'Oimba Omwe Ndimatsatira' : 'Artists I Follow'} (${followingArtists.length})` },
+          { id: 'downloads' as const, label: `Offline Playing (${downloadedTracks.length})` },
+          { id: 'following' as const, label: `Artists I Follow (${followingArtists.length})` },
           { id: 'history' as const, label: `${t('library_history')} (${playHistory.length})` },
         ].map((tab) => (
           <button
@@ -594,14 +581,14 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
         <section className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[var(--text)]">
-              {isNy ? 'Oimba Omwe Ndimatsatira' : 'Artists I Follow'}
+              {'Artists I Follow'}
             </h2>
             <button
               type="button"
               onClick={() => setActiveTab('following')}
               className="text-xs font-semibold text-[var(--accent-text)] hover:underline cursor-pointer"
             >
-              {isNy ? `Onani onse (${followingArtists.length})` : `View all (${followingArtists.length})`}
+              {`View all (${followingArtists.length})`}
             </button>
           </div>
           <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none">
@@ -625,7 +612,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                     {a.name}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)] tabular-nums">
-                    {(a.followersCount || 0).toLocaleString()} {isNy ? 'otsatira' : 'followers'}
+                    {(a.followersCount || 0).toLocaleString()} {'followers'}
                   </div>
                 </div>
               </button>
@@ -640,13 +627,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           {savedTracks.length === 0 ? (
             <EmptyBox
               icon={Music}
-              title={isNy ? 'Palibe nyimbo zosungidwa' : 'No saved songs yet'}
+              title={'No saved songs yet'}
               subtitle={
-                isNy
-                  ? 'Sungani nyimbo kuchokera pacholeretsa kapena tsamba lofufuza kuti muzipeze mwachangu pano.'
-                  : 'Save songs from the player or discover feed to find them quickly here.'
+                'Save songs from the player or discover feed to find them quickly here.'
               }
-              cta={isNy ? 'Fufuzani nyimbo' : 'Browse music'}
+              cta={'Browse music'}
               onCta={() => navigate('/discover')}
             />
           ) : (
@@ -662,7 +647,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                   <button
                     type="button"
                     onClick={() => downloadTrack(track)}
-                    title={isNy ? 'Tsitsani kuti mumvere popanda intaneti' : 'Download for offline listening'}
+                    title={'Download for offline listening'}
                     className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--accent-text)] cursor-pointer transition min-h-[36px] min-w-[36px] flex items-center justify-center"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -680,11 +665,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           {!currentUser ? (
             <EmptyBox
               icon={Heart}
-              title={isNy ? 'Lowani kuti muwone nyimbo zokondedwa' : 'Sign in to see liked songs'}
+              title={'Sign in to see liked songs'}
               subtitle={
-                isNy
-                  ? 'Nyimbo zomwe mumakonda zimatsatira akaunti yanu pa chipangizo chilichonse.'
-                  : 'Your liked tracks follow your account across devices.'
+                'Your liked tracks follow your account across devices.'
               }
               cta={t('sign_in')}
               onCta={() => navigate('/login')}
@@ -692,13 +675,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           ) : likedTracks.length === 0 ? (
             <EmptyBox
               icon={Heart}
-              title={isNy ? 'Palibe nyimbo zokondedwa pakadali pano' : 'No liked songs yet'}
+              title={'No liked songs yet'}
               subtitle={
-                isNy
-                  ? 'Dinani chizindikiro cha mtima pa nyimbo iliyonse kuti muwonjezere pano.'
-                  : 'Tap the heart button on any song to add it here.'
+                'Tap the heart button on any song to add it here.'
               }
-              cta={isNy ? 'Pezani nyimbo' : 'Find songs'}
+              cta={'Find songs'}
               onCta={() => navigate('/discover')}
             />
           ) : (
@@ -714,7 +695,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                   <button
                     type="button"
                     onClick={() => downloadTrack(tr)}
-                    title={isNy ? 'Tsitsani kuti mumvere popanda intaneti' : 'Download for offline listening'}
+                    title={'Download for offline listening'}
                     className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--accent-text)] cursor-pointer transition min-h-[36px] min-w-[36px] flex items-center justify-center"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -733,12 +714,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             <section className="space-y-3">
               <div>
                 <h2 className="text-sm font-extrabold font-heading text-[var(--text)]">
-                  {isNy ? 'Mindandanda Yodzipangira ya LOWERVIBE' : 'Made for You · Auto-Playlists'}
+                  {'Made for You · Auto-Playlists'}
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {isNy
-                    ? 'Zimapangidwa zokha kuchokera ku nyimbo za pa LOWERVIBE ndi malo anu.'
-                    : 'Created automatically from live LOWERVIBE releases, genres, and your location.'}
+                  {'Created automatically from live LOWERVIBE releases, genres, and your location.'}
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -748,7 +727,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                     onClick={() => {
                       playTrackList(entry.tracks, 0);
                       showToast(
-                        isNy ? `Ikuyimba ${entry.playlist.name}` : `Playing ${entry.playlist.name}`,
+                        `Playing ${entry.playlist.name}`,
                         'success'
                       );
                     }}
@@ -780,7 +759,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         e.stopPropagation();
                         playTrackList(entry.tracks, 0);
                         showToast(
-                          isNy ? `Ikuyimba ${entry.playlist.name}` : `Playing ${entry.playlist.name}`,
+                          `Playing ${entry.playlist.name}`,
                           'success'
                         );
                       }}
@@ -798,11 +777,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)]">
               <EmptyBox
                 icon={ListMusic}
-                title={isNy ? 'Lowani kuti mupange mindandanda' : 'Sign in to make playlists'}
+                title={'Sign in to make playlists'}
                 subtitle={
-                  isNy
-                    ? 'Sonkhanitsani nyimbo zomwe mumakonda ndi kuzigawana ndi anzanu.'
-                    : 'Group your favorite songs and share them with friends.'
+                  'Group your favorite songs and share them with friends.'
                 }
                 cta={t('sign_in')}
                 onCta={() => navigate('/login')}
@@ -831,21 +808,19 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         onChange={(e) => setNewPlPublic(e.target.checked)}
                         className="accent-[var(--accent)]"
                       />
-                      <span>{isNy ? 'Wa aliyense' : 'Public'}</span>
+                      <span>{'Public'}</span>
                     </label>
                     <button
                       type="submit"
                       className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
                     >
-                      {isNy ? 'Pangani' : 'Create'}
+                      {'Create'}
                     </button>
                   </div>
                   <input
                     type="text"
                     placeholder={
-                      isNy
-                        ? 'Cholinga kapena chidule cha mndandandawu (ngati mukufuna)'
-                        : 'Real reason, story, or mood for this playlist (optional)'
+                      'Real reason, story, or mood for this playlist (optional)'
                     }
                     value={newPlDesc}
                     onChange={(e) => setNewPlDesc(e.target.value)}
@@ -875,7 +850,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                           onClick={() => setSelectedPlaylistId(null)}
                           className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
                         >
-                          ← {isNy ? 'Mindandanda yonse' : 'All playlists'}
+                          ← {'All playlists'}
                         </button>
 
                         {renamingPlaylistId === activePlaylist.id ? (
@@ -904,7 +879,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         )}
                         <div className="text-xs text-[var(--text-muted)]">
                           {t('songs_count_label', undefined, { count: activePlaylist.trackIds.length })} ·{' '}
-                          {activePlaylist.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}
+                          {activePlaylist.isPublic ? ('Public') : ('Private')}
                         </div>
                       </div>
                     </div>
@@ -980,7 +955,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer flex items-center gap-1"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        <span>{isNy ? 'Sinthani dzina' : 'Rename'}</span>
+                        <span>{'Rename'}</span>
                       </button>
 
                       <button
@@ -991,7 +966,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer flex items-center gap-1"
                       >
                         {activePlaylist.isPublic ? <Globe className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                        <span>{activePlaylist.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}</span>
+                        <span>{activePlaylist.isPublic ? ('Public') : ('Private')}</span>
                       </button>
 
                       <button
@@ -1005,7 +980,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] cursor-pointer flex items-center gap-1"
                       >
                         {copiedId === activePlaylist.id ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                        <span>{copiedId === activePlaylist.id ? (isNy ? 'Zakopedwa' : 'Copied') : t('share')}</span>
+                        <span>{copiedId === activePlaylist.id ? ('Copied') : t('share')}</span>
                       </button>
 
                       {(() => {
@@ -1048,11 +1023,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                             }}
                             onPlayNext={() => {
                               [...activeTracks].reverse().forEach((tr) => playNextInQueue(tr));
-                              showToast(isNy ? `${activePlaylist.name} iikidwa zotsatira` : `${activePlaylist.name} queued next`);
+                              showToast(`${activePlaylist.name} queued next`);
                             }}
                             onAddToQueue={() => {
                               activeTracks.forEach((tr) => addToQueue(tr));
-                              showToast(isNy ? 'Zaikidwa mu queue' : 'Added playlist to queue');
+                              showToast('Added playlist to queue');
                             }}
                             onEditDetails={() => {
                               setEditingDescPlaylistId(activePlaylist.id);
@@ -1061,12 +1036,12 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                             onShareLink={() => {
                               const shareUrl = `${window.location.origin}/playlists?id=${encodeURIComponent(activePlaylist.id)}`;
                               navigator.clipboard?.writeText(shareUrl).catch(() => {});
-                              showToast(isNy ? 'Ulalo wakopedwa' : 'Playlist link copied', 'success');
+                              showToast('Playlist link copied', 'success');
                             }}
                             onDelete={async () => {
                               await deletePublicPlaylist(activePlaylist.id);
                               setSelectedPlaylistId(null);
-                              showToast(isNy ? 'Mndandanda wafufutidwa' : 'Playlist deleted');
+                              showToast('Playlist deleted');
                             }}
                           />
                         );
@@ -1092,7 +1067,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text)]">
                             <Info className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                            <span>{isNy ? 'Chifukwa cha Mndandandawu' : 'Why this playlist exists'}</span>
+                            <span>{'Why this playlist exists'}</span>
                           </div>
                           {!isEditingThisDesc && (
                             <button
@@ -1104,7 +1079,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                               className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[11px] font-semibold text-[var(--accent-text)] inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Pencil className="w-3 h-3" />
-                              <span>{isNy ? 'Sinthani' : 'Edit reason'}</span>
+                              <span>{'Edit reason'}</span>
                             </button>
                           )}
                         </div>
@@ -1115,9 +1090,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                               value={descDraft}
                               onChange={(e) => setDescDraft(e.target.value)}
                               placeholder={
-                                isNy
-                                  ? 'Fotokozani chifukwa chenicheni cha mndandandawu...'
-                                  : 'Explain why this playlist exists...'
+                                'Explain why this playlist exists...'
                               }
                               className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                             />
@@ -1136,7 +1109,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                                     description: descDraft.trim(),
                                   });
                                   setEditingDescPlaylistId(null);
-                                  showToast(isNy ? 'Chasungidwa' : 'Reason updated', 'success');
+                                  showToast('Reason updated', 'success');
                                 }}
                                 className="px-3.5 py-1 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
                               >
@@ -1162,9 +1135,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
 
                   {activePlaylist.trackIds.length === 0 ? (
                     <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-                      {isNy
-                        ? 'Palibe nyimbo m\'mndandandawu pakadali pano. Dinani "+ Mndandanda" pa nyimbo iliyonse.'
-                        : 'No songs in this playlist yet. Tap "+ Playlist" on any track to add songs.'}
+                      {'No songs in this playlist yet. Tap "+ Playlist" on any track to add songs.'}
                     </p>
                   ) : (
                     <div className="divide-y divide-[var(--border)]">
@@ -1179,7 +1150,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                               disabled={idx === 0}
                               onClick={() => reorderPlaylistTracks(activePlaylist.id, idx, idx - 1)}
                               className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] disabled:opacity-35 cursor-pointer"
-                              title={isNy ? 'Kwezani pamwamba' : 'Move up'}
+                              title={'Move up'}
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
                             </button>
@@ -1188,7 +1159,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                               disabled={idx === activePlaylist.trackIds.length - 1}
                               onClick={() => reorderPlaylistTracks(activePlaylist.id, idx, idx + 1)}
                               className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] disabled:opacity-35 cursor-pointer"
-                              title={isNy ? 'Tsitsani pansi' : 'Move down'}
+                              title={'Move down'}
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
                             </button>
@@ -1196,7 +1167,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                               type="button"
                               onClick={() => removeTrackFromPlaylist(activePlaylist.id, tid)}
                               className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                              title={isNy ? 'Chotsani m\'mndandanda' : 'Remove from playlist'}
+                              title={'Remove from playlist'}
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -1210,11 +1181,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)]">
                   <EmptyBox
                     icon={ListMusic}
-                    title={isNy ? 'Palibe mindandanda pakadali pano' : 'No playlists yet'}
+                    title={'No playlists yet'}
                     subtitle={
-                      isNy
-                        ? 'Pangani mndandanda kuti musonkhanitse nyimbo zomwe mumakonda.'
-                        : 'Create a playlist to organize your favorite tracks.'
+                      'Create a playlist to organize your favorite tracks.'
                     }
                     cta={t('create_playlist')}
                     onCta={() => setIsCreatingPl(true)}
@@ -1274,7 +1243,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                             )}
                             <div className="text-xs text-[var(--text-muted)] tabular-nums truncate">
                               {t('songs_count_label', undefined, { count: pl.trackIds.length })} ·{' '}
-                              {pl.isPublic ? (isNy ? 'Wa aliyense' : 'Public') : (isNy ? 'Wachinsinsi' : 'Private')}
+                              {pl.isPublic ? ('Public') : ('Private')}
                               {(() => {
                                 const cached = (pl.trackIds || []).filter((id) => downloadedIdSet.has(id)).length;
                                 if (cached === 0) return '';
@@ -1303,11 +1272,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                           }}
                           onPlayNext={() => {
                             [...plResolvedTracks].reverse().forEach((tr) => playNextInQueue(tr));
-                            showToast(isNy ? `${pl.name} iikidwa zotsatira` : `${pl.name} queued next`);
+                            showToast(`${pl.name} queued next`);
                           }}
                           onAddToQueue={() => {
                             plResolvedTracks.forEach((tr) => addToQueue(tr));
-                            showToast(isNy ? 'Zaikidwa mu queue' : 'Added playlist to queue');
+                            showToast('Added playlist to queue');
                           }}
                           onEditDetails={() => setCollectionModal({ target: plTarget, startEditing: true })}
                           onToggleOffline={
@@ -1324,7 +1293,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                           onShareLink={() => {
                             const url = `${window.location.origin}/playlists?id=${encodeURIComponent(pl.id)}`;
                             navigator.clipboard?.writeText(url).catch(() => {});
-                            showToast(isNy ? 'Ulalo wakopedwa' : 'Playlist link copied', 'success');
+                            showToast('Playlist link copied', 'success');
                           }}
                           onDelete={() => setConfirmDeletePlId(pl.id)}
                         />
@@ -1338,7 +1307,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                               }}
                               className="px-2 py-1 rounded-lg bg-[var(--danger)] text-white text-[10px] font-bold cursor-pointer"
                             >
-                              {isNy ? 'Fufutani' : 'Delete'}
+                              {'Delete'}
                             </button>
                             <button
                               type="button"
@@ -1353,7 +1322,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                             type="button"
                             onClick={() => setConfirmDeletePlId(pl.id)}
                             className="p-1.5 text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                            aria-label={isNy ? 'Fufutani' : 'Delete'}
+                            aria-label={'Delete'}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1385,7 +1354,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
 
       {/* OFFLINE PLAYING: Dedicated Offline Manager, Device Scanner & Storage Usage */}
       {activeTab === 'downloads' && (
-        <section className="space-y-4" aria-label={isNy ? 'Zosewerera popanda intaneti ndi malo osungira' : 'Offline playing and storage usage'}>
+        <section className="space-y-4" aria-label={'Offline playing and storage usage'}>
           {/* Storage Usage Overview Card */}
           <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1396,23 +1365,19 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-base font-extrabold text-[var(--text)]">
-                      {isNy ? 'Zosewerera Popanda Intaneti' : 'Offline Playing'}
+                      {'Offline Playing'}
                     </h2>
                     {userSettings.dataSaver.downloadWifiOnly && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[10px] font-semibold text-[var(--text-muted)]">
                         <Wifi className="w-3 h-3 text-[var(--accent-text)]" />
-                        <span>{isNy ? 'Wi-Fi yokha' : 'Wi-Fi only'}</span>
+                        <span>{'Wi-Fi only'}</span>
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
                     {offlineStats.count === 0
-                      ? isNy
-                        ? 'Palibe nyimbo zosungidwa pa foni — onjezani nyimbo za pafoni kapena tsitsani nyimbo kuti mumvere popanda intaneti.'
-                        : 'No offline songs yet — scan your device songs or download tracks to listen anytime without data.'
-                      : isNy
-                        ? `Nyimbo ${offlineStats.count} za pafoni & zosungidwa · ${formatStorageBytes(offlineStats.totalBytes)}`
-                        : `${offlineStats.count} track${offlineStats.count === 1 ? '' : 's'} ready for offline playing · ${formatStorageBytes(offlineStats.totalBytes)}`}
+                      ? 'No offline songs yet — scan your device songs or download tracks to listen anytime without data.'
+                      : `${offlineStats.count} track${offlineStats.count === 1 ? '' : 's'} ready for offline playing · ${formatStorageBytes(offlineStats.totalBytes)}`}
                   </p>
                 </div>
               </div>
@@ -1431,8 +1396,8 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                   )}
                   <span>
                     {isImportingDeviceSongs
-                      ? isNy ? 'Ikufufuza...' : 'Scanning...'
-                      : isNy ? 'Onjezani nyimbo zapafoni' : 'Add device songs'}
+                      ? 'Scanning...'
+                      : 'Add device songs'}
                   </span>
                 </button>
 
@@ -1446,7 +1411,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                     className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center gap-1.5 cursor-pointer min-h-[40px]"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>{isNy ? 'Lizani zopanda intaneti' : 'Play offline'}</span>
+                    <span>{'Play offline'}</span>
                   </button>
                 )}
 
@@ -1457,7 +1422,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                       onClick={() => setConfirmClearDownloads(true)}
                       className="px-3.5 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--danger)] text-xs font-semibold text-[var(--danger)] cursor-pointer transition min-h-[40px]"
                     >
-                      {isNy ? 'Fufutani zonse' : 'Clear all'}
+                      {'Clear all'}
                     </button>
                   ) : (
                     <div className="flex items-center gap-1.5">
@@ -1481,8 +1446,8 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         className="px-3.5 py-1.5 rounded-full bg-[var(--danger)] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
                         {isClearingDownloads
-                          ? isNy ? 'Ikufufuta...' : 'Clearing...'
-                          : isNy ? 'Tsimikizirani kufufuta' : 'Confirm clear'}
+                          ? 'Clearing...'
+                          : 'Confirm clear'}
                       </button>
                     </div>
                   )
@@ -1495,9 +1460,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 <div className="flex items-center gap-2 min-w-0">
                   <Upload className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
                   <span className="truncate">
-                    {isNy
-                      ? 'LOWERVIBE App ikhoza kuliza nyimbo za MP3, M4A, kapena WAV zochokera pafoni yanu popanda intaneti.'
-                      : 'Import MP3, M4A, WAV, or FLAC audio files from your phone storage into LOWERVIBE offline.'}
+                    {'Import MP3, M4A, WAV, or FLAC audio files from your phone storage into LOWERVIBE offline.'}
                   </span>
                 </div>
               </div>
@@ -1528,16 +1491,12 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-[11px] font-mono">
                     <span className="text-[var(--text)] font-bold">
-                      {isNy ? 'Malo a Nyimbo' : 'Music Cache'}: {formatStorageBytes(offlineStats.totalBytes)}
+                      {'Music Cache'}: {formatStorageBytes(offlineStats.totalBytes)}
                     </span>
                     <span className="text-[var(--text-muted)]">
                       {freeBytes !== null
-                        ? isNy
-                          ? `Patsala ${formatStorageBytes(freeBytes)} pa ${formatStorageBytes(quotaMax)}`
-                          : `${formatStorageBytes(freeBytes)} available of ${formatStorageBytes(quotaMax)}`
-                        : isNy
-                          ? 'Malo osungira a pafoni (IndexedDB)'
-                          : 'Local IndexedDB offline storage'}
+                        ? `${formatStorageBytes(freeBytes)} available of ${formatStorageBytes(quotaMax)}`
+                        : 'Local IndexedDB offline storage'}
                     </span>
                   </div>
                   <div className="w-full h-2.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] overflow-hidden">
@@ -1556,13 +1515,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             {downloadedTracks.length === 0 ? (
               <EmptyBox
                 icon={Download}
-                title={isNy ? 'Palibe nyimbo zotsitsidwa' : 'No offline downloads yet'}
+                title={'No offline downloads yet'}
                 subtitle={
-                  isNy
-                    ? 'Tsitsani nyimbo pogwiritsa ntchito Wi-Fi kuti mumvere popanda kuwononga deta.'
-                    : 'Download tracks over Wi-Fi to listen smoothly on the road without using mobile data.'
+                  'Download tracks over Wi-Fi to listen smoothly on the road without using mobile data.'
                 }
-                cta={isNy ? 'Fufuzani nyimbo' : 'Browse music'}
+                cta={'Browse music'}
                 onCta={() => navigate('/discover')}
               />
             ) : (
@@ -1579,10 +1536,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         </div>
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-[var(--text)] truncate">
-                            {isNy ? `Nyimbo Yosungidwa (${entry.trackId})` : `Cached Track (${entry.trackId})`}
+                            {`Cached Track (${entry.trackId})`}
                           </div>
                           <div className="text-xs text-[var(--text-muted)] font-mono">
-                            {formatStorageBytes(entry.sizeBytes)} · {isNy ? 'Yasungidwa pafoni' : 'Cached locally'}
+                            {formatStorageBytes(entry.sizeBytes)} · {'Cached locally'}
                           </div>
                         </div>
                       </div>
@@ -1593,7 +1550,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                           await loadOffline();
                         }}
                         className="p-2 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                        title={isNy ? 'Chotsani nyimbo pafoni' : 'Remove cached file'}
+                        title={'Remove cached file'}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1615,7 +1572,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                       <CheckCircle2 className="w-3 h-3" />
                       <span>
                         {track.isLocalDeviceTrack
-                          ? isNy ? 'Za pafoni' : 'Device Audio'
+                          ? 'Device Audio'
                           : t('library_offline')}
                       </span>
                     </span>
@@ -1630,7 +1587,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                         await loadOffline();
                       }}
                       className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                      title={isNy ? 'Fufutani yotsitsidwa' : 'Delete download'}
+                      title={'Delete download'}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1645,12 +1602,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)] p-4 sm:p-5 space-y-3">
               <div>
                 <h3 className="text-sm font-bold text-[var(--text)]">
-                  {isNy ? 'Zokonzeka Kusungidwa Popanda Intaneti' : 'Ready to Save Offline'}
+                  {'Ready to Save Offline'}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {isNy
-                    ? 'Kuchokera ku nyimbo zanu zosungidwa ndi zokondedwa zomwe sizinatsitsidwe pafoni'
-                    : 'From your saved and liked songs not yet stored on this device'}
+                  {'From your saved and liked songs not yet stored on this device'}
                 </p>
               </div>
               <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] overflow-hidden">
@@ -1683,12 +1638,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-[var(--text)]">
-                {isNy ? 'Oimba Omwe Ndimatsatira' : 'Artists I Follow'}
+                {'Artists I Follow'}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                {isNy
-                  ? 'Oimba omwe mumawatsatira aonekera pano kuti mumvere mosavuta ndi kudziwa nyimbo zatsopano.'
-                  : 'Artists you follow appear here for fast listening and release updates.'}
+                {'Artists you follow appear here for fast listening and release updates.'}
               </p>
             </div>
             <button
@@ -1696,7 +1649,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
               onClick={() => navigate('/artists')}
               className="px-3.5 py-2 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] cursor-pointer shrink-0"
             >
-              {isNy ? 'Onani oimba' : 'Browse artists'}
+              {'Browse artists'}
             </button>
           </div>
 
@@ -1704,11 +1657,9 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)]">
               <EmptyBox
                 icon={UserCheck}
-                title={isNy ? 'Lowani kuti muwone oimba omwe mumatsatira' : 'Sign in to see Artists I Follow'}
+                title={'Sign in to see Artists I Follow'}
                 subtitle={
-                  isNy
-                    ? 'Tsatirani oimba omwe mumakonda ndipo bwererani ku nyimbo zawo nthawi iliyonse.'
-                    : 'Follow your favorite artists and jump back into their music anytime.'
+                  'Follow your favorite artists and jump back into their music anytime.'
                 }
                 cta={t('sign_in')}
                 onCta={() => navigate('/login')}
@@ -1718,13 +1669,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             <div className="rounded-[22px] bg-[var(--surface)] border border-[var(--border)]">
               <EmptyBox
                 icon={UserCheck}
-                title={isNy ? 'Simukutsatira woimba aliyense' : 'Not following any artists yet'}
+                title={'Not following any artists yet'}
                 subtitle={
-                  isNy
-                    ? 'Dinani Tsatirani pa tsamba la woimba aliyense kuti mupange mndandanda wanu pano.'
-                    : 'Tap Follow on any artist page to build your list here.'
+                  'Tap Follow on any artist page to build your list here.'
                 }
-                cta={isNy ? 'Pezani oimba' : 'Find artists'}
+                cta={'Find artists'}
                 onCta={() => navigate('/artists')}
               />
             </div>
@@ -1761,10 +1710,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                           {a.name}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)] truncate">
-                          {[a.city, a.country].filter(Boolean).join(', ') || (isNy ? 'Woimba Wodziyimira Yekha' : 'Independent Artist')}
+                          {[a.city, a.country].filter(Boolean).join(', ') || ('Independent Artist')}
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
-                          {(a.followersCount || 0).toLocaleString()} {isNy ? 'otsatira' : 'followers'}
+                          {(a.followersCount || 0).toLocaleString()} {'followers'}
                         </div>
                       </div>
                     </button>
@@ -1810,9 +1759,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
           {playHistory.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <p className="text-xs text-[var(--text-muted)]">
-                {isNy
-                  ? 'Mbiri yanu yomvera imapanga mndandanda wa Pitilizani kumvera.'
-                  : 'Your recently played songs appear here and in Continue listening.'}
+                {'Your recently played songs appear here and in Continue listening.'}
               </p>
               {!confirmClearHistory ? (
                 <button
@@ -1839,7 +1786,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                     }}
                     className="px-3.5 py-1.5 rounded-full bg-[var(--danger)] text-white text-xs font-bold cursor-pointer"
                   >
-                    {isNy ? 'Fufutani zonse' : 'Confirm clear'}
+                    {'Confirm clear'}
                   </button>
                 </div>
               )}
@@ -1850,13 +1797,11 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             {playHistory.filter((item) => !isLocalOfflineTrack(item.track)).length === 0 ? (
               <EmptyBox
                 icon={Clock}
-                title={isNy ? 'Palibe mbiri yakale pakadali pano' : 'No listening history yet'}
+                title={'No listening history yet'}
                 subtitle={
-                  isNy
-                    ? 'Nyimbo zomwe mumamvera zionekera pano kuti mubwerere mosavuta.'
-                    : 'Songs you play appear here so you can easily jump back in.'
+                  'Songs you play appear here so you can easily jump back in.'
                 }
-                cta={isNy ? 'Lizani nyimbo' : 'Play something'}
+                cta={'Play something'}
                 onCta={() => navigate('/')}
               />
             ) : (
@@ -1888,10 +1833,10 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 </div>
                 <div>
                   <h2 id="lv-device-perm-title" className="text-base font-extrabold text-[var(--text)] font-heading">
-                    {isNy ? 'Chilolezo Chofufuza Nyimbo Zapafoni' : 'Allow Device Audio Access'}
+                    {'Allow Device Audio Access'}
                   </h2>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    {isNy ? 'Kuwonjezera ku Offline Playing' : 'Scan songs into Offline Playing'}
+                    {'Scan songs into Offline Playing'}
                   </p>
                 </div>
               </div>
@@ -1906,9 +1851,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
             </div>
 
             <p className="text-xs sm:text-[13px] text-[var(--text-dim)] leading-relaxed">
-              {isNy
-                ? 'LOWERVIBE ikufuna chilolezo chanu choti iwerenge nyimbo za audio (MP3, M4A, WAV, FLAC) pa foni yanu ndikuzisonkhanitsa mu Offline Playing. Palibe deta yomwe imatumizidwa pa intaneti.'
-                : 'LOWERVIBE needs your permission to scan audio files stored on this device and organize them in Offline Playing. Nothing is uploaded — songs stay private on your phone.'}
+              {'LOWERVIBE needs your permission to scan audio files stored on this device and organize them in Offline Playing. Nothing is uploaded — songs stay private on your phone.'}
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -1924,7 +1867,7 @@ export const LibraryView: React.FC<{ onOpenTrackDetails: (track: Track) => void 
                 onClick={() => void handleConfirmDeviceScanPermission()}
                 className="px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer hover:brightness-95 active:scale-95 transition min-h-[44px]"
               >
-                {isNy ? 'Lolani & Fufuzani Nyimbo' : 'Allow & Scan Device Songs'}
+                {'Allow & Scan Device Songs'}
               </button>
             </div>
           </div>

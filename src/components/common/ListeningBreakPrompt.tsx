@@ -10,14 +10,10 @@ interface ListeningBreakPromptProps {
   onContinueListening: () => void;
 }
 
-function formatDurationLabel(totalSeconds: number, isNy: boolean): string {
+function formatDurationLabel(totalSeconds: number): string {
   const safeSec = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(safeSec / 3600);
   const mins = Math.floor((safeSec % 3600) / 60);
-  if (isNy) {
-    if (hours > 0) return `Maola ${hours}${mins > 0 ? ` ndi mphindi ${mins}` : ''}`;
-    return `Mphindi ${mins}`;
-  }
   if (hours > 0) return `${hours}h ${String(mins).padStart(2, '0')}m`;
   return `${mins}m`;
 }
@@ -29,12 +25,11 @@ export const ListeningBreakPrompt: React.FC<ListeningBreakPromptProps> = ({
   onTakeBreak,
   onContinueListening,
 }) => {
-  const { language, t } = useLanguage();
-  const isNy = language === 'ny';
+  const { t } = useLanguage();
 
   if (!isOpen) return null;
 
-  const durationText = formatDurationLabel(elapsedSeconds, isNy);
+  const durationText = formatDurationLabel(elapsedSeconds);
 
   return (
     <aside

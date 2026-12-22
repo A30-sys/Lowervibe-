@@ -75,7 +75,6 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
   onShowNotice,
 }) => {
   const { language } = useLanguage();
-  const isNy = language === 'ny';
 
   const [selectedMethodId, setSelectedMethodId] = useState<string>('');
   const [amountInput, setAmountInput] = useState<string>('');
@@ -127,22 +126,12 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
 
   const withdrawalStatusLabel = !isMonetized
     ? monetizationStatus === 'pending'
-      ? isNy
-        ? 'Malipiro akuyang\'aniridwa'
-        : 'Monetization under review'
-      : isNy
-      ? 'Zotsekedwa mpaka mutakwaniritsa zofunikira'
+      ? 'Monetization under review'
       : 'Locked until eligible'
     : payoutMethods.length === 0
-    ? isNy
-      ? 'Ikani njira yolandirira ndalama'
-      : 'Add a payout method'
+    ? 'Add a payout method'
     : acceptedMethodsCount > 0 || monetizationConfig.payoutProviderConfigured
-    ? isNy
-      ? 'Okonzeka kutenga ndalama'
-      : 'Ready for withdrawals'
-    : isNy
-    ? 'Njira ili pa chitetezo'
+    ? 'Ready for withdrawals'
     : 'Method security hold active';
 
   const minThresholdPct = Math.min(
@@ -161,13 +150,11 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
       setVerifiedResults((prev) => ({ ...prev, [key]: Boolean(res.valid) }));
       if (res.valid) {
         onShowNotice(
-          isNy
-            ? `${label} yatsimikizika bwino ndi seva.`
-            : `${label} signature verified cryptographically by server.`
+          `${label} signature verified cryptographically by server.`
         );
       } else {
         onShowNotice(
-          res.error || (isNy ? `${label} yalephera kutsimikizika.` : `${label} verification failed.`),
+          res.error || (`${label} verification failed.`),
           'err'
         );
       }
@@ -179,9 +166,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
   const handleAddMethod = async (e: React.FormEvent) => {
     e.preventDefault();
     const ok = await onRequireReauth(
-      isNy
-        ? 'Tsimikizani kuti ndi inu musanawonjezere njira yolandirira ndalama.'
-        : 'Confirm it is you before adding a payout method.'
+      'Confirm it is you before adding a payout method.'
     );
     if (!ok) return;
     setIsAddingPm(true);
@@ -196,11 +181,11 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
       setPmIdentifier('');
       setShowAddMethod(false);
       onShowNotice(
-        isNy ? 'Njira yolandirira ndalama yawonjezedwa ndi kutsimikizika.' : 'Payout method added and verified.'
+        'Payout method added and verified.'
       );
     } else {
       onShowNotice(
-        res.error || (isNy ? 'Sitinathe kuwonjezera njira yolandirira ndalama.' : 'Could not add payout method.'),
+        res.error || ('Could not add payout method.'),
         'err'
       );
     }
@@ -212,38 +197,32 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
 
     if (!isMonetized) {
       onShowNotice(
-        isNy
-          ? 'Malipiro ayenera kuvomerezedwa musanatenge ndalama.'
-          : 'Monetization must be approved before submitting withdrawals.',
+        'Monetization must be approved before submitting withdrawals.',
         'err'
       );
       return;
     }
     if (!Number.isFinite(numericAmount) || numericAmount < monetizationConfig.minWithdrawalMwk) {
       onShowNotice(
-        isNy
-          ? `Ndalama zochepera zomwe mungatenge ndi ${monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK.`
-          : `Minimum withdrawal is ${monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK.`,
+        `Minimum withdrawal is ${monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK.`,
         'err'
       );
       return;
     }
     if (numericAmount > availableBalanceMwk) {
       onShowNotice(
-        isNy ? 'Ndalama zomwe mwalemba zaposa zomwe zilipo.' : 'Requested amount exceeds your available balance.',
+        'Requested amount exceeds your available balance.',
         'err'
       );
       return;
     }
     if (!activeMethodId) {
-      onShowNotice(isNy ? 'Ikani kaye njira yolandirira ndalama.' : 'Add a payout method first.', 'err');
+      onShowNotice('Add a payout method first.', 'err');
       return;
     }
 
     const ok = await onRequireReauth(
-      isNy
-        ? 'Tsimikizani kuti ndi inu musanapange chizindikiro cha malipiro.'
-        : 'Confirm your identity before generating a payout token.'
+      'Confirm your identity before generating a payout token.'
     );
     if (!ok) return;
 
@@ -259,18 +238,14 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
     if (res.success) {
       setAmountInput('');
       if (res.request) setLatestIssuedRequest(res.request);
-      const tok = res.request?.payoutToken ? ` · ${isNy ? 'Chizindikiro' : 'Token'} ${res.request.payoutToken}` : '';
+      const tok = res.request?.payoutToken ? ` · Token ${res.request.payoutToken}` : '';
       onShowNotice(
         res.request?.settlementVerified
-          ? isNy
-            ? `Malipiro atumizidwa${tok}`
-            : `Withdrawal dispatched${tok}`
-          : isNy
-          ? `Chizindikiro cha malipiro chapangidwa${tok}`
+          ? `Withdrawal dispatched${tok}`
           : `Withdrawal token generated & queued${tok}`
       );
     } else {
-      onShowNotice(res.error || (isNy ? 'Sitinathe kukonza pempholi.' : 'Could not process withdrawal.'), 'err');
+      onShowNotice(res.error || ('Could not process withdrawal.'), 'err');
     }
   };
 
@@ -279,7 +254,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/35">
           <CheckCircle2 className="w-3 h-3" />
-          <span>{isNy ? 'Zaperekedwa' : 'Paid'}</span>
+          <span>{'Paid'}</span>
         </span>
       );
     }
@@ -287,7 +262,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--violet)]/15 text-[var(--violet)] border border-[var(--violet)]/35">
           <RefreshCw className="w-3 h-3" />
-          <span>{isNy ? 'Zikukonzedwa' : 'Processing'}</span>
+          <span>{'Processing'}</span>
         </span>
       );
     }
@@ -295,14 +270,14 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--danger)]/15 text-[var(--danger)] border border-[var(--danger)]/35">
           <XCircle className="w-3 h-3" />
-          <span>{isNy ? 'Zalephera' : 'Failed'}</span>
+          <span>{'Failed'}</span>
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/35">
         <Clock className="w-3 h-3" />
-        <span>{isNy ? 'Zikudikira kuyang\'aniridwa' : 'Awaiting review'}</span>
+        <span>{'Awaiting review'}</span>
       </span>
     );
   };
@@ -314,12 +289,10 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
         <div>
           <h2 className="text-lg font-extrabold text-[var(--text)] font-heading flex items-center gap-2">
             <Wallet className="w-5 h-5 text-[var(--accent-text)]" />
-            <span>{isNy ? 'Kutenga Ndalama & Mbiri ya Malipiro' : 'Withdrawals & Settlement Ledger'}</span>
+            <span>{'Withdrawals & Settlement Ledger'}</span>
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
-            {isNy
-              ? 'Onani ndalama za MWK zomwe zilipo, tsimikizirani zizindikiro za malipiro, ndipo onani malipiro apitawo.'
-              : 'Track your withdrawable MWK balance, verify server payout tokens, and inspect processed payment history.'}
+            {'Track your withdrawable MWK balance, verify server payout tokens, and inspect processed payment history.'}
           </p>
         </div>
         <button
@@ -329,7 +302,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
           className="px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto disabled:opacity-60"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingEarnings ? 'animate-spin' : ''}`} />
-          <span>{isNy ? 'Tsitsimutsa ndalama' : 'Refresh balance'}</span>
+          <span>{'Refresh balance'}</span>
         </button>
       </div>
 
@@ -337,19 +310,19 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <div className="text-xs text-[var(--text-muted)]">
-            {isNy ? 'Ndalama zotenga' : 'Available balance'}
+            {'Available balance'}
           </div>
           <div className="text-2xl font-extrabold font-heading text-[var(--accent-text)] tabular-nums">
             <CountUpValue value={availableBalanceMwk} suffix=" MWK" replayKey={earningsRefreshKey} />
           </div>
           <div className="text-[11px] text-[var(--text-muted)] font-mono">
-            {isNy ? 'Zopeza zonse:' : 'Lifetime earned:'} {computedEarningsMwk.toLocaleString()} MWK
+            {'Lifetime earned:'} {computedEarningsMwk.toLocaleString()} MWK
           </div>
         </div>
 
         <div className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
           <div className="text-xs text-[var(--text-muted)]">
-            {isNy ? 'Mkhalidwe wotenga' : 'Withdrawal status'}
+            {'Withdrawal status'}
           </div>
           <div className="text-sm font-extrabold text-[var(--text)] flex items-center gap-1.5">
             {isMonetized ? (
@@ -372,57 +345,47 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                     handleVerifySignature(
                       'approval',
                       currentArtist.monetizationTokenSignature!,
-                      isNy ? 'Chizindikiro chovomerezeka' : 'Approval token'
+                      'Approval token'
                     )
                   }
                   className="text-[10px] font-semibold text-[var(--violet)] underline cursor-pointer disabled:opacity-50"
                 >
                   {verifyingId === 'approval'
-                    ? isNy
-                      ? 'Ikufufuza...'
-                      : 'Checking...'
+                    ? 'Checking...'
                     : verifiedResults.approval === true
-                    ? isNy
-                      ? 'Chotsimikizika ✓'
-                      : 'Verified ✓'
-                    : isNy
-                    ? 'Tsimikizirani'
+                    ? 'Verified ✓'
                     : 'Verify'}
                 </button>
               )}
             </div>
           ) : (
             <div className="text-[11px] text-[var(--text-muted)]">
-              {isNy ? 'Zochepera:' : 'Min payout:'} {monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK
+              {'Min payout:'} {monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK
             </div>
           )}
         </div>
 
         <div className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <div className="text-xs text-[var(--text-muted)]">
-            {isNy ? 'Zikudikira & kukonzedwa' : 'Pending & processing'}
+            {'Pending & processing'}
           </div>
           <div className="text-2xl font-extrabold font-heading text-[var(--text)] tabular-nums">
             <CountUpValue value={summaryStats.totalPendingMwk} suffix=" MWK" replayKey={earningsRefreshKey} />
           </div>
           <div className="text-[11px] text-[var(--text-muted)] font-mono">
-            {isNy
-              ? `Mapempho ${summaryStats.pendingCount} ogwira ntchito`
-              : `${summaryStats.pendingCount} active request${summaryStats.pendingCount === 1 ? '' : 's'}`}
+            {`${summaryStats.pendingCount} active request${summaryStats.pendingCount === 1 ? '' : 's'}`}
           </div>
         </div>
 
         <div className="p-5 rounded-[22px] bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <div className="text-xs text-[var(--text-muted)]">
-            {isNy ? 'Zonse zaperekedwa' : 'Total paid out'}
+            {'Total paid out'}
           </div>
           <div className="text-2xl font-extrabold font-heading text-emerald-500 tabular-nums">
             <CountUpValue value={summaryStats.totalPaidMwk} suffix=" MWK" replayKey={earningsRefreshKey} />
           </div>
           <div className="text-[11px] text-[var(--text-muted)] font-mono">
-            {isNy
-              ? `Malipiro ${summaryStats.paidCount} omaliza`
-              : `${summaryStats.paidCount} completed payout${summaryStats.paidCount === 1 ? '' : 's'}`}
+            {`${summaryStats.paidCount} completed payout${summaryStats.paidCount === 1 ? '' : 's'}`}
           </div>
         </div>
       </div>
@@ -437,17 +400,11 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
             <div className="space-y-1">
               <div className="text-sm font-bold text-[var(--text)]">
                 {allEligible
-                  ? isNy
-                    ? 'Zofunikira zatha — yatsani malipiro kuti mutenge ndalama'
-                    : 'Eligibility goals complete — activate monetization to withdraw'
-                  : isNy
-                  ? 'Malipiro ayenera kutsegulidwa musanatenge ndalama'
+                  ? 'Eligibility goals complete — activate monetization to withdraw'
                   : 'Monetization must be unlocked before withdrawing earnings'}
               </div>
               <p className="text-xs text-[var(--text-muted)]">
-                {isNy
-                  ? 'Malizitsani mndandanda wa malipiro kuti seva ikupatseni chizindikiro chotsegulira ndalama.'
-                  : 'Complete your Monetization checklist so the backend can issue your cryptographic approval token and enable withdrawals.'}
+                {'Complete your Monetization checklist so the backend can issue your cryptographic approval token and enable withdrawals.'}
               </p>
             </div>
           </div>
@@ -456,7 +413,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
             onClick={onOpenMonetizationTab}
             className="px-5 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer shrink-0 self-start sm:self-auto"
           >
-            {isNy ? 'Pitani ku Malipiro' : 'Go to Monetization'}
+            {'Go to Monetization'}
           </button>
         </div>
       )}
@@ -468,10 +425,10 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
                 <ArrowDownToLine className="w-4 h-4 text-[var(--accent-text)]" />
-                <span>{isNy ? 'Pemphani kutenga ndalama' : 'Request withdrawal'}</span>
+                <span>{'Request withdrawal'}</span>
               </h3>
               <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                {minThresholdPct}% {isNy ? 'pa' : 'of'} {monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK {isNy ? 'zochepera' : 'min'}
+                {minThresholdPct}% {'of'} {monetizationConfig.minWithdrawalMwk.toLocaleString()} MWK {'min'}
               </span>
             </div>
 
@@ -486,7 +443,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Njira yolandirira ndalama' : 'Destination payout method'}
+                    {'Destination payout method'}
                   </label>
                   <button
                     type="button"
@@ -496,11 +453,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                     <Plus className="w-3 h-3" />
                     <span>
                       {showAddMethod
-                        ? isNy
-                          ? 'Lekani'
-                          : 'Cancel'
-                        : isNy
-                        ? 'Ikani njira ina'
+                        ? 'Cancel'
                         : 'Add new method'}
                     </span>
                   </button>
@@ -522,9 +475,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                   <div className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-muted)] flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
                     <span>
-                      {isNy
-                        ? 'Palibe njira yosungidwa. Ikani Airtel Money, Mpamba kapena USDT kuti mutenge ndalama.'
-                        : 'No payout method saved yet. Add Airtel Money, Mpamba, or USDT to withdraw.'}
+                      {'No payout method saved yet. Add Airtel Money, Mpamba, or USDT to withdraw.'}
                     </span>
                   </div>
                 )}
@@ -533,13 +484,13 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-[var(--text)]">
-                    {isNy ? 'Ndalama (MWK)' : 'Amount (MWK)'}
+                    {'Amount (MWK)'}
                   </label>
                   <div className="flex items-center gap-1.5">
                     {[
                       { label: '25%', factor: 0.25 },
                       { label: '50%', factor: 0.5 },
-                      { label: isNy ? 'Zonse' : 'Max', factor: 1 },
+                      { label: 'Max', factor: 1 },
                     ].map((preset) => (
                       <button
                         key={preset.label}
@@ -563,9 +514,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
                   placeholder={
-                    isNy
-                      ? `Lembani MWK (zochepera ${monetizationConfig.minWithdrawalMwk.toLocaleString()})`
-                      : `Enter MWK (min ${monetizationConfig.minWithdrawalMwk.toLocaleString()})`
+                    `Enter MWK (min ${monetizationConfig.minWithdrawalMwk.toLocaleString()})`
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono text-[var(--text)]"
                 />
@@ -575,12 +524,12 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                 <div className="p-3.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs space-y-1.5">
                   <div className="flex justify-between text-[var(--text-muted)]">
                     <span>
-                      {isNy ? 'Chindapusa cha pulogalamu' : 'Platform fee'} ({monetizationConfig.payoutFeePercent}%)
+                      {'Platform fee'} ({monetizationConfig.payoutFeePercent}%)
                     </span>
                     <span className="font-mono tabular-nums">{estimatedFeeMwk.toLocaleString()} MWK</span>
                   </div>
                   <div className="flex justify-between font-bold text-[var(--text)]">
-                    <span>{isNy ? 'Ndalama zomwe mulandire' : 'Estimated net payout'}</span>
+                    <span>{'Estimated net payout'}</span>
                     <span className="font-mono tabular-nums text-[var(--accent-text)]">
                       {estimatedNetMwk.toLocaleString()} MWK
                     </span>
@@ -594,11 +543,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                 className="w-full py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer disabled:opacity-50 min-h-[44px]"
               >
                 {isSubmitting
-                  ? isNy
-                    ? 'Ikupanga chizindikiro cha malipiro...'
-                    : 'Generating signed payout token...'
-                  : isNy
-                  ? 'Pangani Chizindikiro & Tengani Ndalama'
+                  ? 'Generating signed payout token...'
                   : 'Generate Payout Token & Withdraw'}
               </button>
             </form>
@@ -608,23 +553,23 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[var(--accent-text)] flex items-center gap-1.5">
                     <KeyRound className="w-4 h-4" />
-                    <span>{isNy ? 'Chizindikiro cha Seva Chapangidwa' : 'Backend Payout Token Issued'}</span>
+                    <span>{'Backend Payout Token Issued'}</span>
                   </span>
                   {renderStatusPill(latestIssuedRequest.status)}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
                   <div className="p-2 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
                     <span className="text-[var(--text-muted)] block text-[10px]">
-                      {isNy ? 'Chizindikiro cha Malipiro' : 'Payout Token'}
+                      {'Payout Token'}
                     </span>
                     <span className="font-bold text-[var(--text)]">{latestIssuedRequest.payoutToken}</span>
                   </div>
                   <div className="p-2 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
                     <span className="text-[var(--text-muted)] block text-[10px]">
-                      {isNy ? 'Nambala ya Malipiro' : 'Transaction Ref'}
+                      {'Transaction Ref'}
                     </span>
                     <span className="font-bold text-[var(--text)]">
-                      {latestIssuedRequest.txRef || (isNy ? 'Ikudikira' : 'Pending')}
+                      {latestIssuedRequest.txRef || ('Pending')}
                     </span>
                   </div>
                 </div>
@@ -636,14 +581,12 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
           <div className="lg:col-span-2 p-5 sm:p-6 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] space-y-4">
             <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[var(--violet)]" />
-              <span>{isNy ? 'Maakaunti olandirira ndalama' : 'Connected payout accounts'}</span>
+              <span>{'Connected payout accounts'}</span>
             </h3>
 
             {payoutMethods.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)]">
-                {isNy
-                  ? 'Sungani njira imodzi (Airtel Money, TNM Mpamba kapena USDT) kuti mulandire malipiro.'
-                  : 'Save at least one payout channel (Airtel Money, TNM Mpamba, or USDT) to receive payouts.'}
+                {'Save at least one payout channel (Airtel Money, TNM Mpamba, or USDT) to receive payouts.'}
               </p>
             ) : (
               <div className="space-y-2">
@@ -665,11 +608,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                           }`}
                         >
                           {accepted
-                            ? isNy
-                              ? 'Yavomerezedwa'
-                              : 'Accepted'
-                            : isNy
-                            ? 'Ikudikira chitetezo'
+                            ? 'Accepted'
                             : 'Pending hold'}
                         </span>
                       </div>
@@ -685,7 +624,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
             {(showAddMethod || payoutMethods.length === 0) && (
               <form onSubmit={handleAddMethod} className="space-y-2.5 pt-3 border-t border-[var(--border)]">
                 <div className="text-xs font-semibold text-[var(--text)]">
-                  {isNy ? 'Ikani njira yolandirira ndalama' : 'Add payout method'}
+                  {'Add payout method'}
                 </div>
                 <select
                   value={pmType}
@@ -718,7 +657,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                   required
                   value={pmHolderName}
                   onChange={(e) => setPmHolderName(e.target.value)}
-                  placeholder={isNy ? 'Dzina lonse la mwini akaunti' : 'Account holder full name'}
+                  placeholder={'Account holder full name'}
                   className="w-full px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)]"
                 />
                 <button
@@ -727,11 +666,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                   className="w-full py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] cursor-pointer disabled:opacity-50"
                 >
                   {isAddingPm
-                    ? isNy
-                      ? 'Ikusunga...'
-                      : 'Saving...'
-                    : isNy
-                    ? 'Sungani njira'
+                    ? 'Saving...'
                     : 'Save payout method'}
                 </button>
               </form>
@@ -745,31 +680,29 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
         <div className="p-5 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-[var(--text)]">
-              {isNy ? 'Mbiri ya Malipiro & Kutenga Ndalama' : 'Payment & Withdrawal History'}
+              {'Payment & Withdrawal History'}
             </h3>
             <p className="text-xs text-[var(--text-muted)]">
-              {isNy
-                ? `Pempho lililonse la malipiro, chizindikiro ndi mkhalidwe wake (${payoutRequests.length} zonse)`
-                : `Every payout request, server-signed token, and settlement status (${payoutRequests.length} total)`}
+              {`Every payout request, server-signed token, and settlement status (${payoutRequests.length} total)`}
             </p>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {(
               [
-                { id: 'all', label: `${isNy ? 'Zonse' : 'All'} (${payoutRequests.length})` },
-                { id: 'paid', label: `${isNy ? 'Zaperekedwa' : 'Paid'} (${summaryStats.paidCount})` },
+                { id: 'all', label: `All (${payoutRequests.length})` },
+                { id: 'paid', label: `Paid (${summaryStats.paidCount})` },
                 {
                   id: 'processing',
-                  label: `${isNy ? 'Zikukonzedwa' : 'Processing'} (${payoutRequests.filter((r) => r.status === 'processing').length})`,
+                  label: `Processing (${payoutRequests.filter((r) => r.status === 'processing').length})`,
                 },
                 {
                   id: 'awaiting_review',
-                  label: `${isNy ? 'Zikuyang\'aniridwa' : 'In Review'} (${payoutRequests.filter((r) => r.status === 'awaiting_review').length})`,
+                  label: `In Review (${payoutRequests.filter((r) => r.status === 'awaiting_review').length})`,
                 },
                 {
                   id: 'failed',
-                  label: `${isNy ? 'Zalephera' : 'Failed'} (${payoutRequests.filter((r) => r.status === 'failed').length})`,
+                  label: `Failed (${payoutRequests.filter((r) => r.status === 'failed').length})`,
                 },
               ] as { id: HistoryFilter; label: string }[]
             ).map((f) => (
@@ -794,17 +727,11 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
             <Wallet className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
             <div className="text-sm font-bold text-[var(--text)]">
               {payoutRequests.length === 0
-                ? isNy
-                  ? 'Palibe pempho lotenga ndalama pakadali pano'
-                  : 'No withdrawals requested yet'
-                : isNy
-                ? 'Palibe malipiro ofanana ndi kusankha kwanu'
+                ? 'No withdrawals requested yet'
                 : 'No withdrawals match this filter'}
             </div>
             <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-              {isNy
-                ? 'Mukapempha kutenga ndalama, chizindikiro cha seva, nambala ndi mkhalidwe zionekera pano.'
-                : 'Once you submit a withdrawal request, its backend settlement token, transaction reference, and payout status appear here.'}
+              {'Once you submit a withdrawal request, its backend settlement token, transaction reference, and payout status appear here.'}
             </p>
           </div>
         ) : (
@@ -820,13 +747,13 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                       {req.netAmountMwk.toLocaleString()} MWK
                     </span>
                     <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                      ({isNy ? 'Zonse' : 'Gross'} {req.grossAmountMwk.toLocaleString()} ·{' '}
-                      {isNy ? 'Chindapusa' : 'Fee'} {req.feeMwk.toLocaleString()})
+                      ({'Gross'} {req.grossAmountMwk.toLocaleString()} ·{' '}
+                      {'Fee'} {req.feeMwk.toLocaleString()})
                     </span>
                     {renderStatusPill(req.status)}
                     {req.settlementVerified && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--surface-2)] border border-[var(--accent)]/40 text-[var(--accent-text)]">
-                        {isNy ? 'Zatsimikizika' : 'Settlement verified'}
+                        {'Settlement verified'}
                       </span>
                     )}
                   </div>
@@ -837,13 +764,13 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                     <span className="font-mono">{req.payoutDestinationMasked}</span>
                     <span>·</span>
                     <span className="font-mono">
-                      {isNy ? 'Zinapemphedwa' : 'Requested'} {new Date(req.requestedAt).toLocaleString()}
+                      {'Requested'} {new Date(req.requestedAt).toLocaleString()}
                     </span>
                     {req.processedAt && (
                       <>
                         <span>·</span>
                         <span className="font-mono text-emerald-500">
-                          {isNy ? 'Zinakonzwa' : 'Processed'} {new Date(req.processedAt).toLocaleString()}
+                          {'Processed'} {new Date(req.processedAt).toLocaleString()}
                         </span>
                       </>
                     )}
@@ -858,7 +785,7 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                       )}
                       {req.txRef && (
                         <span className="text-[var(--text-muted)]">
-                          {isNy ? 'Nambala:' : 'Ref:'} {req.txRef}
+                          {'Ref:'} {req.txRef}
                         </span>
                       )}
                       {req.failureReason && (
@@ -877,21 +804,15 @@ export const StudioWithdrawalsTab: React.FC<StudioWithdrawalsTabProps> = ({
                         handleVerifySignature(
                           req.id,
                           req.payoutTokenSignature!,
-                          req.payoutToken || (isNy ? 'Chizindikiro' : 'Settlement token')
+                          req.payoutToken || ('Settlement token')
                         )
                       }
                       className="px-3 py-1.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--violet)] text-xs font-semibold text-[var(--violet)] cursor-pointer disabled:opacity-50"
                     >
                       {verifyingId === req.id
-                        ? isNy
-                          ? 'Ikutsimikiza...'
-                          : 'Verifying...'
+                        ? 'Verifying...'
                         : verifiedResults[req.id] === true
-                        ? isNy
-                          ? 'Yatsimikizika ✓'
-                          : 'Token Verified ✓'
-                        : isNy
-                        ? 'Tsimikizani Chizindikiro'
+                        ? 'Token Verified ✓'
                         : 'Verify Token'}
                     </button>
                   </div>

@@ -52,11 +52,11 @@ const SIGNUP_STARTER_GENRES = [
 
 type GenderOption = 'male' | 'female' | 'non-binary' | 'prefer_not_to_say';
 
-const getGenderOptions = (isNy: boolean): Array<{ value: GenderOption; label: string }> => [
-  { value: 'male', label: isNy ? 'Mwamuna' : 'Male' },
-  { value: 'female', label: isNy ? 'Mkazi' : 'Female' },
-  { value: 'non-binary', label: isNy ? 'Zina' : 'Non-binary' },
-  { value: 'prefer_not_to_say', label: isNy ? 'Osafuna kunena' : 'Prefer not to say' },
+const getGenderOptions = (): Array<{ value: GenderOption; label: string }> => [
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+  { value: 'non-binary', label: 'Non-binary' },
+  { value: 'prefer_not_to_say', label: 'Prefer not to say' },
 ];
 
 export type AuthScreen =
@@ -106,9 +106,8 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const { artists, tracks, setSelectedCountry } = useAudio();
   const { navigate } = useRouter();
   const { showToast } = useToast();
-  const { language, setLanguage, t } = useLanguage();
-  const isNy = language === 'ny';
-  const genderOptions = getGenderOptions(isNy);
+  const { language, t } = useLanguage();
+  const genderOptions = getGenderOptions();
 
   const [screen, setScreen] = useState<AuthScreen>(() => {
     if (initialMode === 'login') return 'email_signin';
@@ -133,7 +132,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [role, setRole] = useState<'listener' | 'artist'>('listener');
   const [stageName, setStageName] = useState('');
-  const [country, setCountry] = useState(() => detectDefaultCountry() || 'Malawi');
+  const [country, setCountry] = useState(() => detectDefaultCountry() || 'Global');
   const [gender, setGender] = useState<GenderOption | ''>('');
   const [age, setAge] = useState('');
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
@@ -147,13 +146,13 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
   const passwordChecks = useMemo(() => {
     const raw = getPasswordChecks(password);
     const labelMap: Record<string, string> = {
-      Weak: isNy ? 'Yofooka' : 'Weak',
-      Fair: isNy ? 'Yapakatikati' : 'Fair',
-      Good: isNy ? 'Yabwino' : 'Good',
-      Strong: isNy ? 'Yolimba' : 'Strong',
+      Weak: 'Weak',
+      Fair: 'Fair',
+      Good: 'Good',
+      Strong: 'Strong',
     };
     return { ...raw, label: raw.label ? labelMap[raw.label] || raw.label : '' };
-  }, [password, isNy]);
+  }, [password]);
 
   const genrePool = useMemo(() => {
     const liveGenres = Array.from(
@@ -216,7 +215,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     if (res.success) {
       setLoading(false);
       triggerConfettiBurst(undefined, 20);
-      showToast(isNy ? 'Mwalowa ndi Google' : 'Signed in with Google');
+      showToast('Signed in with Google');
       finishAuthSuccess();
     } else if (
       res.errorCode === 'auth/popup-blocked' ||
@@ -240,11 +239,11 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
 
     const cleanEmail = email.trim();
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError(isNy ? 'Lembani imelo yolondola.' : 'Enter a valid email address.');
+      setError('Enter a valid email address.');
       return;
     }
     if (!password) {
-      setError(isNy ? 'Lembani mawu achinsinsi anu.' : 'Enter your password.');
+      setError('Enter your password.');
       return;
     }
 
@@ -257,16 +256,14 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         setResendSeconds(60);
         setScreen('verify_inbox');
         setInfo(
-          isNy
-            ? 'Chonde tsimikizirani imelo yanu kuti mugwiritse ntchito zinthu zonse.'
-            : 'Please verify your email address to unlock all actions.'
+          'Please verify your email address to unlock all actions.'
         );
         return;
       }
-      showToast(isNy ? 'Takulandirani kachiwiri' : 'Welcome back');
+      showToast('Welcome back');
       finishAuthSuccess();
     } else {
-      setError(res.error || (isNy ? 'Sitinathe kulowa.' : 'Could not sign in.'));
+      setError(res.error || ('Could not sign in.'));
       setErrorCode(res.errorCode || '');
     }
   };
@@ -280,29 +277,23 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     if (!displayName) {
       setError(
         role === 'artist'
-          ? isNy
-            ? 'Lembani dzina lanu la woimba kapena la pasiteji.'
-            : 'Enter your artist or stage name.'
-          : isNy
-          ? 'Lembani dzina lanu.'
+          ? 'Enter your artist or stage name.'
           : 'Enter your name.'
       );
       return;
     }
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setError(isNy ? 'Lembani imelo yolondola.' : 'Enter a valid email address.');
+      setError('Enter a valid email address.');
       return;
     }
     if (!passwordChecks.isValid) {
       setError(
-        isNy
-          ? 'Mawu achinsinsi ayenera kukhala ndi zilembo zosachepera 8 ndi nambala.'
-          : 'Password needs at least 8 characters with letters and a number.'
+        'Password needs at least 8 characters with letters and a number.'
       );
       return;
     }
     if (password !== confirmPassword) {
-      setError(isNy ? 'Mawu achinsinsi sakufanana.' : 'Passwords do not match.');
+      setError('Passwords do not match.');
       return;
     }
     setSignupStep(2);
@@ -312,12 +303,12 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     setError('');
     setErrorCode('');
     if (!gender) {
-      setError(isNy ? 'Sankhani jenda yanu kuti mupitilize.' : 'Choose your gender option to continue.');
+      setError('Choose your gender option to continue.');
       return;
     }
     const parsedAge = Number(age);
     if (!age.trim() || !Number.isFinite(parsedAge) || parsedAge < 13 || parsedAge > 120) {
-      setError(isNy ? 'Lembani zaka zolondola (zosachepera 13).' : 'Enter a valid age (minimum 13 years old).');
+      setError('Enter a valid age (minimum 13 years old).');
       return;
     }
     setSignupStep(3);
@@ -337,43 +328,35 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
       setSignupStep(1);
       setError(
         role === 'artist'
-          ? isNy
-            ? 'Lembani dzina lanu la woimba kapena la pasiteji.'
-            : 'Enter your artist or stage name.'
-          : isNy
-          ? 'Lembani dzina lanu.'
+          ? 'Enter your artist or stage name.'
           : 'Enter your name.'
       );
       return;
     }
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setSignupStep(1);
-      setError(isNy ? 'Lembani imelo yolondola.' : 'Enter a valid email address.');
+      setError('Enter a valid email address.');
       return;
     }
     if (!passwordChecks.isValid || password !== confirmPassword) {
       setSignupStep(1);
-      setError(isNy ? 'Yang\'anani mawu achinsinsi anu.' : 'Check your password details.');
+      setError('Check your password details.');
       return;
     }
     if (!gender || !Number.isFinite(parsedAge) || parsedAge < 13 || parsedAge > 120) {
       setSignupStep(2);
-      setError(isNy ? 'Sankhani jenda ndi zaka zolondola (13+).' : 'Select your gender and enter a valid age (13+).');
+      setError('Select your gender and enter a valid age (13+).');
       return;
     }
     if (selectedGenres.length === 0 && selectedArtistIds.length === 0) {
       setError(
-        isNy
-          ? 'Sankhani mtundu umodzi kapena woimba mmodzi yemwe mumakonda.'
-          : 'Pick at least 1 favourite genre or artist to personalize your feed.'
+        'Pick at least 1 favourite genre or artist to personalize your feed.'
       );
       return;
     }
     if (!termsAccepted) {
       setError(
-        isNy
-          ? 'Chonde vomerezani Malamulo Ogwiritsira Ntchito ndi Chinsinsi cha Deta.'
-          : 'Please accept the Terms of Service and Privacy Policy to continue.'
+        'Please accept the Terms of Service and Privacy Policy to continue.'
       );
       return;
     }
@@ -434,29 +417,23 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         if (otpRes.ok && otpRes.mode === 'smtp') {
           setEmailPreviewUrl(null);
           setInfo(
-            isNy
-              ? `Nambala ya manambala 6 yatumizidwa ku ${cleanEmail}.`
-              : `Your 6-digit security code was sent directly to ${cleanEmail}.`
+            `Your 6-digit security code was sent directly to ${cleanEmail}.`
           );
         } else if (otpRes.ok && otpRes.mode === 'ethereal_free' && otpRes.previewUrl) {
           setEmailPreviewUrl(otpRes.previewUrl);
         } else if (otpRes.isStaticHostOffline) {
           setInfo(
-            isNy
-              ? `Ulalo wotsimikizira watumizidwa ku ${cleanEmail}. Tsegulani imelo yanu ndikudina ulalowo.`
-              : `Verification link sent to ${cleanEmail}. Open your inbox and tap the verification link.`
+            `Verification link sent to ${cleanEmail}. Open your inbox and tap the verification link.`
           );
         } else if (!otpRes.ok && otpRes.error) {
           setError(otpRes.error);
         }
       });
       showToast(
-        isNy
-          ? 'Akaunti yapangidwa! Yang\'anani imelo yanu kuti mulowetse nambala ya manambala 6.'
-          : 'Account created! Check your inbox for your 6-digit verification code.'
+        'Account created! Check your inbox for your 6-digit verification code.'
       );
     } else {
-      setError(res.error || (isNy ? 'Sitinathe kupanga akaunti yanu.' : 'Could not create your account.'));
+      setError(res.error || ('Could not create your account.'));
       setErrorCode(res.errorCode || '');
     }
   };
@@ -466,7 +443,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     setError('');
     const cleanOtp = otpCode.replace(/\D/g, '').slice(0, 6);
     if (cleanOtp.length !== 6) {
-      setError(isNy ? 'Lowetsani nambala ya manambala 6.' : 'Enter the 6-digit verification code from your email.');
+      setError('Enter the 6-digit verification code from your email.');
       return;
     }
     setIsVerifyingOtp(true);
@@ -476,7 +453,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     });
     if (!verifyRes.verified) {
       setIsVerifyingOtp(false);
-      setError(verifyRes.error || (isNy ? 'Nambala siyolondola kapena yatha nthawi.' : 'Invalid or expired code.'));
+      setError(verifyRes.error || ('Invalid or expired code.'));
       return;
     }
 
@@ -491,7 +468,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
       });
     }
     setIsVerifyingOtp(false);
-    showToast(isNy ? 'Imelo yatsimikiziridwa!' : 'Email verified! Welcome to LOWERVIBE.', 'success');
+    showToast('Email verified! Welcome to LOWERVIBE.', 'success');
     finishAuthSuccess();
   };
 
@@ -505,14 +482,12 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         recipientName: name.trim() || stageName.trim() || undefined,
         language,
       });
-      showToast(isNy ? 'Imelo yatsimikiziridwa' : 'Email verified');
+      showToast('Email verified');
       finishAuthSuccess();
     } else {
       setError(
         res.error ||
-          (isNy
-            ? 'Sinatsimikiziridwebe. Tsegulani ulalo kapena lowetsani nambala ya manambala 6 pamwambapa.'
-            : 'Not verified yet. Enter your 6-digit code above or tap the link in your inbox.')
+          ('Not verified yet. Enter your 6-digit code above or tap the link in your inbox.')
       );
     }
   };
@@ -538,35 +513,27 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
       if (otpRes?.ok && otpRes.mode === 'smtp') {
         setEmailPreviewUrl(null);
         setInfo(
-          isNy
-            ? 'Nambala yatsopano ya manambala 6 yatumizidwa ku imelo yanu.'
-            : 'A fresh 6-digit verification code was delivered to your inbox.'
+          'A fresh 6-digit verification code was delivered to your inbox.'
         );
       } else if (otpRes?.ok && otpRes.mode === 'ethereal_free' && typeof otpRes.previewUrl === 'string' && otpRes.previewUrl) {
         setEmailPreviewUrl(otpRes.previewUrl);
         setInfo(
-          isNy
-            ? 'SMTP sinayikidwebe. Tsegulani chithunzi cha imelo pansipa kuti muwone nambalayo.'
-            : 'Custom SMTP is not connected yet — open the preview link below to read your code.'
+          'Custom SMTP is not connected yet — open the preview link below to read your code.'
         );
       } else if (otpRes?.isStaticHostOffline) {
         setInfo(
-          isNy
-            ? 'Ulalo watsopano wotsimikizira watumizidwa ku imelo yanu.'
-            : 'A fresh verification link was sent to your inbox.'
+          'A fresh verification link was sent to your inbox.'
         );
       } else {
         setInfo(
-          isNy
-            ? 'Nambala yatsopano ndi ulalo zatumizidwa ku imelo yanu.'
-            : 'A fresh verification email was sent to your inbox.'
+          'A fresh verification email was sent to your inbox.'
         );
       }
     } else {
       setError(
         otpRes?.error ||
           fbRes.error ||
-          (isNy ? 'Sitinathe kutumizanso imelo yotsimikizira.' : 'Could not resend verification email.')
+          ('Could not resend verification email.')
       );
     }
   };
@@ -577,7 +544,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
     setInfo('');
     setEmailPreviewUrl(null);
     if (!email.trim() || !email.includes('@')) {
-      setError(isNy ? 'Lembani imelo yolondola.' : 'Enter a valid email address.');
+      setError('Enter a valid email address.');
       return;
     }
     setLoading(true);
@@ -598,22 +565,6 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         <div className="flex items-center justify-between gap-2">
           <LowerVibeLogo size="md" />
           <div className="flex items-center gap-1.5">
-            <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--surface)] border border-[var(--border)]">
-              {LANGUAGES.map((opt) => (
-                <button
-                  key={opt.code}
-                  type="button"
-                  onClick={() => setLanguage(opt.code)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                    language === opt.code
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
             {showCloseButton && onClose && (
               <button
                 type="button"
@@ -628,13 +579,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
         </div>
         <div className="space-y-1">
           <h1 className="lv-text-reveal text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text)]">
-            {isNy ? 'Nyimbo zanu. Anthu anu.' : 'Your music. Your people.'}
+            Your music. Your people.
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
-            {promptReason ||
-              (isNy
-                ? 'Mverani nyimbo za oimba odziyimira okha a ku Malawi ndi Africa yonse.'
-                : 'Stream independent music from Malawi and across Africa.')}
+            {promptReason || 'Stream independent music from artists all over the world.'}
           </p>
         </div>
       </div>
@@ -672,7 +620,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 <p className="font-semibold leading-relaxed">{error}</p>
                 {errorCode === 'auth/operation-not-allowed' && (
                   <p className="text-[11px] text-[var(--text-dim)] leading-relaxed">
-                    {isNy ? 'Kulowa ndi Google kuli wokonzeka tsopano, kapena yatsani njirayi mu ' : 'Google Sign-In is ready right now, or enable this provider under '}
+                    {'Google Sign-In is ready right now, or enable this provider under '}
                     <strong>Firebase Console → Authentication → Sign-in method</strong>.
                   </p>
                 )}
@@ -691,7 +639,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                 </svg>
-                <span>{isNy ? 'Pitirizani ndi Google m\'malo mwake' : 'Continue with Google instead'}</span>
+                <span>{'Continue with Google instead'}</span>
               </button>
             )}
           </div>
@@ -743,7 +691,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
               className="w-full h-13 px-4 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2.5 hover:brightness-95 transition cursor-pointer"
             >
               <Mail className="w-4 h-4" />
-              <span>{isNy ? 'Pitirizani ndi imelo' : 'Continue with email'}</span>
+              <span>{'Continue with email'}</span>
             </button>
 
             <div className="pt-2 text-center">
@@ -784,7 +732,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1.5">
-                {isNy ? 'Imelo' : 'Email'}
+                {'Email'}
               </label>
               <input
                 type="email"
@@ -820,13 +768,13 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={isNy ? 'Lembani mawu achinsinsi' : 'Enter your password'}
+                  placeholder={'Enter your password'}
                   className="w-full h-14 pl-4 pr-12 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? (isNy ? 'Bisani mawu achinsinsi' : 'Hide password') : isNy ? 'Onetsani mawu achinsinsi' : 'Show password'}
+                  aria-label={showPassword ? ('Hide password') : 'Show password'}
                   className="absolute right-3.5 top-4 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -845,7 +793,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
               disabled={loading}
               className="w-full h-13 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 hover:brightness-95 transition cursor-pointer disabled:opacity-50"
             >
-              <span>{loading ? (isNy ? 'Ikulowa...' : 'Signing in...') : t('sign_in', 'Sign in')}</span>
+              <span>{loading ? ('Signing in...') : t('sign_in', 'Sign in')}</span>
               {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
 
@@ -855,7 +803,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
               </div>
               <div className="relative flex justify-center text-[11px] uppercase">
                 <span className="bg-[var(--surface)] px-2.5 text-[var(--text-muted)] font-semibold">
-                  {isNy ? 'kapena' : 'or'}
+                  {'or'}
                 </span>
               </div>
             </div>
@@ -904,18 +852,12 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
             {/* Step Progress Header */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
-                <span>{isNy ? `Gawo ${signupStep} pa 3` : `Step ${signupStep} of 3`}</span>
+                <span>{`Step ${signupStep} of 3`}</span>
                 <span className="text-[var(--accent-text)]">
                   {signupStep === 1
-                    ? isNy
-                      ? 'Zambiri za akaunti'
-                      : 'Account details'
+                    ? 'Account details'
                     : signupStep === 2
-                    ? isNy
-                      ? 'Jenda, zaka ndi dziko'
-                      : 'Gender, age & country'
-                    : isNy
-                    ? 'Mitundu & oimba omwe mumakonda'
+                    ? 'Gender, age & country'
                     : 'Your favourite genres & artists'}
                 </span>
               </div>
@@ -964,27 +906,21 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                       <span>{t('artist', 'Artist')}</span>
                     </div>
                     <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
-                      {isNy ? 'Pamafunika kuvomerezedwa' : 'Requires approval'}
+                      {'Requires approval'}
                     </div>
                   </button>
                 </div>
 
                 {role === 'artist' && (
                   <p className="text-[11px] text-[var(--text-muted)] bg-[var(--surface-2)] border border-[var(--border)] rounded-xl px-3 py-2 leading-relaxed">
-                    {isNy
-                      ? 'Akaunti yanu itseguka ngati ya womvera kaye kuti muyambe kumvera nyimbo ndi kuika LOWERVIBE, pamene pempho lanu la Artist Creator likuwonedwa ndi oyang\'anira.'
-                      : 'Your account opens as a listener immediately so you can install LOWERVIBE & explore music, while your Artist Creator application is reviewed by Admin.'}
+                    {'Your account opens as a listener immediately so you can install LOWERVIBE & explore music, while your Artist Creator application is reviewed by Admin.'}
                   </p>
                 )}
 
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
                     {role === 'artist'
-                      ? isNy
-                        ? 'Dzina lanu lonse'
-                        : 'Your full name'
-                      : isNy
-                      ? 'Dzina lowonekera'
+                      ? 'Your full name'
                       : 'Display name'}
                   </label>
                   <input
@@ -1000,14 +936,14 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 {role === 'artist' && (
                   <div>
                     <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                      {isNy ? 'Dzina la woimba / pasiteji' : 'Artist / stage name'}
+                      {'Artist / stage name'}
                     </label>
                     <input
                       type="text"
                       required
                       value={stageName}
                       onChange={(e) => setStageName(e.target.value)}
-                      placeholder={isNy ? 'Mmene omvera adzakudziwireni' : 'How listeners see you'}
+                      placeholder={'How listeners see you'}
                       className="w-full h-12 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                     />
                   </div>
@@ -1015,7 +951,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                    {isNy ? 'Imelo' : 'Email'}
+                    {'Email'}
                   </label>
                   <input
                     type="email"
@@ -1037,13 +973,13 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={isNy ? 'Pangani mawu achinsinsi' : 'Create password'}
+                      placeholder={'Create password'}
                       className="w-full h-12 pl-4 pr-12 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? (isNy ? 'Bisani mawu achinsinsi' : 'Hide password') : isNy ? 'Onetsani mawu achinsinsi' : 'Show password'}
+                      aria-label={showPassword ? ('Hide password') : 'Show password'}
                       className="absolute right-3.5 top-3 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -1072,15 +1008,15 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                       <div className="flex flex-wrap gap-3 text-[11px] text-[var(--text-muted)]">
                         <span className={passwordChecks.lengthOk ? 'text-[var(--accent-text)] font-medium' : ''}>
                           {passwordChecks.lengthOk ? '✓ ' : '• '}
-                          {isNy ? 'Zilembo 8+' : '8+ characters'}
+                          {'8+ characters'}
                         </span>
                         <span className={passwordChecks.letterOk ? 'text-[var(--accent-text)] font-medium' : ''}>
                           {passwordChecks.letterOk ? '✓ ' : '• '}
-                          {isNy ? 'Chilembo' : 'Letter'}
+                          {'Letter'}
                         </span>
                         <span className={passwordChecks.numberOk ? 'text-[var(--accent-text)] font-medium' : ''}>
                           {passwordChecks.numberOk ? '✓ ' : '• '}
-                          {isNy ? 'Nambala' : 'Number'}
+                          {'Number'}
                         </span>
                       </div>
                     </div>
@@ -1089,14 +1025,14 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                    {isNy ? 'Tsimikizirani mawu achinsinsi' : 'Confirm password'}
+                    {'Confirm password'}
                   </label>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder={isNy ? 'Lembaninso mawu achinsinsi' : 'Repeat password'}
+                    placeholder={'Repeat password'}
                     className="w-full h-12 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                   />
                 </div>
@@ -1106,7 +1042,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   onClick={handleAdvanceSignupStep1}
                   className="w-full h-12 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 hover:brightness-95 transition cursor-pointer"
                 >
-                  <span>{isNy ? 'Pitilizani: Zambiri za inu' : 'Next: About you'}</span>
+                  <span>{'Next: About you'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
@@ -1116,7 +1052,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   </div>
                   <div className="relative flex justify-center text-[11px] uppercase">
                     <span className="bg-[var(--surface)] px-2.5 text-[var(--text-muted)] font-semibold">
-                      {isNy ? 'kapena' : 'or'}
+                      {'or'}
                     </span>
                   </div>
                 </div>
@@ -1144,7 +1080,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 <div className="space-y-2">
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                     <Users className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                    <span>{isNy ? 'Jenda' : 'Gender'}</span>
+                    <span>{'Gender'}</span>
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     {genderOptions.map((opt) => {
@@ -1171,7 +1107,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 <div className="space-y-1">
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                     <Calendar className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                    <span>{isNy ? 'Zaka' : 'Age'}</span>
+                    <span>{'Age'}</span>
                   </label>
                   <input
                     type="number"
@@ -1184,13 +1120,13 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                     className="w-full h-12 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-sm text-[var(--text)] focus:outline-none focus:border-[var(--focus-ring)]"
                   />
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    {isNy ? 'Muyenera kukhala ndi zaka 13 kapena kuposerapo kuti mulowe pa LOWERVIBE.' : 'You must be at least 13 years old to join LOWERVIBE.'}
+                    {'You must be at least 13 years old to join LOWERVIBE.'}
                   </p>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                    {isNy ? 'Dziko' : 'Country'}
+                    {'Country'}
                   </label>
                   <RegionSelect
                     value={country}
@@ -1216,7 +1152,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                     onClick={handleAdvanceSignupStep2}
                     className="flex-1 h-12 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm flex items-center justify-center gap-2 hover:brightness-95 transition cursor-pointer"
                   >
-                    <span>{isNy ? 'Pitilizani: Sankhani nyimbo' : 'Next: Pick your vibe'}</span>
+                    <span>{'Next: Pick your vibe'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
@@ -1230,10 +1166,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   <div className="flex items-center justify-between">
                     <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                       <Music className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                      <span>{isNy ? 'Mitundu yomwe mumakonda' : 'Favourite genres'}</span>
+                      <span>{'Favourite genres'}</span>
                     </label>
                     <span className="text-[11px] font-mono text-[var(--accent-text)]">
-                      {isNy ? `Zasankhidwa ${selectedGenres.length}` : `${selectedGenres.length} picked`}
+                      {`${selectedGenres.length} picked`}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
@@ -1262,17 +1198,15 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   <div className="flex items-center justify-between">
                     <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                       <UserPlus className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                      <span>{isNy ? 'Oimba omwe mumakonda' : 'Favourite artists'}</span>
+                      <span>{'Favourite artists'}</span>
                     </label>
                     <span className="text-[11px] font-mono text-[var(--accent-text)]">
-                      {isNy ? `Mukutsatira ${selectedArtistIds.length}` : `${selectedArtistIds.length} following`}
+                      {`${selectedArtistIds.length} following`}
                     </span>
                   </div>
                   {artistSuggestions.length === 0 ? (
                     <div className="p-3 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text-muted)]">
-                      {isNy
-                        ? 'Zomwe mwasankha zikuthandizani kukupezirani nyimbo zabwino.'
-                        : 'Your genre picks will tailor your home feed immediately while artists publish.'}
+                      {'Your genre picks will tailor your home feed immediately while artists publish.'}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
@@ -1298,7 +1232,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-bold text-[var(--text)] truncate">{artist.name}</div>
                               <div className="text-[10px] text-[var(--text-muted)] truncate">
-                                {artist.country || 'Malawi'}
+                                {artist.country || 'Global'}
                               </div>
                             </div>
                             <div
@@ -1325,7 +1259,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                     className="mt-0.5 accent-[var(--accent)]"
                   />
                   <span>
-                    {isNy ? 'Ndikuvomereza ' : 'I agree to the '}
+                    {'I agree to the '}
                     <button
                       type="button"
                       onClick={() => navigate('/terms')}
@@ -1333,7 +1267,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                     >
                       {t('footer_terms', 'Terms of Service')}
                     </button>{' '}
-                    {isNy ? 'ndi ' : 'and '}
+                    {'and '}
                     <button
                       type="button"
                       onClick={() => navigate('/privacy')}
@@ -1363,11 +1297,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   >
                     <span>
                       {loading
-                        ? isNy
-                          ? 'Ikupanga akaunti...'
-                          : 'Creating account...'
-                        : isNy
-                        ? 'Pangani akaunti & Lowani'
+                        ? 'Creating account...'
                         : 'Create account & Enter'}
                     </span>
                     {!loading && <ArrowRight className="w-4 h-4" />}
@@ -1386,14 +1316,10 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
             </div>
             <div className="space-y-1">
               <h2 className="text-lg font-bold text-[var(--text)]">
-                {isNy ? 'Yang\'anani imelo yanu' : 'Check your inbox'}
+                {'Check your inbox'}
               </h2>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                {isNy ? (
-                  <>
-                    Tatumiza nambala ya manambala 6 ndi ulalo wotsimikizira ku <strong>{email}</strong>. Lowetsani nambalayi kapena dinani ulalowo.
-                  </>
-                ) : (
+                {(
                   <>
                     We sent a 6-digit security code and verification link to <strong>{email}</strong>. Enter the code below or tap the link in your email.
                   </>
@@ -1403,7 +1329,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
 
             <form onSubmit={handleVerifyOtpSubmit} className="space-y-2.5 text-left">
               <label className="block text-[11px] font-semibold text-[var(--text-muted)] text-center uppercase tracking-wider font-mono">
-                {isNy ? 'Nambala ya Manambala 6' : '6-Digit Verification Code'}
+                {'6-Digit Verification Code'}
               </label>
               <input
                 type="text"
@@ -1423,11 +1349,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 <Check className="w-4 h-4" />
                 <span>
                   {isVerifyingOtp
-                    ? isNy
-                      ? 'Ikutsimikizira...'
-                      : 'Verifying code...'
-                    : isNy
-                    ? 'Tsimikizirani Nambala & Lowani'
+                    ? 'Verifying code...'
                     : 'Verify Code & Enter'}
                 </span>
               </button>
@@ -1443,11 +1365,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-text)]" />
                 <span>
                   {loading
-                    ? isNy
-                      ? 'Ikuyang\'ana...'
-                      : 'Checking...'
-                    : isNy
-                    ? 'Ndadina ulalo wotumizidwa'
+                    ? 'Checking...'
                     : "I've clicked the email link"}
                 </span>
               </button>
@@ -1461,15 +1379,13 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                     language,
                   });
                   showToast(
-                    isNy
-                      ? 'Takulandirani ku LOWERVIBE! Tsimikizirani imelo yanu nthawi ina mu Akaunti.'
-                      : 'Welcome to LOWERVIBE! Verify your email anytime from Account.'
+                    'Welcome to LOWERVIBE! Verify your email anytime from Account.'
                   );
                   finishAuthSuccess();
                 }}
                 className="w-full h-11 rounded-xl bg-transparent border border-[var(--border)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
-                <span>{isNy ? 'Lowani tsopano' : 'Enter platform now'}</span>
+                <span>{'Enter platform now'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
@@ -1482,11 +1398,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>
                   {resendSeconds > 0
-                    ? isNy
-                      ? `Tumizaninso patatha ${resendSeconds}s`
-                      : `Resend code & link in ${resendSeconds}s`
-                    : isNy
-                    ? 'Tumizaninso nambala & ulalo'
+                    ? `Resend code & link in ${resendSeconds}s`
                     : 'Resend verification code & link'}
                 </span>
               </button>
@@ -1499,7 +1411,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                   className="w-full py-2 text-xs font-semibold text-[var(--accent-text)] hover:underline flex items-center justify-center gap-1.5"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>{isNy ? 'Tsegulani chithunzi cha imelo' : 'Open inbox preview'}</span>
+                  <span>{'Open inbox preview'}</span>
                 </a>
               )}
             </div>
@@ -1511,18 +1423,16 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           <form onSubmit={handleForgotPassword} className="space-y-4">
             <div className="space-y-1">
               <h2 className="text-lg font-bold text-[var(--text)]">
-                {isNy ? 'Bwezeretsani mawu achinsinsi' : 'Reset your password'}
+                {'Reset your password'}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                {isNy
-                  ? 'Lembani imelo yanu kuti mulandire ulalo wokonzera mawu achinsinsi.'
-                  : 'Enter your email address to receive a password reset link.'}
+                {'Enter your email address to receive a password reset link.'}
               </p>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                {isNy ? 'Imelo' : 'Email'}
+                {'Email'}
               </label>
               <input
                 type="email"
@@ -1540,11 +1450,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
               className="w-full h-13 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-sm cursor-pointer disabled:opacity-50"
             >
               {loading
-                ? isNy
-                  ? 'Ikutumiza...'
-                  : 'Sending...'
-                : isNy
-                ? 'Tumizani ulalo'
+                ? 'Sending...'
                 : 'Send reset link'}
             </button>
 
@@ -1558,7 +1464,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
                 }}
                 className="w-full py-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] hover:border-[var(--accent)] transition cursor-pointer"
               >
-                {isNy ? 'Bwererani ku kulowa' : 'Back to sign in'}
+                {'Back to sign in'}
               </button>
             )}
           </form>
@@ -1572,7 +1478,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           onClick={() => navigate('/terms')}
           className="hover:text-[var(--text)] underline underline-offset-4 cursor-pointer"
         >
-          {isNy ? 'Malamulo' : 'Terms'}
+          {'Terms'}
         </button>
         <span aria-hidden="true">·</span>
         <button
@@ -1580,7 +1486,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           onClick={() => navigate('/privacy')}
           className="hover:text-[var(--text)] underline underline-offset-4 cursor-pointer"
         >
-          {isNy ? 'Chinsinsi' : 'Privacy'}
+          {'Privacy'}
         </button>
         <span aria-hidden="true">·</span>
         <button
@@ -1588,7 +1494,7 @@ export const AuthFlowCard: React.FC<AuthFlowCardProps> = ({
           onClick={() => navigate('/copyright')}
           className="hover:text-[var(--text)] underline underline-offset-4 cursor-pointer"
         >
-          {isNy ? 'Ufulu' : 'Copyright'}
+          {'Copyright'}
         </button>
       </div>
     </div>

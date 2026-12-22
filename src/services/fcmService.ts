@@ -162,7 +162,7 @@ export interface RegisterFcmInput {
   userId?: string;
   followingArtistIds: string[];
   notifications: UserSettings['notifications'];
-  language?: 'en' | 'ny';
+  language?: 'en';
   requestPermission?: boolean;
 }
 
@@ -238,7 +238,7 @@ export async function registerFcmPushToken(input: RegisterFcmInput): Promise<Reg
           body: JSON.stringify({
             subscription: subJson,
             userId: resolvedUserId,
-            language: input.language === 'ny' ? 'ny' : 'en',
+            language: 'en',
             timezoneOffsetMinutes: new Date().getTimezoneOffset(),
             platform: detectPushPlatform(),
             followingArtistIds: cleanFollowing,
@@ -318,7 +318,7 @@ export async function syncRegisteredFcmTokenMetadata(input: {
   userId?: string;
   followingArtistIds: string[];
   notifications: UserSettings['notifications'];
-  language?: 'en' | 'ny';
+  language?: 'en';
 }): Promise<void> {
   const cleanFollowing = Array.from(
     new Set((input.followingArtistIds || []).filter((id) => typeof id === 'string' && id.trim()))
@@ -336,7 +336,7 @@ export async function syncRegisteredFcmTokenMetadata(input: {
         },
         body: JSON.stringify({
           endpoint: savedEndpoint,
-          language: input.language === 'ny' ? 'ny' : 'en',
+          language: 'en',
           timezoneOffsetMinutes: new Date().getTimezoneOffset(),
           followingArtistIds: cleanFollowing,
           notifications: input.notifications,

@@ -28,7 +28,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useOfflineQueue } from '../../context/OfflineQueueContext';
 import { useRouter } from '../../context/RouterContext';
 import { useToast } from '../../context/ToastContext';
-import { MACRO_REGIONS, matchesLocationFilter, WORLD_REGIONS } from '../../data/regions';
+import { ALL_COUNTRIES, MACRO_REGIONS, matchesLocationFilter, WORLD_REGIONS } from '../../data/regions';
 import { getTrendingGenres, subscribeToFirestoreGenres } from '../../services/genresService';
 import { FirestoreGenre, GenreSortMode, Track } from '../../types';
 import { DEFAULT_ARTWORK_SVG } from '../../utils/artworkFallback';
@@ -78,7 +78,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const { currentUser, toggleLikeTrack } = useAuth();
   const { language, t } = useLanguage();
   const { isOnline } = useOfflineQueue();
-  const isNy = language === 'ny';
   const { showToast } = useToast();
   const { navigate, searchParams } = useRouter();
   const { morningFreshupTracks, nightSessionTracks, isNightSession } = useDayNightCadence();
@@ -187,16 +186,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     return {
       id: canonicalName.toLowerCase().replace(/[^a-z0-9]/g, '-'),
       name: canonicalName,
-      description: isNy
-        ? `Nyimbo za mtundu wa ${translateGenreCategory(canonicalName, language)}.`
-        : `Songs tagged under ${canonicalName}.`,
+      description: `Songs tagged under ${canonicalName}.`,
       trackCount: publicTracks.filter(
         (t) => normalizeGenreCategory(t.genre).toLowerCase() === normalizedSel
       ).length,
       isFeatured: false,
       icon: '',
     };
-  }, [selectedGenre, firestoreGenres, publicTracks, isNy, language]);
+  }, [selectedGenre, firestoreGenres, publicTracks, language]);
 
   const sortedAndFilteredTracks = useMemo(() => {
     const normalizedSel = normalizeGenreCategory(selectedGenre).toLowerCase();
@@ -324,11 +321,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         setAnimatingHeartTrackId((prev) => (prev === track.id ? null : prev));
       }, 700);
       showToast(
-        isNy ? `"${track.title}" yaikidwa mu laibulale yanu` : `Added "${track.title}" to your library`
+        `Added "${track.title}" to your library`
       );
     } else {
       showToast(
-        isNy ? `"${track.title}" yachotsedwa mu laibulale yanu` : `Removed "${track.title}" from your library`
+        `Removed "${track.title}" from your library`
       );
     }
   };
@@ -343,7 +340,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setBpmRange('all');
     setSearchFilter('');
     setActiveTab('all');
-    showToast(isNy ? 'Zosankha zabwezeretsedwa' : 'Filters reset');
+    showToast('Filters reset');
   };
 
   return (
@@ -352,17 +349,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold">
-            {isNy
-              ? `Fufuzani · ${formatTotalDuration(sumTracksDurationSeconds(publicTracks))}`
-              : `Discover · ${formatTotalDuration(sumTracksDurationSeconds(publicTracks))}`}
+            {`Discover · ${formatTotalDuration(sumTracksDurationSeconds(publicTracks))}`}
           </span>
           <h1 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-[var(--text)] mt-1">
             {t('discover_title')}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-muted)]">
-            {isNy
-              ? 'Pezani nyimbo zodziyimira okha malinga ndi mtundu, maganizo, mzinda ndi liwiro.'
-              : 'Browse independent songs by genre, mood, city, and tempo.'}
+            {'Browse independent songs by genre, mood, city, and tempo.'}
           </p>
         </div>
 
@@ -374,7 +367,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               type="text"
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder={isNy ? 'Sakani dzina, woimba, dziko...' : 'Filter title, artist, country...'}
+              placeholder={'Filter title, artist, country...'}
               className="w-full pl-10 pr-4 py-2.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)] placeholder-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none transition"
             />
           </div>
@@ -388,8 +381,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-bold'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]'
               }`}
-              title={isNy ? 'Mndandanda' : 'List view'}
-              aria-label={isNy ? 'Mndandanda' : 'List view'}
+              title={'List view'}
+              aria-label={'List view'}
             >
               <LayoutList className="w-4 h-4" />
             </button>
@@ -401,8 +394,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-bold'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]'
               }`}
-              title={isNy ? 'Mabokosi' : 'Grid view'}
-              aria-label={isNy ? 'Mabokosi' : 'Grid view'}
+              title={'Grid view'}
+              aria-label={'Grid view'}
             >
               <LayoutGrid className="w-4 h-4" />
             </button>
@@ -454,7 +447,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   onClick={() => navigate('/charts')}
                   className="font-bold uppercase tracking-wider text-[11px] text-[var(--accent-text)] hover:underline cursor-pointer"
                 >
-                  {isNy ? 'Nyimbo Yosankhidwa' : 'Featured Release'}
+                  {'Featured Release'}
                 </button>
                 {featuredRecord.region && (
                   <>
@@ -498,7 +491,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               {featuredVibe?.curatorNote && (
                 <div className="p-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-xs text-[var(--text)] leading-relaxed">
                   <div className="text-[10px] font-mono uppercase text-[var(--text-muted)] mb-1">
-                    {isNy ? 'Uthenga wa Wosankha' : 'Curator Note'} · {featuredVibe.curatorName}
+                    {'Curator Note'} · {featuredVibe.curatorName}
                   </div>
                   <p>"{featuredVibe.curatorNote}"</p>
                 </div>
@@ -515,7 +508,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   {currentTrack?.id === featuredRecord.id && isBuffering ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-lv-spin" />
-                      <span>{isNy ? 'Ikutsegula...' : 'Loading...'}</span>
+                      <span>{'Loading...'}</span>
                     </>
                   ) : currentTrack?.id === featuredRecord.id && isPlaying ? (
                     <>
@@ -543,11 +536,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                         toggleSaveTrack(featuredRecord.id);
                         showToast(
                           isFeaturedSaved
-                            ? isNy
-                              ? `"${featuredRecord.title}" yachotsedwa mu Nyumba`
-                              : `Removed "${featuredRecord.title}" from Library`
-                            : isNy
-                            ? `"${featuredRecord.title}" yasungidwa mu Nyumba`
+                            ? `Removed "${featuredRecord.title}" from Library`
                             : `Saved "${featuredRecord.title}" to Library`
                         );
                       }}
@@ -559,7 +548,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       }`}
                     >
                       <CheckCircle2 className={`w-4 h-4 ${isFeaturedSaved ? 'fill-[var(--accent)]/20' : 'text-[var(--accent-text)]'}`} />
-                      <span>{isFeaturedSaved ? (isNy ? 'Zasungidwa' : 'Saved') : t('save')}</span>
+                      <span>{isFeaturedSaved ? ('Saved') : t('save')}</span>
                     </button>
                   );
                 })()}
@@ -569,7 +558,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   onClick={() => onOpenTrackDetails(featuredRecord)}
                   className="px-4 py-3 rounded-full bg-[var(--surface-2)] hover:border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text)] text-xs font-bold border border-[var(--border)] transition cursor-pointer min-h-[44px]"
                 >
-                  {isNy ? 'Zambiri za nyimbo' : 'Track info'}
+                  {'Track info'}
                 </button>
               </div>
             </div>
@@ -583,9 +572,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           {[
             { id: 'all', label: t('all_genres') },
             { id: 'charts', label: t('tab_charts') },
-            { id: 'chill', label: isNy ? 'Zopumulira' : 'Chill & Ambient' },
-            { id: 'rising', label: isNy ? 'Oimba Okwera' : 'Rising Artists' },
-            { id: 'verified', label: isNy ? 'Zotsimikizika' : 'Verified Uploads' },
+            { id: 'chill', label: 'Chill & Ambient' },
+            { id: 'rising', label: 'Rising Artists' },
+            { id: 'verified', label: 'Verified Uploads' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -608,19 +597,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold">
-                  {isNy ? 'Mitundu yotchuka' : 'Trending genres'}{' '}
+                  {'Trending genres'}{' '}
                   {selectedCountry && selectedCountry !== 'Global'
                     ? `(${selectedCountry})`
-                    : isNy
-                    ? '(Padziko Lonse)'
                     : '(Global)'}
                 </span>
                 <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                  · {isNy ? `mitundu ${rankedGenres.length}` : `${rankedGenres.length} genres`}
+                  · {`${rankedGenres.length} genres`}
                 </span>
               </div>
               <h2 className="text-base sm:text-lg font-black font-heading text-[var(--text)] tracking-tight mt-1">
-                {isNy ? 'Fufuzani mitundu ndi mamvekedwe' : 'Explore sounds & moods'}
+                {'Explore sounds & moods'}
               </h2>
             </div>
 
@@ -641,7 +628,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className="px-3 py-2 rounded-xl bg-[var(--surface-2)] hover:border-[var(--accent)]/50 border border-[var(--border)] text-xs font-bold text-[var(--accent-text)] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Trophy className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Onani Tchati' : 'View Charts'}</span>
+                <span>{'View Charts'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
@@ -655,7 +642,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                   }`}
                 >
-                  {isNy ? 'Ikani Pamwamba' : 'Sort to Top'}
+                  {'Sort to Top'}
                 </button>
                 <button
                   type="button"
@@ -666,7 +653,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                   }`}
                 >
-                  {isNy ? 'Zokhazi Zokha' : 'Filter Only'}
+                  {'Filter Only'}
                 </button>
               </div>
 
@@ -678,13 +665,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   className="bg-transparent text-[var(--text)] text-xs font-semibold focus:outline-none cursor-pointer pr-1"
                   title={t('sort_by')}
                 >
-                  <option value="genre_priority">{isNy ? 'Kusakaniza Kwapadera' : 'Mix & Genre Match'}</option>
-                  <option value="most_played">{isNy ? 'Zomveredwa Kwambiri' : 'Sort: Most Played'}</option>
-                  <option value="newest">{isNy ? 'Zatsopano' : 'Sort: Newest Releases'}</option>
-                  <option value="bpm_asc">{isNy ? 'Liwiro (Pansi ku Mwamba)' : 'Sort: BPM (Low to High)'}</option>
-                  <option value="bpm_desc">{isNy ? 'Liwiro (Mwamba ku Pansi)' : 'Sort: BPM (High to Low)'}</option>
-                  <option value="title_asc">{isNy ? 'Dzina (A-Z)' : 'Sort: Title (A-Z)'}</option>
-                  <option value="duration_desc">{isNy ? 'Utali (Zotalika)' : 'Sort: Duration (Longest)'}</option>
+                  <option value="genre_priority">{'Mix & Genre Match'}</option>
+                  <option value="most_played">{'Sort: Most Played'}</option>
+                  <option value="newest">{'Sort: Newest Releases'}</option>
+                  <option value="bpm_asc">{'Sort: BPM (Low to High)'}</option>
+                  <option value="bpm_desc">{'Sort: BPM (High to Low)'}</option>
+                  <option value="title_asc">{'Sort: Title (A-Z)'}</option>
+                  <option value="duration_desc">{'Sort: Duration (Longest)'}</option>
                 </select>
               </div>
             </div>
@@ -754,7 +741,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-bold inline-flex items-center gap-1 cursor-pointer text-xs"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Chotsani Tag' : 'Clear Tag'}</span>
+                <span>{'Clear Tag'}</span>
               </button>
             </div>
           )}
@@ -773,8 +760,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     <span className="text-[11px] font-mono font-bold text-[var(--accent-text)]">
                       ·{' '}
                       {genreFilterBehavior === 'strict_filter'
-                        ? isNy ? 'Zosefedwa' : 'Filtered'
-                        : isNy ? 'Zogwirizana pamwamba' : 'Top matches'}
+                        ? 'Filtered'
+                        : 'Top matches'}
                     </span>
                   </div>
                   <p className="text-[var(--text-muted)] text-xs line-clamp-1 mt-0.5">
@@ -789,7 +776,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-bold flex items-center gap-1.5 cursor-pointer text-xs self-start sm:self-auto"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Chotsani Mtundu' : 'Clear Genre'}</span>
+                <span>{'Clear Genre'}</span>
               </button>
             </div>
           )}
@@ -798,7 +785,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div>
               <label className="text-[10px] font-mono uppercase text-[var(--text-muted)] block mb-1">
-                {isNy ? 'Mtundu' : 'Genre'}
+                {'Genre'}
               </label>
               <select
                 value={selectedGenre === 'all' ? 'all' : normalizeGenreCategory(selectedGenre)}
@@ -815,7 +802,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
             <div>
               <label className="text-[10px] font-mono uppercase text-[var(--text-muted)] block mb-1">
-                {isNy ? 'Maganizo' : 'Mood'}
+                {'Mood'}
               </label>
               <select
                 value={selectedMood}
@@ -830,7 +817,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
             <div>
               <label className="text-[10px] font-mono uppercase text-[var(--text-muted)] block mb-1">
-                {isNy ? 'Dziko' : 'Country'} ({WORLD_REGIONS.length})
+                {'Country'} ({ALL_COUNTRIES.length})
               </label>
               <select
                 value={selectedRegion}
@@ -841,7 +828,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 {MACRO_REGIONS.map((macro) => (
                   <optgroup key={macro} label={macro}>
                     {WORLD_REGIONS.filter((r) => r.macroRegion === macro).map((r) => (
-                      <option key={r.code} value={r.name}>
+                      <option key={`${macro}-${r.name}`} value={r.name}>
                         {r.name}
                       </option>
                     ))}
@@ -852,17 +839,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
             <div>
               <label className="text-[10px] font-mono uppercase text-[var(--text-muted)] block mb-1">
-                {isNy ? 'Liwiro (BPM)' : 'BPM Tempo'}
+                {'BPM Tempo'}
               </label>
               <select
                 value={bpmRange}
                 onChange={(e) => setBpmRange(e.target.value as any)}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
               >
-                <option value="all">{isNy ? 'Liwiro lonse' : 'All Tempos'}</option>
-                <option value="chill">{isNy ? '< 80 BPM (Pang\'ono)' : '< 80 BPM (Slow)'}</option>
-                <option value="mid">{isNy ? '80–105 BPM (Pakatikati)' : '80–105 BPM (Mid)'}</option>
-                <option value="groove">{isNy ? '105+ BPM (Mwamsanga)' : '105+ BPM (Fast)'}</option>
+                <option value="all">{'All Tempos'}</option>
+                <option value="chill">{'< 80 BPM (Slow)'}</option>
+                <option value="mid">{'80–105 BPM (Mid)'}</option>
+                <option value="groove">{'105+ BPM (Fast)'}</option>
               </select>
             </div>
           </div>
@@ -883,7 +870,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               title: t('sort_most_liked'),
               icon: Heart,
               list: mostLikedTracks,
-              metric: (tr: Track) => isNy ? `okonda ${getTrackLikeCount(tr)}` : `${getTrackLikeCount(tr)} likes`,
+              metric: (tr: Track) => `${getTrackLikeCount(tr)} likes`,
             },
             {
               title: t('new_releases_title'),
@@ -992,18 +979,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               <Music className="w-10 h-10 text-[var(--accent-text)] mx-auto opacity-70" />
               <h3 className="text-base font-bold text-[var(--text)] font-heading">
                 {!isOnline
-                  ? isNy
-                    ? 'Simuli pa intaneti'
-                    : 'Offline · No cached songs on this device yet'
+                  ? 'Offline · No cached songs on this device yet'
                   : t('no_songs_yet')}
               </h3>
               <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto">
                 {!isOnline
-                  ? isNy
-                    ? 'Lumikizani intaneti kamodzi kuti musunge nyimbo zomvera popanda ma bando.'
-                    : 'Connect once to load songs or play downloaded tracks in Library → Downloads.'
-                  : isNy
-                  ? 'Kwezani nyimbo mu Situdiyo kuti muyambe kumvera.'
+                  ? 'Connect once to load songs or play downloaded tracks in Library → Downloads.'
                   : 'Publish a song in Upload to start streaming.'}
               </p>
             </div>
@@ -1022,7 +1003,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>{isNy ? 'Bwezeretsani Zosankha' : 'Reset Filters'}</span>
+                <span>{'Reset Filters'}</span>
               </button>
             </div>
           ) : viewMode === 'rows' ? (
@@ -1091,7 +1072,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                           </button>
                           {matchesSelectedGenre && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-[var(--accent)]/15 text-[var(--accent-text)] border border-[var(--accent)]/30 shrink-0">
-                              {isNy ? 'Zogwirizana' : 'Match'}
+                              {'Match'}
                             </span>
                           )}
                         </div>

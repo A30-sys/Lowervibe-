@@ -77,7 +77,6 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
   onGoToUpload,
 }) => {
   const { language } = useLanguage();
-  const isNy = language === 'ny';
   const [liveArtistTracks, setLiveArtistTracks] = useState<Track[] | null>(null);
   const [chartMode, setChartMode] = useState<'plays_likes' | 'reach'>('plays_likes');
 
@@ -183,12 +182,10 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
         </div>
           <div className="space-y-1">
             <h3 className="text-lg font-bold text-[var(--text)]">
-              {isNy ? 'Palibe ziwerengero pakadali pano' : 'No analytics yet'}
+              {'No analytics yet'}
             </h3>
             <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
-              {isNy
-                ? 'Kwezani nyimbo yanu yoyamba kuti muone kuwerenga, okonda ndi maiko omwe akumvera panthawiyi.'
-                : 'Upload your first track to see real-time plays, likes, and listener regions.'}
+              {'Upload your first track to see real-time plays, likes, and listener regions.'}
             </p>
           </div>
           <button
@@ -196,7 +193,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
             onClick={onGoToUpload}
             className="px-5 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold cursor-pointer"
           >
-            {isNy ? 'Kwezani nyimbo' : 'Upload track'}
+            {'Upload track'}
           </button>
         </div>
       );
@@ -208,7 +205,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
-            <span>{isNy ? 'Kuwerenga konke' : 'Total plays'}</span>
+            <span>{'Total plays'}</span>
             <Play className="w-3.5 h-3.5 text-[var(--accent-text)]" />
           </div>
           <div className="text-2xl font-extrabold text-[var(--text)] tabular-nums">
@@ -218,7 +215,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
 
         <div className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
-            <span>{isNy ? 'Okonda nyimbo' : 'Unique likes'}</span>
+            <span>{'Unique likes'}</span>
             <Heart className="w-3.5 h-3.5 text-[var(--violet)]" />
           </div>
           <div className="text-2xl font-extrabold text-[var(--text)] tabular-nums">
@@ -228,7 +225,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
 
         <div className="p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--border)] space-y-1">
           <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
-            <span>{isNy ? 'Nyimbo' : 'Tracks'}</span>
+            <span>{'Tracks'}</span>
             <Disc3 className="w-3.5 h-3.5 text-[var(--text-muted)]" />
           </div>
           <div className="text-2xl font-extrabold text-[var(--text)] tabular-nums">
@@ -240,11 +237,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
           <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
             <span>
               {isMonetized
-                ? isNy
-                  ? 'Ndalama Zonse'
-                  : 'Total Earnings'
-                : isNy
-                ? 'Madera'
+                ? 'Total Earnings'
                 : 'Regions'}
             </span>
             {isMonetized ? (
@@ -269,12 +262,10 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
           <div>
             <h3 className="text-base font-bold text-[var(--text)] flex items-center gap-2">
               <Activity className="w-4 h-4 text-[var(--accent-text)]" />
-              <span>{isNy ? 'Mmene nyimbo zikuyendera' : 'Track performance'}</span>
+              <span>{'Track performance'}</span>
             </h3>
             <p className="text-xs text-[var(--text-muted)]">
-              {isNy
-                ? 'Zimasintha panthawiyi kutengera kuwerenga ndi kukonda kwenikweni'
-                : 'Updated live from stored play and like events'}
+              {'Updated live from stored play and like events'}
             </p>
           </div>
 
@@ -288,7 +279,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
                   : 'text-[var(--text-muted)]'
               }`}
             >
-              {isNy ? 'Zalira & Okonda' : 'Plays & Likes'}
+              {'Plays & Likes'}
             </button>
             <button
               type="button"
@@ -299,7 +290,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
                   : 'text-[var(--text-muted)]'
               }`}
             >
-              {isNy ? 'Maiko Otsogola' : 'Top Regions'}
+              {'Top Regions'}
             </button>
           </div>
         </div>
@@ -330,28 +321,26 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
                       <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-xl text-xs space-y-1">
                         <div className="font-bold text-[var(--text)]">{row.fullTitle}</div>
                         <div className="text-[var(--text-muted)]">
-                          {isNy ? 'Zalira:' : 'Plays:'} {row.plays.toLocaleString()}
+                          {'Plays:'} {row.plays.toLocaleString()}
                         </div>
                         <div className="text-[var(--text-muted)]">
-                          {isNy ? 'Okonda:' : 'Likes:'} {row.likes.toLocaleString()}
+                          {'Likes:'} {row.likes.toLocaleString()}
                         </div>
                       </div>
                     );
                   }}
                 />
-                <Bar dataKey="plays" name={isNy ? 'Zalira' : 'Plays'} radius={[6, 6, 0, 0]} maxBarSize={38}>
+                <Bar dataKey="plays" name={'Plays'} radius={[6, 6, 0, 0]} maxBarSize={38}>
                   {trackChartData.map((_, idx) => (
                     <Cell key={idx} fill={idx === 0 ? '#C6FF3D' : '#7C5CFF'} />
                   ))}
                 </Bar>
-                <Bar dataKey="likes" name={isNy ? 'Okonda' : 'Likes'} fill="#A1A1AA" radius={[6, 6, 0, 0]} maxBarSize={24} />
+                <Bar dataKey="likes" name={'Likes'} fill="#A1A1AA" radius={[6, 6, 0, 0]} maxBarSize={24} />
               </BarChart>
             </ResponsiveContainer>
           ) : regionChartData.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
-              {isNy
-                ? 'Palibe deta ya maiko yomwe yasungidwa pakadali pano.'
-                : 'No country play breakdown recorded yet.'}
+              {'No country play breakdown recorded yet.'}
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
@@ -383,7 +372,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
                       <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-xl text-xs">
                         <div className="font-bold text-[var(--text)]">{row.name}</div>
                         <div className="text-[var(--text-muted)]">
-                          {row.plays.toLocaleString()} {isNy ? 'zalira' : 'plays'}
+                          {row.plays.toLocaleString()} {'plays'}
                         </div>
                       </div>
                     );
@@ -408,7 +397,7 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
           <h3 className="text-sm font-bold text-[var(--text)] flex items-center gap-2">
             <Disc3 className="w-4 h-4 text-[var(--accent-text)]" />
             <span>
-              {isNy ? 'Nyimbo' : 'Tracks'} ({artistTracks.length})
+              {'Tracks'} ({artistTracks.length})
             </span>
           </h3>
         </div>
@@ -466,21 +455,19 @@ export const StudioStatsTab: React.FC<StudioStatsTabProps> = ({
                 <div className="flex items-center gap-4 text-xs font-mono tabular-nums shrink-0">
                   <div className="text-right">
                     <div className="font-bold text-[var(--text)]">{(track.plays || 0).toLocaleString()}</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">{isNy ? 'Zalira' : 'Plays'}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{'Plays'}</div>
                   </div>
                   <div className="text-right hidden sm:block">
                     <div className="font-bold text-[var(--text)]">{(track.likes || 0).toLocaleString()}</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">{isNy ? 'Okonda' : 'Likes'}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{'Likes'}</div>
                   </div>
                   <div className="text-right min-w-[78px]">
                     <div className={`font-bold ${isMonetized ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'}`}>
                       {isMonetized
                         ? `${Math.round((track.plays || 0) * ratePerPlayMwk).toLocaleString()} MWK`
-                        : isNy
-                        ? 'Zotsekedwa'
                         : 'Locked'}
                     </div>
-                    <div className="text-[10px] text-[var(--text-muted)]">{isNy ? 'Zopeza' : 'Earned'}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{'Earned'}</div>
                   </div>
                 </div>
               </div>

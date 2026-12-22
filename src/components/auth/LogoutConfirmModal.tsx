@@ -6,7 +6,6 @@ import { useLanguage } from '../../context/LanguageContext';
 export const LogoutConfirmModal: React.FC = () => {
   const { currentUser, isLogoutConfirmOpen, confirmLogout, cancelLogout } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -59,7 +58,7 @@ export const LogoutConfirmModal: React.FC = () => {
                 id="lv-logout-confirm-title"
                 className="text-base font-extrabold font-heading text-[var(--text)] leading-tight"
               >
-                {isNy ? 'Kodi mukufuna kutuluka?' : 'Log out of LOWERVIBE?'}
+                {'Log out of LOWERVIBE?'}
               </h2>
               {currentUser?.email && (
                 <p className="text-[11px] font-mono text-[var(--text-muted)] truncate mt-0.5">
@@ -81,9 +80,7 @@ export const LogoutConfirmModal: React.FC = () => {
         </div>
 
         <p className="text-xs sm:text-[13px] text-[var(--text-muted)] leading-relaxed">
-          {isNy
-            ? 'Tsimikizirani kuti mukufuna kutuluka pa akaunti yanu. Mudzafunika kulowanso kuti muone nyimbo zanu zosungidwa ndi Studio.'
-            : 'Please confirm you want to log out of your account. Offline downloads stay on this device, and you can sign back in anytime.'}
+          {'Please confirm you want to log out of your account. Offline downloads stay on this device, and you can sign back in anytime.'}
         </p>
 
         <div className="flex items-center gap-2.5 pt-1">
@@ -104,11 +101,7 @@ export const LogoutConfirmModal: React.FC = () => {
             <LogOut className="w-3.5 h-3.5" />
             <span>
               {submitting
-                ? isNy
-                  ? 'Ikutuluka...'
-                  : 'Logging out...'
-                : isNy
-                ? 'Inde, Tulukani'
+                ? 'Logging out...'
                 : 'OK, Log Out'}
             </span>
           </button>

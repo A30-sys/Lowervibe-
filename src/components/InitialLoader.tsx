@@ -122,7 +122,6 @@ export const InitialLoader: React.FC = () => {
   const { tracks, offlineTrackIds, playTrack } = useAudio();
   const { syncWholePlatform } = usePlatformSync();
   const batterySaver = useBatterySaver();
-  const isNy = language === 'ny';
   const bootSyncTriggeredRef = useRef(false);
 
   const isAdminRoute =
@@ -510,7 +509,7 @@ export const InitialLoader: React.FC = () => {
                       {(activeTrendingTrack.plays || 0) > 0 && (
                         <span className="font-mono tabular-nums">
                           {' · '}
-                          {formatNumber(activeTrendingTrack.plays || 0)} {isNy ? 'masewera' : 'plays'}
+                          {formatNumber(activeTrendingTrack.plays || 0)} {'plays'}
                         </span>
                       )}
                     </p>

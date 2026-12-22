@@ -200,7 +200,7 @@ export const AllTracksSection: React.FC<AllTracksSectionProps> = ({
               className="px-3.5 py-2 rounded-2xl bg-[var(--surface)] hover:bg-[var(--surface-2)] border border-[var(--border)] text-xs font-bold text-[var(--accent-text)] inline-flex items-center gap-1 shrink-0 cursor-pointer min-h-[44px] whitespace-nowrap"
             >
               <Trophy className="w-3.5 h-3.5" />
-              <span>{language === 'ny' ? 'Tchati & Kutsatsa' : 'Full Charts & Share'}</span>
+              <span>{'Full Charts & Share'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}

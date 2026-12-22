@@ -37,23 +37,15 @@ interface TourStep {
   renderVisual: () => React.ReactNode;
 }
 
-function getTourSteps(isNy: boolean): TourStep[] {
+function getTourSteps(): TourStep[] {
   return [
     {
       id: 'welcome',
-      badge: isNy ? 'Gawo 1 pa 5' : 'Step 1 of 5',
-      title: isNy ? 'Takulandirani ku LOWERVIBE' : 'Welcome to LOWERVIBE',
-      description: isNy
-        ? 'Mverani nyimbo za ku Malawi, Nigeria, ndi Africa yonse. Chitsogozo chachidule chisanayambe.'
-        : 'Stream African independent music from Malawi, Nigeria, and beyond. Quick 20-second guide before you dive in.',
-      locationLabel: isNy ? 'Chiyambi cha pulogalamu' : 'App overview',
-      highlights: isNy
-        ? [
-            'Kunyumba, Fufuzani, Nyumba, Tumizani, ndi Mbiri',
-            'Sungani nyimbo zomvera popanda intaneti',
-            'Tsatirani oimba omwe mumakonda',
-          ]
-        : [
+      badge: 'Step 1 of 5',
+      title: 'Welcome to LOWERVIBE',
+      description: 'Stream independent music from artists all over the world. Quick 20-second guide before you dive in.',
+      locationLabel: 'App overview',
+      highlights: [
             'Home, Search, Library, Upload, and Profile',
             'Save songs offline for when data is low',
             'Follow artists you love',
@@ -68,7 +60,7 @@ function getTourSteps(isNy: boolean): TourStep[] {
               <span className="font-heading font-extrabold text-[var(--text)] text-sm">LOWERVIBE</span>
             </div>
             <span className="text-[11px] font-mono text-[var(--text-muted)]">
-              {isNy ? 'Nyimbo zoyera' : 'Independent music'}
+              {'Independent music'}
             </span>
           </div>
           <div className="flex items-end justify-center gap-1.5 h-12">
@@ -86,19 +78,12 @@ function getTourSteps(isNy: boolean): TourStep[] {
     },
     {
       id: 'home-search',
-      badge: isNy ? 'Gawo 2 pa 5' : 'Step 2 of 5',
-      title: isNy ? 'Kunyumba & Fufuzani' : 'Home & Search',
-      description: isNy
-        ? 'Pezani nyimbo zatsopano Kunyumba, kapena tsegulani Fufuzani pansi kuti mupeze nyimbo, oimba, ndi mitundu.'
-        : 'Find fresh music on Home, or open Search in the bottom bar to look up songs, artists, and genres.',
-      locationLabel: isNy ? 'Pansi -> Kunyumba / Fufuzani' : 'Bottom navigation -> Home / Search',
+      badge: 'Step 2 of 5',
+      title: 'Home & Search',
+      description: 'Find fresh music on Home, or open Search in the bottom bar to look up songs, artists, and genres.',
+      locationLabel: 'Bottom navigation -> Home / Search',
       routePreview: '/search',
-      highlights: isNy
-        ? [
-            'Pitirizani pamene munaima mu Pitirizani kumvera',
-            'Yang’anani mitundu ya nyimbo ndi ma chart a mayiko',
-          ]
-        : [
+      highlights: [
             'Pick up right where you paused in Continue listening',
             'Browse genres and country charts',
           ],
@@ -108,7 +93,7 @@ function getTourSteps(isNy: boolean): TourStep[] {
             <div className="flex items-center gap-2.5">
               <Home className="w-4 h-4 text-[var(--accent-text)]" />
               <span className="text-xs font-bold text-[var(--text)]">
-                {isNy ? 'Kunyumba & Top 10' : 'Home feed & Top 10'}
+                {'Home feed & Top 10'}
               </span>
             </div>
             <div className="w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center">
@@ -117,25 +102,18 @@ function getTourSteps(isNy: boolean): TourStep[] {
           </div>
           <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <Search className="w-4 h-4" />
-            <span>{isNy ? 'Fufuzani nyimbo, oimba, mitundu...' : 'Search songs, artists, genres...'}</span>
+            <span>{'Search songs, artists, genres...'}</span>
           </div>
         </div>
       ),
     },
     {
       id: 'player',
-      badge: isNy ? 'Gawo 3 pa 5' : 'Step 3 of 5',
-      title: isNy ? 'Choyimbira & Nthawi yogona' : 'Mini-player & Sleep timer',
-      description: isNy
-        ? 'Dinani nyimbo iliyonse kuti itsegule choyimbira. Kukulitsa kukuwonetsani mawu a nyimbo, mndandanda, ndi nthawi yogona.'
-        : 'Tap any song to open the player. Expand it for lyrics, queue controls, audio quality, and a sleep timer.',
-      locationLabel: isNy ? 'Choyimbira chapamwamba pa menyu ya pansi' : 'Floating bar above bottom nav',
-      highlights: isNy
-        ? [
-            'Konda nyimbo ndi kuwasunga pa akaunti yanu',
-            'Kusunga data ndi kutsitsa nyimbo zopanda intaneti',
-          ]
-        : [
+      badge: 'Step 3 of 5',
+      title: 'Mini-player & Sleep timer',
+      description: 'Tap any song to open the player. Expand it for lyrics, queue controls, audio quality, and a sleep timer.',
+      locationLabel: 'Floating bar above bottom nav',
+      highlights: [
             'One-tap like synced across your account',
             'Data Saver and offline download options',
           ],
@@ -144,18 +122,18 @@ function getTourSteps(isNy: boolean): TourStep[] {
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-mono text-[var(--text)]">
               <Timer className="w-3.5 h-3.5 text-[var(--violet)]" />
-              {isNy ? 'Nthawi yogona: 30m' : 'Sleep timer: 30m'}
+              {'Sleep timer: 30m'}
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/15 text-rose-500 text-xs font-semibold">
               <Heart className="w-3.5 h-3.5 fill-rose-500" />
-              {isNy ? 'Konda' : 'Like'}
+              {'Like'}
             </span>
           </div>
           <div className="p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Disc3 className="w-5 h-5 text-[var(--accent-text)]" />
               <span className="text-xs font-bold text-[var(--text)]">
-                {isNy ? 'Ikusewera pano' : 'Now Playing'}
+                {'Now Playing'}
               </span>
             </div>
             <div className="w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center">
@@ -167,28 +145,21 @@ function getTourSteps(isNy: boolean): TourStep[] {
     },
     {
       id: 'library',
-      badge: isNy ? 'Gawo 4 pa 5' : 'Step 4 of 5',
-      title: isNy ? 'Nyumba & Zidziwitso' : 'Library & Notifications',
-      description: isNy
-        ? 'Sungani nyimbo zomwe mumakonda, mindandanda, ndi zotsitsa mu Nyumba. Onani belu pamwamba pa zidziwitso.'
-        : 'Keep your liked songs, playlists, and offline downloads in Library. Check the top bell for alerts.',
-      locationLabel: isNy ? 'Pansi -> Nyumba / Belu pamwamba' : 'Bottom nav -> Library / Top Bell',
+      badge: 'Step 4 of 5',
+      title: 'Library & Notifications',
+      description: 'Keep your liked songs, playlists, and offline downloads in Library. Check the top bell for alerts.',
+      locationLabel: 'Bottom nav -> Library / Top Bell',
       routePreview: '/library',
-      highlights: isNy
-        ? [
-            'Konzani nyimbo mu mndandanda nthawi iliyonse',
-            'Gawani mindandanda yanu ndi anzanu',
-          ]
-        : [
+      highlights: [
             'Reorder playlist tracks anytime',
             'Share public playlists with friends',
           ],
       renderVisual: () => (
         <div className="h-36 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] p-4 grid grid-cols-3 gap-2.5 items-center">
           {[
-            { label: isNy ? 'Zokonda' : 'Liked', icon: Heart },
-            { label: isNy ? 'Mindandanda' : 'Playlists', icon: Library },
-            { label: isNy ? 'Zidziwitso' : 'Alerts', icon: Bell },
+            { label: 'Liked', icon: Heart },
+            { label: 'Playlists', icon: Library },
+            { label: 'Alerts', icon: Bell },
           ].map((item) => (
             <div
               key={item.label}
@@ -203,19 +174,12 @@ function getTourSteps(isNy: boolean): TourStep[] {
     },
     {
       id: 'upload',
-      badge: isNy ? 'Gawo 5 pa 5' : 'Step 5 of 5',
-      title: isNy ? 'Tumizani nyimbo zanu' : 'Upload your music',
-      description: isNy
-        ? 'Mukupanga nyimbo? Lemberani ku Creator kuti mugawane nyimbo zanu ndi kuwona chiwerengero cha omvera.'
-        : 'Making music? Switch to an artist account anytime in Upload or Profile to share your tracks and see listener stats.',
-      locationLabel: isNy ? 'Pansi -> Tumizani' : 'Bottom nav -> Upload',
+      badge: 'Step 5 of 5',
+      title: 'Upload your music',
+      description: 'Making music? Switch to an artist account anytime in Upload or Profile to share your tracks and see listener stats.',
+      locationLabel: 'Bottom nav -> Upload',
       routePreview: '/artistcreator',
-      highlights: isNy
-        ? [
-            'Sungani zojambula kapena tumizani pomwepo',
-            'Onani chiwerengero cha kusewera ndi otsatira',
-          ]
-        : [
+      highlights: [
             'Save drafts or publish straight away',
             'Track plays and follower growth',
           ],
@@ -227,17 +191,15 @@ function getTourSteps(isNy: boolean): TourStep[] {
             </div>
             <div>
               <div className="text-xs font-bold text-[var(--text)]">
-                {isNy ? 'Studio ya Woimba' : 'Artist Creator'}
+                {'Artist Creator'}
               </div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                {isNy ? 'Tumizani · Nyimbo · Chiwerengero' : 'Upload · Tracks · Stats'}
+                {'Upload · Tracks · Stats'}
               </div>
             </div>
           </div>
           <p className="text-xs text-[var(--text-muted)]">
-            {isNy
-              ? 'Zonse zakonzeka. Sangalalani kupeza nyimbo zatsopano pa LOWERVIBE.'
-              : 'You are all set. Enjoy discovering new music on LOWERVIBE.'}
+            {'You are all set. Enjoy discovering new music on LOWERVIBE.'}
           </p>
         </div>
       ),
@@ -248,12 +210,11 @@ function getTourSteps(isNy: boolean): TourStep[] {
 export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, onComplete }) => {
   const { currentUser, updateCurrentUser } = useAuth();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const { navigate } = useRouter();
   const { showToast } = useToast();
   const [stepIndex, setStepIndex] = useState(0);
 
-  const tourSteps = getTourSteps(isNy);
+  const tourSteps = getTourSteps();
   const step = tourSteps[stepIndex];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === tourSteps.length - 1;
@@ -274,7 +235,7 @@ export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, 
 
   const handleFinish = () => {
     persistTourDoneForever();
-    showToast(isNy ? 'Takulandirani ku LOWERVIBE' : 'Welcome to LOWERVIBE');
+    showToast('Welcome to LOWERVIBE');
     onComplete();
   };
 
@@ -294,7 +255,7 @@ export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, 
           className="fixed inset-0 z-80 flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
-          aria-label={isNy ? 'Takulandirani ku LOWERVIBE' : 'Welcome to LOWERVIBE'}
+          aria-label={'Welcome to LOWERVIBE'}
         >
           <motion.div
             key="first-time-tour-card"
@@ -320,7 +281,7 @@ export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, 
                 onClick={handleSkip}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] transition cursor-pointer"
               >
-                <span>{isNy ? 'Dumphani' : 'Skip'}</span>
+                <span>{'Skip'}</span>
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -339,7 +300,7 @@ export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, 
                       onClick={() => navigate(step.routePreview!)}
                       className="text-[11px] font-mono text-[var(--text-muted)] hover:text-[var(--text)] underline cursor-pointer"
                     >
-                      {isNy ? 'Tsegulani tsamba' : 'Open page'}
+                      {'Open page'}
                     </button>
                   )}
                 </div>
@@ -366,7 +327,7 @@ export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, 
                       key={s.id}
                       type="button"
                       onClick={() => setStepIndex(idx)}
-                      aria-label={isNy ? `Gawo ${idx + 1}` : `Step ${idx + 1}`}
+                      aria-label={`Step ${idx + 1}`}
                       className={`h-2 rounded-full transition-all cursor-pointer ${
                         idx === stepIndex
                           ? 'w-6 bg-[var(--accent)]'
@@ -403,7 +364,7 @@ export const FirstTimeTourModal: React.FC<FirstTimeTourModalProps> = ({ isOpen, 
                       onClick={handleFinish}
                       className="px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
-                      <span>{isNy ? 'Yambani kumvera' : 'Start listening'}</span>
+                      <span>{'Start listening'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   )}

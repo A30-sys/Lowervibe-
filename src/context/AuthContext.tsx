@@ -139,7 +139,7 @@ interface AuthContextType {
     }
   ) => Promise<{ success: boolean; error?: string; errorCode?: string; user?: User; needsVerification?: boolean }>;
   signInWithGoogle: (termsAccepted?: boolean) => Promise<{ success: boolean; error?: string; errorCode?: string }>;
-  resetPassword: (email: string, language?: 'en' | 'ny') => Promise<{ success: boolean; message: string }>;
+  resetPassword: (email: string, language?: 'en') => Promise<{ success: boolean; message: string }>;
   resendVerification: () => Promise<{ success: boolean; error?: string; customSmtpHandled?: boolean }>;
   refreshEmailVerification: () => Promise<{ verified: boolean; error?: string }>;
   refreshUserProfile: () => Promise<boolean>;
@@ -281,9 +281,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         merged.appearance = { ...merged.appearance, theme: savedTheme };
       }
       const savedLang = localStorage.getItem(LANG_STORAGE_KEY);
-      if (savedLang === 'en' || savedLang === 'ny') {
-        merged.appearance = { ...merged.appearance, language: savedLang };
+      if (savedLang && savedLang !== 'en') {
+        try { localStorage.setItem(LANG_STORAGE_KEY, 'en'); } catch {}
       }
+      merged.appearance = { ...merged.appearance, language: 'en' };
       return merged;
     } catch {}
     return DEFAULT_USER_SETTINGS;
@@ -441,7 +442,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin: isPlatformAdmin,
         avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
         bio: isPlatformAdmin ? 'Platform owner & administrator.' : '',
-        country: 'Malawi',
+        country: 'Global',
         likedTrackIds: [],
         likedArtistIds: [],
         followingArtistIds: [],
@@ -693,12 +694,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               } else if (incoming?.appearance?.theme) {
                 setThemeMode(incoming.appearance.theme);
               }
-              if (localLang === 'en' || localLang === 'ny') {
-                merged.appearance.language = localLang;
-                setLanguage(localLang);
-              } else if (incoming?.appearance?.language) {
-                setLanguage(incoming.appearance.language);
+              if (localLang && localLang !== 'en') {
+                try { localStorage.setItem(LANG_STORAGE_KEY, 'en'); } catch {}
               }
+              merged.appearance.language = 'en';
+              setLanguage('en');
               setUserSettings(merged);
             }
           },
@@ -731,7 +731,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 isAdmin: isPlatformAdmin,
                 avatar: fbUser.photoURL || DEFAULT_AVATAR_SVG,
                 bio: '',
-                country: 'Malawi',
+                country: 'Global',
                 likedTrackIds: [],
                 likedArtistIds: [],
                 followingArtistIds: [],
@@ -948,7 +948,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const resetPassword = async (email: string, language: 'en' | 'ny' = 'en') =>
+  const resetPassword = async (email: string, language: 'en' = 'en') =>
     sendPasswordReset(email, language);
   const resendVerification = async () => resendVerificationEmail();
   const refreshEmailVerification = async () => {
@@ -1156,7 +1156,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       userEmail: currentUser.email,
       stageName: cleanStage,
       legalName: currentUser.name || cleanStage,
-      country: country || currentUser.country || 'Malawi',
+      country: country || currentUser.country || 'Global',
       primaryGenre: currentUser.preferredGenres?.[0] || 'Afro-Fusion',
       bio: currentUser.bio || '',
       avatarUrl: currentUser.avatar || DEFAULT_AVATAR_SVG,
@@ -1210,7 +1210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...data,
       stageName: (data.stageName || '').trim(),
       legalName: (data.legalName || '').trim(),
-      country: (data.country || 'Malawi').trim(),
+      country: (data.country || 'Global').trim(),
       ...(data.city?.trim() ? { city: data.city.trim() } : {}),
       primaryGenre: (data.primaryGenre || 'Afro-Fusion').trim(),
       bio: (data.bio || '').trim(),
@@ -1355,8 +1355,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (isAuto) {
           await updateDoc(doc(db, 'artists', assignedArtistId), {
             name: (app.stageName || 'Creator').slice(0, 100),
-            country: app.country || 'Malawi',
-            location: app.city ? `${app.city}, ${app.country || 'Malawi'}` : app.country || 'Malawi',
+            country: app.country || 'Global',
+            location: app.city ? `${app.city}, ${app.country || 'Global'}` : app.country || 'Global',
             ...(app.city ? { city: app.city } : {}),
             genres: [app.primaryGenre || 'Afro-Fusion'],
             bio: (app.bio || '').slice(0, 1000),
@@ -1381,9 +1381,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           claimedByUserId: app.userId,
           name: (app.stageName || 'Creator').slice(0, 100),
           handle: `@${(app.stageName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-          country: app.country || 'Malawi',
+          country: app.country || 'Global',
           ...(app.city ? { city: app.city } : {}),
-          location: app.city ? `${app.city}, ${app.country || 'Malawi'}` : app.country || 'Malawi',
+          location: app.city ? `${app.city}, ${app.country || 'Global'}` : app.country || 'Global',
           genres: [app.primaryGenre || 'Afro-Fusion'],
           bio: (app.bio || '').slice(0, 1000),
           avatar: app.avatarUrl || DEFAULT_AVATAR_SVG,
@@ -1873,7 +1873,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Playlist => {
     if (!currentUser) throw new Error('Must be logged in');
     const nowIso = new Date().toISOString();
-    const resolvedCountry = meta?.country || meta?.region || currentUser.country || 'Malawi';
+    const resolvedCountry = meta?.country || meta?.region || currentUser.country || 'Global';
     const newPl: Playlist = {
       id: 'pl-' + Date.now(),
       name: name.trim(),

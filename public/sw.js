@@ -69,52 +69,32 @@ function getCurrentCadenceSlotId(date) {
   return 'night_session'; // 20:00 - 04:59
 }
 
-function buildDefaultSlotMessage(slotId, isNy) {
+function buildDefaultSlotMessage(slotId) {
   switch (slotId) {
     case 'morning_wake':
       return {
-        title: isNy
-          ? 'M’mawa Wabwino pa LOWERVIBE'
-          : 'Good Morning · Fresh Sounds on LOWERVIBE',
-        body: isNy
-          ? 'Yambani tsiku ndi nyimbo zatsopano zomwe takukonzerani lero.'
-          : 'Start your morning with fresh tracks and new releases waiting in your mix.',
+        title: 'Good Morning · Fresh Sounds on LOWERVIBE',
+        body: 'Start your morning with fresh tracks and new releases waiting in your mix.',
       };
     case 'launch_hours':
       return {
-        title: isNy
-          ? 'Launch Hours · Nyimbo Zikukwera Tsopano'
-          : 'Launch Hours Live on LOWERVIBE',
-        body: isNy
-          ? 'Lowani mu pulatifomu mumvere nyimbo zatsopano ndi ma albamu amene akutchuka.'
-          : 'Midday picks and trending African releases are ready — jump back in and press play.',
+        title: 'Launch Hours Live on LOWERVIBE',
+        body: 'Midday picks and trending independent releases are ready — jump back in and press play.',
       };
     case 'afternoon_groove':
       return {
-        title: isNy
-          ? 'Nkhani ya Masana · Pitilizani Kumvera'
-          : 'Afternoon Reset · Your Mix Is Ready',
-        body: isNy
-          ? 'Pitilizani kumvera nyimbo zomwe mumakonda ndi mindandanda yatsopano pa LOWERVIBE.'
-          : 'Take a break with curated playlists, albums, and rising artists on LOWERVIBE.',
+        title: 'Afternoon Reset · Your Mix Is Ready',
+        body: 'Take a break with curated playlists, albums, and rising artists from around the world.',
       };
     case 'evening_unwind':
       return {
-        title: isNy
-          ? 'Madzulo Abwino · Nyimbo za Pumulo'
-          : 'Evening Drops on LOWERVIBE',
-        body: isNy
-          ? 'Madzulo afika — bwererani pa LOWERVIBE mumvere nyimbo za chill ndi soul.'
-          : 'Wind down your evening with new community playlists and fresh releases.',
+        title: 'Evening Drops on LOWERVIBE',
+        body: 'Wind down your evening with new community playlists and fresh releases.',
       };
     default:
       return {
-        title: isNy
-          ? 'Night Session · Nyimbo za Usiku'
-          : 'Night Session Synced · LOWERVIBE',
-        body: isNy
-          ? 'Mndandanda wa usiku wa Afro-Soul ndi chill wakonzedwa mpaka m’mawa.'
-          : 'Late-night Afro-Soul and calm grooves are synced for tonight.',
+        title: 'Night Session Synced · LOWERVIBE',
+        body: 'Late-night soul and calm global grooves are synced for tonight.',
       };
   }
 }
@@ -156,8 +136,7 @@ async function deliverScheduledCadenceNotification() {
       ? state.slots.find((s) => s && s.id === slotId)
       : null;
 
-    const isNy = state.language === 'ny';
-    const fallbackCopy = buildDefaultSlotMessage(slotId, isNy);
+    const fallbackCopy = buildDefaultSlotMessage(slotId);
     const title = (matchedSlot && matchedSlot.title) || fallbackCopy.title;
     const body = (matchedSlot && matchedSlot.message) || fallbackCopy.body;
     const image = (matchedSlot && matchedSlot.artworkUrl) || state.artworkUrl || undefined;
@@ -171,7 +150,7 @@ async function deliverScheduledCadenceNotification() {
       tag: `lv-cadence-${slotId}`,
       renotify: true,
       vibrate: [140, 50, 140],
-      actions: [{ action: 'open', title: isNy ? 'Mverani' : 'Listen' }],
+      actions: [{ action: 'open', title: 'Listen' }],
       data: { url },
     });
 

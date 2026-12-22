@@ -40,7 +40,6 @@ export interface LowervibeBannerProps {
 interface BannerVisualConfig {
   icon: React.ComponentType<{ className?: string }>;
   eyebrowEn: string;
-  eyebrowNy: string;
   iconBoxClass: string;
   eyebrowColorClass: string;
   borderClass: string;
@@ -56,7 +55,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: Disc3,
         eyebrowEn: 'New Release',
-        eyebrowNy: 'Nyimbo Yatsopano',
         iconBoxClass: 'bg-[#c6ff3d]/14 text-[#c6ff3d] border-[#c6ff3d]/30',
         eyebrowColorClass: 'text-[#c6ff3d]',
         borderClass: 'border-[#2c312c]',
@@ -69,7 +67,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: CheckCircle2,
         eyebrowEn: 'Artist Verified',
-        eyebrowNy: 'Ojambula Avomerezedwa',
         iconBoxClass: isDarkSurface
           ? 'bg-[#c6ff3d]/15 text-[#c6ff3d] border-[#c6ff3d]/30'
           : 'bg-[#c6ff3d]/25 text-[#2a4900] border-[#2a4900]/20',
@@ -84,7 +81,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: Clock,
         eyebrowEn: 'Application Review',
-        eyebrowNy: 'Kuwunikidwa kwa Pempho',
         iconBoxClass: 'bg-amber-500/14 text-amber-600 dark:text-amber-400 border-amber-500/30',
         eyebrowColorClass: 'text-amber-700 dark:text-amber-400',
         borderClass: 'border-amber-500/35',
@@ -97,7 +93,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: AlertCircle,
         eyebrowEn: 'Application Update',
-        eyebrowNy: 'Zotsatira za Pempho',
         iconBoxClass: 'bg-[var(--danger)]/14 text-[var(--danger)] border-[var(--danger)]/30',
         eyebrowColorClass: 'text-[var(--danger)]',
         borderClass: 'border-[var(--danger)]/35',
@@ -110,7 +105,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: UserPlus,
         eyebrowEn: 'Community',
-        eyebrowNy: 'Omvera Atsopano',
         iconBoxClass: 'bg-[var(--violet)]/14 text-[var(--violet)] border-[var(--violet)]/30',
         eyebrowColorClass: 'text-[var(--violet)]',
         borderClass: 'border-[var(--violet)]/30',
@@ -123,7 +117,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: ListMusic,
         eyebrowEn: 'Playlist Update',
-        eyebrowNy: 'Mndandanda Wasinthidwa',
         iconBoxClass: 'bg-[var(--violet)]/14 text-[var(--violet)] border-[var(--violet)]/30',
         eyebrowColorClass: 'text-[var(--violet)]',
         borderClass: 'border-[var(--violet)]/30',
@@ -136,7 +129,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: ShieldAlert,
         eyebrowEn: 'Security Notice',
-        eyebrowNy: 'Chitetezo cha Akaunti',
         iconBoxClass: 'bg-amber-500/14 text-amber-600 dark:text-amber-400 border-amber-500/35',
         eyebrowColorClass: 'text-amber-700 dark:text-amber-400',
         borderClass: 'border-amber-500/40',
@@ -149,7 +141,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: UploadCloud,
         eyebrowEn: 'Release Live',
-        eyebrowNy: 'Nyimbo Yakwezedwa',
         iconBoxClass: isDarkSurface
           ? 'bg-[#c6ff3d]/15 text-[#c6ff3d] border-[#c6ff3d]/30'
           : 'bg-[#c6ff3d]/25 text-[#2a4900] border-[#2a4900]/20',
@@ -164,7 +155,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: AlertTriangle,
         eyebrowEn: 'Upload Interrupted',
-        eyebrowNy: 'Kukweza Kwalephereka',
         iconBoxClass: 'bg-[var(--danger)]/14 text-[var(--danger)] border-[var(--danger)]/35',
         eyebrowColorClass: 'text-[var(--danger)]',
         borderClass: 'border-[var(--danger)]/40',
@@ -177,7 +167,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: Wrench,
         eyebrowEn: 'Service Advisory',
-        eyebrowNy: 'Chidziwitso cha Ntchito',
         iconBoxClass: 'bg-amber-500/14 text-amber-600 dark:text-amber-400 border-amber-500/35',
         eyebrowColorClass: 'text-amber-700 dark:text-amber-400',
         borderClass: 'border-amber-500/40',
@@ -190,7 +179,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: Megaphone,
         eyebrowEn: 'Feature Update',
-        eyebrowNy: 'Zatsopano pa LOWERVIBE',
         iconBoxClass: 'bg-[#8b6eff]/18 text-[#c4b5fd] border-[#8b6eff]/35',
         eyebrowColorClass: 'text-[#c6ff3d]',
         borderClass: 'border-[#2f2d3c]',
@@ -207,7 +195,6 @@ function getBannerVisuals(type: NotificationType, isDarkSurface: boolean): Banne
       return {
         icon: Megaphone,
         eyebrowEn: type === 'withdrawal_status' ? 'Payout Update' : 'Announcement',
-        eyebrowNy: type === 'withdrawal_status' ? 'Za Malipiro' : 'Chidziwitso',
         iconBoxClass: isDarkSurface
           ? 'bg-[#c6ff3d]/15 text-[#c6ff3d] border-[#c6ff3d]/30'
           : 'bg-[var(--surface-2)] text-[var(--text)] border-[var(--border)]',
@@ -237,12 +224,11 @@ export const LowervibeBanner: React.FC<LowervibeBannerProps> = ({
   onNavigate,
 }) => {
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
   const isDarkSurface = tone === 'dark' || type === 'new_release' || type === 'new_feature';
   const visuals = getBannerVisuals(type, isDarkSurface);
   const Icon = visuals.icon;
   const isEssential = category ? category === 'essential' : visuals.isEssential;
-  const eyebrowText = isNy ? visuals.eyebrowNy : visuals.eyebrowEn;
+  const eyebrowText = visuals.eyebrowEn;
 
   const handleAction = () => {
     if (onAction) {

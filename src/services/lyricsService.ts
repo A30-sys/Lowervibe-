@@ -17,7 +17,6 @@ export interface ResolvedTrackLyrics {
   parsed: ParsedLyrics;
   source: LyricsSource;
   detectedLanguage?: string;
-  isChichewa?: boolean;
 }
 
 export interface BeatLyricsSyncResult {
@@ -25,7 +24,6 @@ export interface BeatLyricsSyncResult {
   beatStartSeconds: number;
   vocalStartSeconds: number;
   detectedLanguage: string;
-  isChichewa: boolean;
   bpm?: number;
   method: 'audio_beat_ai' | 'audio_beat_envelope';
 }
@@ -34,7 +32,6 @@ interface CachedLyricsEntry {
   rawLyrics: string;
   source: LyricsSource;
   detectedLanguage?: string;
-  isChichewa?: boolean;
   cachedAt: number;
 }
 
@@ -48,9 +45,6 @@ const LRCLIB_RATE_LIMIT_COOLDOWN_MS = 2 * 60 * 1000;
 let lrclibClientCooldownUntil = 0;
 const prefetchedTrackIds = new Set<string>();
 let prefetchQueue: Promise<void> = Promise.resolve();
-
-const CHICHEWA_CUES_REGEX =
-  /\b(ndikukonda|chikondi|chifukwa|mtima|moyo|wanga|zoona|palibe|bwera|amayi|mulungu|dziko|mtsikana|nyimbo|ndimakukonda|koma|iye|ine|ife|anthu|madzi|usiku|mawa|lero|chikhalidwe|ndikufuna|mwandilandira|zakuda|malawi|blantyre|lilongwe|nsanje|zomba|mzuzu|kodi|chiani|bwanji|zikomo|chonde|ndithu|mphavu|muli|tili|ndiwe|ndine|ndani|pali|kuno|uko|muno|ndi|kuti|kapena|mwina|ambiri|onse|zonse|panopa|tsopano|chaka|mwezi|tsiku)\b/i;
 
 const memoryCache = new Map<string, CachedLyricsEntry>();
 
@@ -144,7 +138,7 @@ function buildResult(
   trackId: string,
   rawLyrics: string,
   source: LyricsSource,
-  extra?: { detectedLanguage?: string; isChichewa?: boolean }
+  extra?: { detectedLanguage?: string }
 ): ResolvedTrackLyrics {
   const parsed = parseLrc(rawLyrics);
   if (!parsed.isSynced || parsed.lines.length === 0) {
@@ -161,26 +155,14 @@ function buildResult(
     parsed,
     source,
     detectedLanguage: extra?.detectedLanguage,
-    isChichewa: extra?.isChichewa,
   };
 }
 
-function detectLyricsLanguageFromText(lines: string[]): {
+function detectLyricsLanguageFromText(_lines: string[]): {
   detectedLanguage: string;
-  isChichewa: boolean;
 } {
-  const joined = lines.join(' ');
-  const isChichewa = CHICHEWA_CUES_REGEX.test(joined);
-  if (isChichewa) {
-    const hasEnglish = /\b(love|heart|baby|yeah|forever|tonight|life|time|music|feel|home|world)\b/i.test(joined);
-    return {
-      detectedLanguage: hasEnglish ? 'Chichewa & English' : 'Chichewa',
-      isChichewa: true,
-    };
-  }
   return {
     detectedLanguage: 'Original',
-    isChichewa: false,
   };
 }
 
@@ -283,7 +265,7 @@ function buildBinarySyncFrame(meta: Record<string, unknown>, audioBytes: ArrayBu
 
 /**
  * Detects where the beat & vocals start in the song and aligns the artist's
- * own written lyrics (including Chichewa) verbatim to exact [mm:ss.xx] timestamps.
+ * own written lyrics (in any language) verbatim to exact [mm:ss.xx] timestamps.
  * Never invents, rewrites, or modifies a single word of the artist's lyrics.
  */
 export async function syncArtistLyricsToBeat(params: {
@@ -313,7 +295,6 @@ export async function syncArtistLyricsToBeat(params: {
     beatStartSeconds: beatAnalysis.beatStartSeconds,
     vocalStartSeconds: beatAnalysis.vocalStartSeconds,
     detectedLanguage: langMeta.detectedLanguage,
-    isChichewa: langMeta.isChichewa,
     bpm: beatAnalysis.bpm,
     method: 'audio_beat_envelope',
   };
@@ -376,7 +357,6 @@ export async function syncArtistLyricsToBeat(params: {
       beatStartSeconds?: number;
       vocalStartSeconds?: number;
       detectedLanguage?: string;
-      isChichewa?: boolean;
       method?: 'audio_beat_ai' | 'audio_beat_envelope';
     };
 
@@ -392,7 +372,6 @@ export async function syncArtistLyricsToBeat(params: {
             ? json.vocalStartSeconds
             : beatAnalysis.vocalStartSeconds,
         detectedLanguage: json.detectedLanguage || langMeta.detectedLanguage,
-        isChichewa: Boolean(json.isChichewa || langMeta.isChichewa),
         bpm: beatAnalysis.bpm,
         method: json.method || 'audio_beat_ai',
       };
@@ -618,7 +597,6 @@ export function getInstantCachedTrackLyrics(track?: Track | null): ResolvedTrack
   if (cached && cached.source !== 'none' && cached.rawLyrics && parseLrc(cached.rawLyrics).isSynced) {
     return buildResult(track.id, cached.rawLyrics, cached.source, {
       detectedLanguage: cached.detectedLanguage,
-      isChichewa: cached.isChichewa,
     });
   }
 
@@ -643,7 +621,6 @@ async function resolveTrackLyricsInternal(
       if (cached.source !== 'none' && cached.rawLyrics && parseLrc(cached.rawLyrics).isSynced) {
         return buildResult(track.id, cached.rawLyrics, cached.source, {
           detectedLanguage: cached.detectedLanguage,
-          isChichewa: cached.isChichewa,
         });
       }
       if (!localParsed.hasLyrics) {
@@ -668,12 +645,10 @@ async function resolveTrackLyricsInternal(
             rawLyrics: synced.rawLyrics,
             source: 'beat_sync',
             detectedLanguage: synced.detectedLanguage,
-            isChichewa: synced.isChichewa,
             cachedAt: Date.now(),
           });
           return buildResult(track.id, synced.rawLyrics, 'beat_sync', {
             detectedLanguage: synced.detectedLanguage,
-            isChichewa: synced.isChichewa,
           });
         }
       } catch {
@@ -706,7 +681,7 @@ async function resolveTrackLyricsInternal(
     return localParsed.isSynced ? buildResult(track.id, localRaw, 'track') : buildResult(track.id, '', 'none');
   }
 
-  // If the artist/admin already provided untimed lyrics (Chichewa or any language),
+  // If the artist/admin already provided untimed lyrics (in any language),
   // sync their exact words to the audio beat timeline — never return unsynced plain lines.
   const artistWrittenLyrics = firestoreRaw || localRaw;
   if (artistWrittenLyrics && parseLrc(artistWrittenLyrics).hasLyrics) {
@@ -725,12 +700,10 @@ async function resolveTrackLyricsInternal(
             rawLyrics: synced.rawLyrics,
             source: 'beat_sync',
             detectedLanguage: synced.detectedLanguage,
-            isChichewa: synced.isChichewa,
             cachedAt: Date.now(),
           });
           return buildResult(track.id, synced.rawLyrics, 'beat_sync', {
             detectedLanguage: synced.detectedLanguage,
-            isChichewa: synced.isChichewa,
           });
         }
       } catch {

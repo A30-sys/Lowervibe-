@@ -418,8 +418,8 @@ async function main() {
       rawShareTitle.length <= 60
         ? rawShareTitle
         : `${safeTitle.slice(0, 24).trim()} by ${safeArtist.slice(0, 18).trim()} – LOWERVIBE`;
-    const genreLabel = String(track.genre || 'Independent African Music').trim();
-    const regionLabel = String(track.region || 'Malawi').trim();
+    const genreLabel = String(track.genre || 'Independent Music').trim();
+    const regionLabel = String(track.region || 'Global').trim();
     const rawDesc =
       typeof track.story === 'string' && track.story.trim()
         ? track.story.trim()
@@ -498,7 +498,7 @@ async function main() {
     const artistTracks = validTracks.filter((t) => t.artistId === artist.id);
     const locationLabel =
       [artist.city, artist.country].filter(Boolean).join(', ') ||
-      String(artist.location || 'Malawi');
+      String(artist.location || 'Global');
     const rawBio =
       typeof artist.bio === 'string' && artist.bio.trim()
         ? artist.bio.trim()
@@ -592,7 +592,7 @@ async function main() {
       }
     }
 
-    const genreLabel = String(album.genre || 'Independent African Music').trim();
+    const genreLabel = String(album.genre || 'Independent Music').trim();
     const rawDesc =
       typeof album.description === 'string' && album.description.trim()
         ? `${album.description.trim()} Stream "${safeTitle}" by ${safeArtist} (${orderedTracks.length} tracks) on LOWERVIBE.`
@@ -673,12 +673,12 @@ async function main() {
     chartsRawTitle.length <= 60 ? chartsRawTitle : 'Most Played & Trending Charts – LOWERVIBE';
   const chartsDesc = topTrack
     ? truncateSeoText(
-        `Explore ${validTracks.length} independent African songs on LOWERVIBE Charts. #1 right now: "${topTrack.title}" by ${
+        `Explore ${validTracks.length} independent songs worldwide on LOWERVIBE Charts. #1 right now: "${topTrack.title}" by ${
           topTrack.artistName || topArtist?.name || 'Independent Artist'
         }. Stream free.`,
         160
       )
-    : 'Explore the most played songs and fastest-trending African independent tracks on LOWERVIBE Media House.';
+    : 'Explore the most played songs and fastest-trending independent tracks worldwide on LOWERVIBE Media House.';
   const chartsImg = topTrack
     ? await resolveStaticShareImage(
         cfg,
@@ -802,7 +802,7 @@ async function main() {
     alternateName: ['LOWERVIBE', 'LOWERVIBE Music'],
     url: `${PRODUCTION_ORIGIN}/`,
     description:
-      'LOWERVIBE Media House is an independent African music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
+      'LOWERVIBE Media House is a global independent music streaming platform and digital engineering house founded by John Innocent George (brownjnr) in Nsanje Boma, TA Ngabu, Malawi.',
     logo: { '@type': 'ImageObject', url: logoUrl, width: 512, height: 512 },
     image: founderBannerUrl || logoUrl,
     email: 'lowervibe@gmail.com',
@@ -820,10 +820,10 @@ async function main() {
       '@type': 'ContactPoint',
       email: 'lowervibe@gmail.com',
       contactType: 'Bookings, Press & Creator Support',
-      areaServed: ['MW', 'AF', 'Worldwide'],
-      availableLanguage: ['English', 'Chichewa'],
+      areaServed: 'Worldwide',
+      availableLanguage: ['English'],
     },
-    areaServed: ['Malawi', 'Africa', 'Worldwide'],
+    areaServed: 'Worldwide',
     ...(founderSameAs.length > 0 ? { sameAs: founderSameAs } : {}),
   };
 
@@ -878,9 +878,9 @@ async function main() {
   writeRouteHtml('founder', founderHtml);
   writeRouteHtml('developer', founderHtml);
 
-  const aboutTitle = 'About LOWERVIBE Media House — Independent African Music';
+  const aboutTitle = 'About LOWERVIBE Media House — Global Independent Music';
   const aboutDesc =
-    'Learn about LOWERVIBE Media House headquartered in Nsanje Boma, TA Ngabu, Malawi, founded by John Innocent George (brownjnr) for independent African musicians.';
+    'Learn about LOWERVIBE Media House headquartered in Nsanje Boma, TA Ngabu, Malawi, founded by John Innocent George (brownjnr) for independent musicians and listeners worldwide.';
   const aboutHtml = buildInjectedHtml(templateHtml, {
     title: aboutTitle,
     description: aboutDesc,
@@ -890,7 +890,7 @@ async function main() {
     robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
     extraMeta: [
       `    <meta name="author" content="John Innocent George (brownjnr) — LOWERVIBE Media House" />`,
-      `    <meta name="keywords" content="LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, Malawi music platform, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School, independent African music" />`,
+      `    <meta name="keywords" content="LOWERVIBE Media House, About LOWERVIBE, John Innocent George, brownjnr, global independent music platform, Nsanje Boma, TA Ngabu, Chekerere Community Day Secondary School" />`,
     ],
     structuredData: {
       '@context': 'https://schema.org',
@@ -924,9 +924,9 @@ async function main() {
   });
   writeRouteHtml('about', aboutHtml);
 
-  const downloadTitle = 'Download LOWERVIBE V.2 APK — Offline African Music App';
+  const downloadTitle = 'Download LOWERVIBE V.2 APK — Offline Global Music App';
   const downloadDesc =
-    'Download the official LOWERVIBE V.2 Android APK for free. Stream Malawian and African music offline with synced lyrics and lock-screen controls.';
+    'Download the official LOWERVIBE V.2 Android APK for free. Stream independent music worldwide offline with synced lyrics and lock-screen controls.';
   const downloadHtml = buildInjectedHtml(templateHtml, {
     title: downloadTitle,
     description: downloadDesc,
@@ -935,7 +935,7 @@ async function main() {
     ogType: 'website',
     robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
     extraMeta: [
-      `    <meta name="keywords" content="Download LOWERVIBE APK, LOWERVIBE V.2 Android, Malawi music app, African music APK, offline music player, free music streaming Malawi" />`,
+      `    <meta name="keywords" content="Download LOWERVIBE APK, LOWERVIBE V.2 Android, global music app, independent music APK, offline music player, free music streaming worldwide" />`,
       `    <meta property="og:site_name" content="LOWERVIBE" />`,
       `    <meta name="application-name" content="LOWERVIBE V.2" />`,
       `    <meta name="mobile-web-app-capable" content="yes" />`,

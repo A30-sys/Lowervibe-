@@ -44,7 +44,6 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
   const { navigate } = useRouter();
   const { showToast } = useToast();
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [selectedTag, setSelectedTag] = useState('');
@@ -137,11 +136,11 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
                   </>
                 )}
                 <span className="tabular-nums">
-                  {formatNumber(artist.monthlyListeners || 0)} {isNy ? 'omvera pamwezi' : 'monthly listeners'}
+                  {formatNumber(artist.monthlyListeners || 0)} {'monthly listeners'}
                 </span>
                 <span>·</span>
                 <span className="tabular-nums">
-                  {formatNumber(artist.followersCount || 0)} {isNy ? 'otsatira' : 'followers'}
+                  {formatNumber(artist.followersCount || 0)} {'followers'}
                 </span>
               </div>
             </div>
@@ -166,11 +165,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
               toggleFollowArtist(artist.id);
               showToast(
                 isFollowing
-                  ? isNy
-                    ? `Mwasiya kutsatira ${safeName}`
-                    : `Unfollowed ${safeName}`
-                  : isNy
-                  ? `Mukutsatira ${safeName}`
+                  ? `Unfollowed ${safeName}`
                   : `Following ${safeName}`
               );
             }}
@@ -192,7 +187,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
             }}
             className="px-4 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] hover:border-[var(--border-strong)] cursor-pointer"
           >
-            {isNy ? 'Tsegulani tsamba la woimba' : 'Open artist page'}
+            {'Open artist page'}
           </button>
 
           <button
@@ -215,7 +210,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
               className="px-3.5 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-semibold text-[var(--text)] flex items-center gap-1.5 cursor-pointer ml-auto"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>{isNy ? 'Konzani' : 'Edit'}</span>
+              <span>{'Edit'}</span>
             </button>
           )}
         </div>
@@ -229,7 +224,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
                 setProfileSaveError(null);
                 if (!profileForm.name.trim()) {
                   setProfileSaveError(
-                    isNy ? 'Dzina la woimba silingakhale lopanda kanthu.' : 'Artist display name cannot be empty.'
+                    'Artist display name cannot be empty.'
                   );
                   return;
                 }
@@ -242,13 +237,13 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
                 setIsSavingProfile(false);
                 if (!res.success) {
                   const errText =
-                    res.error || (isNy ? 'Sitinathe kukonza mbiri ya woimba.' : 'Could not update artist profile.');
+                    res.error || ('Could not update artist profile.');
                   setProfileSaveError(errText);
                   showToast(errText);
                   return;
                 }
                 setIsEditingProfile(false);
-                showToast(isNy ? 'Mbiri ya woimba yakonzedwa' : 'Artist profile updated');
+                showToast('Artist profile updated');
               }}
               className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3"
             >
@@ -259,7 +254,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
               )}
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                  {isNy ? 'Dzina lowonekera' : 'Display name'}
+                  {'Display name'}
                 </label>
                 <input
                   type="text"
@@ -271,7 +266,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                  {isNy ? 'Mzinda / Dziko' : 'City / country'}
+                  {'City / country'}
                 </label>
                 <input
                   type="text"
@@ -282,7 +277,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-                  {isNy ? 'Mbiri ya Woimba' : 'Bio'}
+                  {'Bio'}
                 </label>
                 <textarea
                   rows={3}
@@ -317,12 +312,12 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
             <div className="p-4 sm:p-5 rounded-2xl bg-[var(--surface-2)]/65 border border-[var(--border)] space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold font-heading text-[var(--text)]">
-                  {isNy ? 'Mbiri ya Woimba' : 'Artist Bio'}
+                  {'Artist Bio'}
                 </h3>
                 <CatalogRuntimeBadge
                   variant="artist"
                   totalSeconds={sumTracksDurationSeconds(artistTracks)}
-                  label={isNy ? 'nyimbo' : 'music'}
+                  label={'music'}
                 />
               </div>
               <p className="text-[14px] text-[var(--text-dim)] leading-relaxed whitespace-pre-line">
@@ -335,7 +330,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  {isNy ? 'Mitundu & Ma Tag' : 'Sub-Genres & Mood Tags'}
+                  {'Sub-Genres & Mood Tags'}
                 </span>
                 {selectedTag && (
                   <button
@@ -346,7 +341,7 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
                     }}
                     className="text-[11px] font-bold text-[var(--accent-text)] hover:underline cursor-pointer"
                   >
-                    {isNy ? `Fufuzani "${selectedTag}" ponse →` : `Explore "${selectedTag}" on LOWERVIBE →`}
+                    {`Explore "${selectedTag}" on LOWERVIBE →`}
                   </button>
                 )}
               </div>
@@ -390,18 +385,14 @@ export const ArtistProfileModal: React.FC<ArtistProfileModalProps> = ({ artist, 
             <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
               <Music className="w-3.5 h-3.5" />
               <span>
-                {isNy ? 'Nyimbo' : 'Tracks'} ({visibleTracks.length})
+                {'Tracks'} ({visibleTracks.length})
               </span>
             </h3>
 
             {visibleTracks.length === 0 ? (
               <p className="text-sm text-[var(--text-muted)] py-4">
                 {selectedTag
-                  ? isNy
-                    ? `Palibe nyimbo zokhala ndi "${selectedTag}".`
-                    : `No tracks tagged "${selectedTag}".`
-                  : isNy
-                  ? 'Palibe nyimbo zotulutsidwa pakadali pano.'
+                  ? `No tracks tagged "${selectedTag}".`
                   : 'No songs released yet.'}
               </p>
             ) : (

@@ -25,13 +25,12 @@ export function buildLowervibeAutoPlaylists(options: {
 }): AutoPlaylistEntry[] {
   const {
     tracks,
-    selectedCountry = 'Malawi',
+    selectedCountry = 'Global',
     detectedCity,
     likedTrackIds = [],
     recentTrackIds = [],
     language = 'en',
   } = options;
-  const isNy = language === 'ny';
 
   const catalog = tracks.filter(
     (tr) =>
@@ -104,20 +103,12 @@ export function buildLowervibeAutoPlaylists(options: {
   // 1. Time-of-day vibe mix
   const sessionTitle =
     nowHour >= 5 && nowHour < 12
-      ? isNy
-        ? "Kuwala kwa M'mawa"
-        : 'LOWERVIBE Morning Pulse'
+      ? 'LOWERVIBE Morning Pulse'
       : nowHour >= 12 && nowHour < 18
-      ? isNy
-        ? 'Mzere wa Masana'
-        : 'LOWERVIBE Midday Flow'
-      : isNy
-      ? 'Nyimbo za Usiku'
+      ? 'LOWERVIBE Midday Flow'
       : 'LOWERVIBE Night Drive';
 
-  const sessionDesc = isNy
-    ? 'Mndandanda wodzipangira wokha kuchokera ku LOWERVIBE malinga ndi nthawi ya tsiku.'
-    : 'Automatically curated by LOWERVIBE to match the energy of this hour.';
+  const sessionDesc = 'Automatically curated by LOWERVIBE to match the energy of this hour.';
 
   const byScore = [...catalog].sort((a, b) => {
     const aBoost = (likedSet.has(a.id) ? 35 : 0) + (recentSet.has(a.id) ? 12 : 0);
@@ -129,10 +120,10 @@ export function buildLowervibeAutoPlaylists(options: {
     'moment',
     sessionTitle,
     sessionDesc,
-    isNy ? 'Zosankhidwa zokha · tsopano' : 'Auto-curated · Right now',
-    isNy ? 'Nthawi Yino' : 'Live Vibe',
+    'Auto-curated · Right now',
+    'Live Vibe',
     'Mixed',
-    selectedCountry || 'Africa',
+    selectedCountry || 'Global',
     byScore.slice(0, 14)
   );
   if (sessionEntry) results.push(sessionEntry);
@@ -147,12 +138,10 @@ export function buildLowervibeAutoPlaylists(options: {
     .slice(0, 12);
   const freshEntry = makeEntry(
     'fresh',
-    isNy ? 'Zatsopano pa LOWERVIBE' : 'Fresh Drops Radar',
-    isNy
-      ? 'Nyimbo zatsopano zomwe zangotulutsidwa kumene pa LOWERVIBE.'
-      : 'Automatically updated with the latest approved releases on LOWERVIBE.',
-    isNy ? 'Zangotuluka kumene' : 'Latest releases',
-    isNy ? 'Zatsopano' : 'Fresh',
+    'Fresh Drops Radar',
+    'Automatically updated with the latest approved releases on LOWERVIBE.',
+    'Latest releases',
+    'Fresh',
     'New Releases',
     'Africa',
     newest
@@ -162,19 +151,17 @@ export function buildLowervibeAutoPlaylists(options: {
   // 3. Location-aware mix (real GPS city or selected country)
   const locationLabel = detectedCity || (selectedCountry && selectedCountry !== 'Global' ? selectedCountry : '');
   if (locationLabel) {
-    const regionTarget = selectedCountry && selectedCountry !== 'Global' ? selectedCountry : 'Malawi';
+    const regionTarget = selectedCountry && selectedCountry !== 'Global' ? selectedCountry : 'Global';
     const localTracks = catalog
       .filter((t) => matchesLocationFilter(t.region, regionTarget))
       .sort((a, b) => (b.plays || 0) + (b.likes || 0) * 3 - ((a.plays || 0) + (a.likes || 0) * 3))
       .slice(0, 12);
     const localEntry = makeEntry(
       'local',
-      isNy ? `Zokonda ku ${locationLabel}` : `Sounds Around ${locationLabel}`,
-      isNy
-        ? `Nyimbo zotchuka zopangidwa m’derali ndi oimba a ku ${regionTarget}.`
-        : `Auto-built regional rotation highlighting standout voices for ${locationLabel}.`,
-      isNy ? `M’dera la ${locationLabel}` : `Local rotation · ${locationLabel}`,
-      isNy ? 'Dera Lanu' : 'Near You',
+      `Sounds Around ${locationLabel}`,
+      `Auto-built regional rotation highlighting standout voices for ${locationLabel}.`,
+      `Local rotation · ${locationLabel}`,
+      'Near You',
       'Regional',
       regionTarget,
       localTracks
@@ -188,12 +175,10 @@ export function buildLowervibeAutoPlaylists(options: {
     .slice(0, 15);
   const topEntry = makeEntry(
     'heavy-rotation',
-    isNy ? 'Zomwe Zimamveka Kwambiri' : 'LOWERVIBE Heavy Rotation',
-    isNy
-      ? 'Nyimbo zomwe anthu akusewera kwambiri pa LOWERVIBE tsopano.'
-      : 'The strongest replay rotation across the platform, refreshed automatically.',
-    isNy ? 'Zotchuka kwambiri' : 'Most replayed',
-    isNy ? 'Zotchuka' : 'Charts',
+    'LOWERVIBE Heavy Rotation',
+    'The strongest replay rotation across the platform, refreshed automatically.',
+    'Most replayed',
+    'Charts',
     'Trending',
     'Africa',
     topPlayed
@@ -222,11 +207,9 @@ export function buildLowervibeAutoPlaylists(options: {
     const slug = genreName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const genreEntry = makeEntry(
       `genre-${slug}`,
-      isNy ? `Mndandanda wa ${genreName}` : `${genreName} Essentials`,
-      isNy
-        ? `Nyimbo zapamwamba za ${genreName} zosonkhanitsidwa zokha ndi LOWERVIBE.`
-        : `Signature ${genreName} sessions selected automatically from the live catalog.`,
-      isNy ? `Mtundu wa ${genreName}` : `${genreName} mix`,
+      `${genreName} Essentials`,
+      `Signature ${genreName} sessions selected automatically from the live catalog.`,
+      `${genreName} mix`,
       genreName,
       genreName,
       'Africa',
@@ -241,12 +224,10 @@ export function buildLowervibeAutoPlaylists(options: {
     .slice(0, 12);
   const gemEntry = makeEntry(
     'hidden-gems',
-    isNy ? 'Nyenyezi Zotulukira' : 'Rising Voices Discovery',
-    isNy
-      ? 'Pezani oimba atsopano ndi nyimbo zomwe simunamve kale pa LOWERVIBE.'
-      : 'Automatically surfaces emerging independent voices waiting for your ears.',
-    isNy ? 'Oimba atsopano' : 'Emerging artists',
-    isNy ? 'Kuzindikira' : 'Discovery',
+    'Rising Voices Discovery',
+    'Automatically surfaces emerging independent voices waiting for your ears.',
+    'Emerging artists',
+    'Discovery',
     'Discovery',
     'Africa',
     gems

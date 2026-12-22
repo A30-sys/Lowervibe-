@@ -53,7 +53,6 @@ function rubberBandPull(rawDeltaY: number): number {
 
 export const PullToRefresh: React.FC<PullToRefreshProps> = ({ children, disabled = false }) => {
   const { language } = useLanguage();
-  const isNy = language === 'ny';
   const { syncWholePlatform, syncStage } = usePlatformSync();
 
   const [pullDistance, setPullDistance] = useState(0);
@@ -286,54 +285,46 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({ children, disabled
   const stageTitle = (() => {
     if (status === 'refreshing') {
       if (syncStage === 'connecting') {
-        return isNy ? 'Kulumikiza LOWERVIBE...' : 'Connecting & flushing...';
+        return 'Connecting & flushing...';
       }
       if (syncStage === 'warming') {
-        return isNy ? 'Kukonzekeretsa nyimbo...' : 'Warming artwork & feed...';
+        return 'Warming artwork & feed...';
       }
-      return isNy ? 'Kusintha pulatifomu...' : 'Syncing whole platform...';
+      return 'Syncing whole platform...';
     }
     if (status === 'done') {
       if (lastResultSummary?.offline) {
-        return isNy ? 'Nyimbo zosungidwa zakonzedwa' : 'Offline library refreshed';
+        return 'Offline library refreshed';
       }
-      return isNy ? 'Pulatifomu yakonzeka' : 'Platform warmed & synced';
+      return 'Platform warmed & synced';
     }
     if (status === 'ready') {
-      return isNy ? 'Lekani kuti mukonze' : 'Release to sync platform';
+      return 'Release to sync platform';
     }
-    return isNy ? 'Kokani pansi kuti mukonze' : 'Pull down to refresh';
+    return 'Pull down to refresh';
   })();
 
   const stageSub = (() => {
     if (status === 'refreshing') {
       if (syncStage === 'warming') {
-        return isNy
-          ? 'Zithunzi ndi mawu a nyimbo zikuikidwa'
-          : 'Pre-decoding covers & trending lyrics';
+        return 'Pre-decoding covers & trending lyrics';
       }
-      return isNy
-        ? 'Nyimbo, ojambula, mbiri ndi zatsopano'
-        : 'Catalog, profile, banners & library';
+      return 'Catalog, profile, banners & library';
     }
     if (status === 'done') {
       if (lastResultSummary?.offline) {
-        return isNy ? 'Mukugwiritsa ntchito cache ya chipangizo' : 'Ready from local cache';
+        return 'Ready from local cache';
       }
       const count = lastResultSummary?.trackCount ?? 0;
       if (count > 0) {
-        return isNy
-          ? 'Zonse zakonzedwa · nyimbo ikupitilira'
-          : 'Catalog synced · audio unbroken';
+        return 'Catalog synced · audio unbroken';
       }
-      return isNy ? 'Zonse zasinthidwa bwino' : 'Everything up to date';
+      return 'Everything up to date';
     }
     if (status === 'ready') {
-      return isNy
-        ? 'Idzakonza zonse ndi zithunzi'
-        : 'Syncs songs, profile & warms artwork';
+      return 'Syncs songs, profile & warms artwork';
     }
-    return isNy ? 'Nyimbo ikupitilira kusewera' : 'Audio keeps playing cleanly';
+    return 'Audio keeps playing cleanly';
   })();
 
   // Indicator rides smoothly inside the revealed top gap via compositor transform only

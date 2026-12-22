@@ -66,7 +66,6 @@ export const PwaInstallPrompt: React.FC = () => {
   const { language, t } = useLanguage();
   const { currentRoute } = useRouter();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const { isIOS, isInstalled, swUpdateReady, applyUpdate } = usePWAInstall();
 
@@ -318,9 +317,7 @@ export const PwaInstallPrompt: React.FC = () => {
           url: officialDownloadShareUrl,
         });
         showToast(
-          isNy
-            ? 'LOWERVIBE-v2.apk ikutsitsidwa — tsegulani kuti muike pa foni!'
-            : 'Downloading LOWERVIBE-v2.apk — open the file when complete to install!',
+          'Downloading LOWERVIBE-v2.apk — open the file when complete to install!',
           'success'
         );
       }
@@ -333,7 +330,7 @@ export const PwaInstallPrompt: React.FC = () => {
     } finally {
       setApkPreparing(false);
     }
-  }, [apkBlobUrl, apkInfo, isNy, officialDownloadShareUrl, showToast]);
+  }, [apkBlobUrl, apkInfo, officialDownloadShareUrl, showToast]);
 
   useEffect(() => {
     if (
@@ -450,9 +447,7 @@ export const PwaInstallPrompt: React.FC = () => {
       url: officialDownloadShareUrl,
     });
     showToast(
-      isNy
-        ? 'LOWERVIBE-v2.apk ikutsitsidwa — tsegulani kuti muike pa foni!'
-        : 'Downloading LOWERVIBE-v2.apk — open the file when complete to install!',
+      'Downloading LOWERVIBE-v2.apk — open the file when complete to install!',
       'success'
     );
   };
@@ -482,7 +477,7 @@ export const PwaInstallPrompt: React.FC = () => {
     if (copied) {
       setCopiedShareLink(true);
       window.setTimeout(() => setCopiedShareLink(false), 2200);
-      showToast(isNy ? 'Ulalo wa LOWERVIBE wakopedwa' : 'Official LOWERVIBE link copied!', 'success');
+      showToast('Official LOWERVIBE link copied!', 'success');
       void recordPlatformEvent({
         type: 'share',
         channel: 'copy_link',
@@ -497,9 +492,7 @@ export const PwaInstallPrompt: React.FC = () => {
   };
 
   const appShareHeadline = 'LOWERVIBE V.2 — African Independent Music';
-  const appShareBody = isNy
-    ? 'Tsitsani pulogalamu yeniyeni ya LOWERVIBE V.2 Android APK kapena mverani nyimbo pa ulalo wathu:'
-    : 'Stream independent African music & download the official LOWERVIBE V.2 Android APK:';
+  const appShareBody = 'Stream independent African music & download the official LOWERVIBE V.2 Android APK:';
 
   const handleShareButtonAction = async () => {
     triggerHaptic('tap');
@@ -544,7 +537,7 @@ export const PwaInstallPrompt: React.FC = () => {
       <div
         className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
         role="region"
-        aria-label={isNy ? 'Zosintha za pulogalamu ya LOWERVIBE' : 'LOWERVIBE app update available'}
+        aria-label={'LOWERVIBE app update available'}
       >
         <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[var(--surface)]/98 backdrop-blur-md border border-[var(--accent)]/60 shadow-[0_18px_46px_rgba(0,0,0,0.48)]">
           <button
@@ -566,14 +559,10 @@ export const PwaInstallPrompt: React.FC = () => {
             />
             <div className="min-w-0">
               <div className="text-xs sm:text-[13px] font-extrabold text-[var(--text)] font-heading truncate">
-                {isNy
-                  ? `Zosintha za LOWERVIBE v${remoteVersionName} zafika`
-                  : `LOWERVIBE v${remoteVersionName} update ready`}
+                {`LOWERVIBE v${remoteVersionName} update ready`}
               </div>
               <div className="text-[11px] text-[var(--text-muted)] truncate">
-                {isNy
-                  ? 'Muli ndi pulogalamu kale · Dinani kuti muwone & kuika zosintha'
-                  : 'App installed · Tap to preview & install the latest update'}
+                {'App installed · Tap to preview & install the latest update'}
               </div>
             </div>
           </button>
@@ -592,7 +581,7 @@ export const PwaInstallPrompt: React.FC = () => {
               className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 hover:brightness-95 active:scale-95 transition"
             >
               <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-              <span>{isNy ? 'Sinthani App' : 'Update App'}</span>
+              <span>{'Update App'}</span>
             </button>
             <button
               type="button"
@@ -630,7 +619,7 @@ export const PwaInstallPrompt: React.FC = () => {
         <div
           className="fixed top-[calc(env(safe-area-inset-top,0px)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-[560px] z-[65] lv-top-pop-down"
           role="region"
-          aria-label={isNy ? 'Tsitsani LOWERVIBE Android APK' : 'Download LOWERVIBE Android APK'}
+          aria-label={'Download LOWERVIBE Android APK'}
         >
           <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[var(--surface)]/[0.98] backdrop-blur-md border border-[var(--accent)]/45 shadow-[0_18px_46px_rgba(0,0,0,0.45)]">
             <button
@@ -656,9 +645,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   )}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] truncate">
-                  {isNy
-                    ? 'Pulogalamu yeniyeni ya Android · Offline, lyrics & nyimbo zapafoni'
-                    : 'Standalone Android app · Offline songs, lock-screen lyrics & controls'}
+                  {'Standalone Android app · Offline songs, lock-screen lyrics & controls'}
                 </div>
               </div>
             </button>
@@ -673,7 +660,7 @@ export const PwaInstallPrompt: React.FC = () => {
                 className="min-h-[44px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs hover:brightness-95 active:scale-95 transition"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{isNy ? 'Tengani APK' : 'Download APK'}</span>
+                <span>{'Download APK'}</span>
               </button>
 
               <button
@@ -713,7 +700,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-text)] font-bold inline-flex items-center gap-1">
                     <ShieldCheck className="w-3 h-3" />
                     <span>
-                      {isNy ? 'Fayilo Yeniyeni Yosainidwa' : 'Signed Official Android Package'}
+                      {'Signed Official Android Package'}
                     </span>
                   </span>
                   <h3 className="text-base font-bold text-[var(--text)] font-heading leading-tight">
@@ -733,35 +720,31 @@ export const PwaInstallPrompt: React.FC = () => {
             </div>
 
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              {isNy
-                ? 'Tsitsani fayilo yeniyeni ya LOWERVIBE V.2 APK pa foni yanu ya Android. Ikugwira ntchito popanda browser, imasunga nyimbo popanda intaneti, ndipo ili ndi lock-screen lyrics, Repeat, Play/Pause ndi Next m’chidziwitso.'
-                : 'Install the official standalone LOWERVIBE V.2 Android APK directly on your phone — works independently of any browser version with built-in offline playback, lock-screen synced lyrics, compact Repeat & Play/Pause notification controls, real location detection, and device song scanner.'}
+              {'Install the official standalone LOWERVIBE V.2 Android APK directly on your phone — works independently of any browser version with built-in offline playback, lock-screen synced lyrics, compact Repeat & Play/Pause notification controls, real location detection, and device song scanner.'}
             </p>
 
             <div className="grid grid-cols-2 gap-2 text-[11px] text-[var(--text)]">
               <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
                 <Headphones className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                <span>{isNy ? 'Nyimbo za Offline' : 'Offline Library & Bundle'}</span>
+                <span>{'Offline Library & Bundle'}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
                 <Bell className="w-4 h-4 text-[var(--violet)] shrink-0" />
-                <span>{isNy ? 'Repeat & Lockscreen' : 'Lock-Screen Controls'}</span>
+                <span>{'Lock-Screen Controls'}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>{isNy ? 'Google Sign-In Yosalala' : 'Verified Google Sign-In'}</span>
+                <span>{'Verified Google Sign-In'}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center gap-2">
                 <WifiOff className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
-                <span>{isNy ? 'Popanda Chrome App' : 'Standalone Android App'}</span>
+                <span>{'Standalone Android App'}</span>
               </div>
             </div>
 
             {isIOS && (
               <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[11px] text-[var(--text-muted)] leading-relaxed">
-                {isNy
-                  ? 'Fayilo ya .apk imapangidwira mafoni a Android okha. Tsegulani tsambali pa foni ya Android kuti mutsitse ndi kuika LOWERVIBE-v2.apk.'
-                  : 'Android .apk packages install on Android devices. Open this page on an Android phone or transfer LOWERVIBE-v2.apk to Android to install.'}
+                {'Android .apk packages install on Android devices. Open this page on an Android phone or transfer LOWERVIBE-v2.apk to Android to install.'}
               </div>
             )}
 
@@ -769,12 +752,10 @@ export const PwaInstallPrompt: React.FC = () => {
               <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200 leading-relaxed space-y-1.5">
                 <div className="font-bold flex items-center gap-1.5 text-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isNy ? 'Tsegulani mu Google Chrome' : 'Open in Chrome to download'}</span>
+                  <span>{'Open in Chrome to download'}</span>
                 </div>
                 <p>
-                  {isNy
-                    ? 'Ma browser a mkati mwa WhatsApp, Facebook kapena Instagram amakaniza kutsitsa mafayilo a .apk. Dinani madontho atatu (⋮) pamwamba ndikusankha "Open in Chrome" kapena koperani ulalo pansipa.'
-                    : 'In-app browsers (WhatsApp, Facebook, Instagram, TikTok) block APK downloads. Tap the menu (⋮) and choose "Open in Chrome" or copy the official link below.'}
+                  {'In-app browsers (WhatsApp, Facebook, Instagram, TikTok) block APK downloads. Tap the menu (⋮) and choose "Open in Chrome" or copy the official link below.'}
                 </p>
               </div>
             )}
@@ -793,7 +774,7 @@ export const PwaInstallPrompt: React.FC = () => {
               {apkPreparing && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-                    <span>{isNy ? 'Ikukonzekera phukusi la APK...' : 'Preparing verified APK package...'}</span>
+                    <span>{'Preparing verified APK package...'}</span>
                     <span>{apkPrepPercent}%</span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-black/25 overflow-hidden">
@@ -813,26 +794,20 @@ export const PwaInstallPrompt: React.FC = () => {
                     onClick={() => void assembleApkBlob(true)}
                     className="px-2.5 py-1 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-bold cursor-pointer shrink-0"
                   >
-                    {isNy ? 'Yesaninso' : 'Retry'}
+                    {'Retry'}
                   </button>
                 </div>
               )}
 
               <ol className="list-decimal pl-4 space-y-1 text-[var(--text-muted)] text-[11px]">
                 <li>
-                  {isNy
-                    ? 'Dinani batani la "Tsitsani LOWERVIBE-v2.apk" pansipa.'
-                    : 'Tap "Download LOWERVIBE-v2.apk" below to save the installer.'}
+                  {'Tap "Download LOWERVIBE-v2.apk" below to save the installer.'}
                 </li>
                 <li>
-                  {isNy
-                    ? 'Tsegulani fayilo ya LOWERVIBE-v2.apk kuchokera mu Downloads kapena zidziwitso.'
-                    : 'Open LOWERVIBE-v2.apk from your browser Downloads or notification bar.'}
+                  {'Open LOWERVIBE-v2.apk from your browser Downloads or notification bar.'}
                 </li>
                 <li>
-                  {isNy
-                    ? 'Dinani Install (lolani kamodzi "Install unknown apps" ngati Android ikufunsa).'
-                    : 'Tap Install (if prompted once, allow installs from this source) and launch LOWERVIBE.'}
+                  {'Tap Install (if prompted once, allow installs from this source) and launch LOWERVIBE.'}
                 </li>
               </ol>
 
@@ -845,9 +820,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   <span className="inline-flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {isNy
-                        ? 'Mukulandira uthenga wakuti "Package conflicts"?'
-                        : 'Seeing "App not installed / package conflicts"?'}
+                      {'Seeing "App not installed / package conflicts"?'}
                     </span>
                   </span>
                   <ChevronDown
@@ -859,14 +832,10 @@ export const PwaInstallPrompt: React.FC = () => {
                 {showConflictHelp && (
                   <div className="mt-1.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-[var(--text-muted)] leading-relaxed space-y-1">
                     <p className="text-[var(--text)] font-semibold">
-                      {isNy
-                        ? 'Chifukwa chake: Muli ndi LOWERVIBE yakale yomwe inasainidwa ndi key yakale.'
-                        : 'Why this happens: An earlier test build on your phone used a different signing key.'}
+                      {'Why this happens: An earlier test build on your phone used a different signing key.'}
                     </p>
                     <p>
-                      {isNy
-                        ? 'Chotsani (Uninstall) LOWERVIBE yakaleyo kamodzi yokha pa foni yanu, kenako tsegulaninso LOWERVIBE-v2.apk mu Downloads. Akaunti yanu ndi playlists zidzakhalabe mosatayika.'
-                        : 'Fix in 10 seconds: Uninstall the older LOWERVIBE icon once, then tap LOWERVIBE-v2.apk again in Chrome Downloads. Your cloud account, likes, and playlists remain safe.'}
+                      {'Fix in 10 seconds: Uninstall the older LOWERVIBE icon once, then tap LOWERVIBE-v2.apk again in Chrome Downloads. Your cloud account, likes, and playlists remain safe.'}
                     </p>
                   </div>
                 )}
@@ -877,7 +846,7 @@ export const PwaInstallPrompt: React.FC = () => {
             <div className="p-3 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-[var(--text)]">
-                  {isNy ? 'Ulalo Wovomerezeka wa LOWERVIBE' : 'Official Shareable App Link'}
+                  {'Official Shareable App Link'}
                 </span>
                 <span className="text-[10px] font-mono text-[var(--accent-text)]">lowervibemusic.web.app</span>
               </div>
@@ -895,7 +864,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   className="min-h-[38px] px-3 rounded-xl bg-[var(--surface)] hover:bg-[var(--bg)] border border-[var(--border-strong)] text-[11px] font-bold text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
                 >
                   {copiedShareLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedShareLink ? (isNy ? 'Wakopedwa' : 'Copied') : (isNy ? 'Koperani' : 'Copy')}</span>
+                  <span>{copiedShareLink ? ('Copied') : ('Copy')}</span>
                 </button>
               </div>
 
@@ -981,9 +950,7 @@ export const PwaInstallPrompt: React.FC = () => {
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>
-                    {isNy
-                      ? 'Tsitsani LOWERVIBE-v2.apk'
-                      : 'Download LOWERVIBE-v2.apk'}
+                    {'Download LOWERVIBE-v2.apk'}
                   </span>
                 </a>
               ) : apkInfo.available ? (
@@ -1000,9 +967,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   )}
                   <span>
                     {apkPreparing
-                      ? `${isNy ? 'Ikukonzekera' : 'Preparing'} ${apkPrepPercent}%`
-                      : isNy
-                      ? 'Tsitsani LOWERVIBE-v2.apk'
+                      ? `Preparing ${apkPrepPercent}%`
                       : 'Download LOWERVIBE-v2.apk'}
                   </span>
                 </button>
@@ -1013,7 +978,7 @@ export const PwaInstallPrompt: React.FC = () => {
                   className="flex-[1.5] py-3 px-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text)] text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer min-h-[46px]"
                 >
                   <RefreshCw className="w-4 h-4 shrink-0" />
-                  <span>{isNy ? 'Fufuzani APK' : 'Refresh APK Link'}</span>
+                  <span>{'Refresh APK Link'}</span>
                 </button>
               )}
             </div>
@@ -1022,9 +987,7 @@ export const PwaInstallPrompt: React.FC = () => {
               <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-400 flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
-                  {isNy
-                    ? 'Fayilo ya LOWERVIBE-v2.apk yakonzeka — dinani batani lalikulu kuti mutsitse.'
-                    : 'Signed LOWERVIBE-v2.apk verified and ready — tap Download above to save.'}
+                  {'Signed LOWERVIBE-v2.apk verified and ready — tap Download above to save.'}
                 </span>
               </div>
             )}

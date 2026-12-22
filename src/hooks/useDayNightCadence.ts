@@ -139,7 +139,6 @@ function isMorningEnergeticTrack(track: Track): boolean {
 }
 
 function buildDailyComebackSlots(params: {
-  isNy: boolean;
   firstName?: string;
   countryLabel?: string;
   morningLead?: Track;
@@ -150,7 +149,6 @@ function buildDailyComebackSlots(params: {
   playlistCount?: number;
 }): LockscreenCadenceSlot[] {
   const {
-    isNy,
     firstName,
     countryLabel,
     morningLead,
@@ -174,20 +172,10 @@ function buildDailyComebackSlots(params: {
       id: 'morning_wake',
       hour: 7,
       minute: 0,
-      title: isNy
-        ? greetingName
-          ? `M’mawa Wabwino, ${greetingName} · LOWERVIBE`
-          : 'M’mawa Wabwino pa LOWERVIBE'
-        : greetingName
+      title: greetingName
         ? `Good Morning, ${greetingName} · Start on LOWERVIBE`
         : 'Good Morning · Start on LOWERVIBE',
-      message: isNy
-        ? fHighlight
-          ? `${fHighlight} ndi nyimbo zatsopano zolimbikitsa m’mawa zikukuyembekezerani.`
-          : mHighlight
-          ? `Dzukani ndi ${mHighlight} ndi nyimbo zatsopano zolimbikitsa m’mawa wanu.`
-          : 'Nyimbo zatsopano zam’mawa zakukonzedwerani. Lowani mumvere tsopano!'
-        : fHighlight
+      message: fHighlight
         ? `${followedDrop!.artistName} has "${followedDrop!.title}" waiting — start your morning with fresh sound.`
         : mHighlight
         ? `Wake up to ${mHighlight} plus fresh morning releases waiting in your mix.`
@@ -199,14 +187,8 @@ function buildDailyComebackSlots(params: {
       id: 'launch_hours',
       hour: 10,
       minute: 0,
-      title: isNy
-        ? `Launch Hours${regionSuffix} · Nyimbo Zikukwera`
-        : `Launch Hours${regionSuffix} · Rising Now`,
-      message: isNy
-        ? tHighlight
-          ? `${tHighlight} ikukwera pa tchati. Bwererani mudzamvere ma albamu ndi mindandanda lero!`
-          : 'Maola a Launch Hours akuyenda — onani ma albamu ndi mindandanda yatsopano.'
-        : tHighlight
+      title: `Launch Hours${regionSuffix} · Rising Now`,
+      message: tHighlight
         ? `${tHighlight} is climbing today — come back and explore stacked collections & albums.`
         : 'Midday Launch Hours are live — explore stacked playlists and full album packs.',
       artworkUrl: (trendingLead || morningLead)?.coverArt,
@@ -216,20 +198,10 @@ function buildDailyComebackSlots(params: {
       id: 'afternoon_groove',
       hour: 14,
       minute: 30,
-      title: isNy
-        ? resumeLead
-          ? 'Pitilizani Nyimbo Yanu pa LOWERVIBE'
-          : 'Masana Abwino · Pitilizani Kumvera'
-        : resumeLead
+      title: resumeLead
         ? `Pick Up Where You Left Off${greetingName ? `, ${greetingName}` : ''}`
         : 'Afternoon Reset · Press Play Again',
-      message: isNy
-        ? rHighlight
-          ? `Nyimbo yanu ${rHighlight} ikukudikirirani — pitilizani kumvera kapena fufuzani zatsopano.`
-          : mHighlight
-          ? `Pumulani pang’ono ndi ${mHighlight} pamodzi ndi nyimbo zina pa LOWERVIBE.`
-          : 'Bwererani pa LOWERVIBE mumvere mindandanda ya masana ndi ma albamu atsopano.'
-        : rHighlight
+      message: rHighlight
         ? `Finish listening to ${rHighlight} or jump into ${playlistCount > 0 ? `${playlistCount} live collections` : 'fresh afternoon picks'}.`
         : mHighlight
         ? `Take a breather with ${mHighlight} and your afternoon discovery queue.`
@@ -241,12 +213,8 @@ function buildDailyComebackSlots(params: {
       id: 'evening_unwind',
       hour: 18,
       minute: 0,
-      title: isNy ? 'Madzulo Abwino · Zosonkhanitsa Zatsopano' : 'Evening Mix Ready on LOWERVIBE',
-      message: isNy
-        ? tHighlight
-          ? `Madzulo ano mverani ${tHighlight} ndi zosonkhanitsa za omvera anzathu.`
-          : 'Nyimbo zamadzulo ndi mindandanda yatsopano zikukuyembekezerani.'
-        : tHighlight
+      title: 'Evening Mix Ready on LOWERVIBE',
+      message: tHighlight
         ? `Catch ${tHighlight} and community collections before tonight’s Night Session.`
         : 'Evening playlists and fresh independent tracks are waiting for your commute home.',
       artworkUrl: (trendingLead || nightLead)?.coverArt,
@@ -256,12 +224,8 @@ function buildDailyComebackSlots(params: {
       id: 'night_session',
       hour: 20,
       minute: 30,
-      title: isNy ? 'Night Session · Nyimbo Zofewa za Usiku' : 'Night Session Synced · Wind Down',
-      message: isNy
-        ? nHighlight
-          ? `Usiku uno mverani ${nHighlight} — nyimbo zopumula mpaka m’mawa.`
-          : 'Night Session yakonzedwa ndi nyimbo zofewa za Afro-Soul ndi chill.'
-        : nHighlight
+      title: 'Night Session Synced · Wind Down',
+      message: nHighlight
         ? `Night Session is live with ${nHighlight} — relax until Morning Freshup at 05:00.`
         : 'Late-night chill, Afro-Soul, and ambient tracks are synced for tonight.',
       artworkUrl: (nightLead || trendingLead)?.coverArt,
@@ -276,7 +240,6 @@ export function useDayNightCadence() {
   const { language } = useLanguage();
   const { pushLocalNotification } = useNotifications();
   const { syncWholePlatform, isSyncing } = usePlatformSync();
-  const isNy = language === 'ny';
 
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [cadenceSeed, setCadenceSeed] = useState<number>(() => Date.now() % 999983);
@@ -397,7 +360,6 @@ export function useDayNightCadence() {
   const dailySlots = useMemo(() => {
     const firstName = (currentUser?.name || '').trim().split(/\s+/)[0] || undefined;
     return buildDailyComebackSlots({
-      isNy,
       firstName,
       countryLabel: selectedCountry,
       morningLead: morningFreshupTracks[0] || publicTracks[0],
@@ -411,7 +373,6 @@ export function useDayNightCadence() {
     albums,
     currentUser?.name,
     followedLatestTrack,
-    isNy,
     morningFreshupTracks,
     nightSessionTracks,
     playlists,
@@ -463,7 +424,7 @@ export function useDayNightCadence() {
         title: slot.title,
         message: slot.message,
         artworkUrl: slot.artworkUrl || publicTracks[0]?.coverArt,
-        actionLabel: isNy ? 'Mverani Tsopano' : 'Open & Play',
+        actionLabel: 'Open & Play',
         actionRoute: slot.actionRoute || '/',
         showBanner: options?.showBanner !== false,
         triggerDevicePush: true,
@@ -478,7 +439,7 @@ export function useDayNightCadence() {
 
       return true;
     },
-    [dailySlots, isNy, language, publicTracks, pushLocalNotification]
+    [dailySlots, language, publicTracks, pushLocalNotification]
   );
 
   const fireMorningWakeNotification = useCallback(

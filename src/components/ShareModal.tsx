@@ -111,7 +111,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const { currentUser } = useAuth();
   const { navigate } = useRouter();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const [activeTab, setActiveTab] = useState<'card' | 'socials' | 'embed'>('card');
   const [copiedLink, setCopiedLink] = useState(false);
@@ -289,11 +288,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const shareDescription = promoShare
     ? promoShare.caption
     : track
-    ? isNy
-      ? `Mverani "${displayTitle}" ya ${displayArtistName} pa LOWERVIBE`
-      : `Listen to "${displayTitle}" by ${displayArtistName} on LOWERVIBE`
-    : isNy
-    ? `Pezani ${displayTitle} ndikutsitsa nyimbo zawo pa LOWERVIBE`
+    ? `Listen to "${displayTitle}" by ${displayArtistName} on LOWERVIBE`
     : `Discover ${displayTitle} and stream their tracks on LOWERVIBE`;
 
   const shareUrl = promoShare
@@ -332,7 +327,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         url: shareUrl,
       });
     } else {
-      showToast(isNy ? 'Sitinathe kukopera ulalo' : 'Could not copy link');
+      showToast('Could not copy link');
     }
   };
 
@@ -351,7 +346,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         url: shortUrl,
       });
     } else {
-      showToast(isNy ? 'Sitinathe kukopera ulalo' : 'Could not copy link');
+      showToast('Could not copy link');
     }
   };
 
@@ -359,7 +354,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     const ok = await copyTextSafely(embedCode);
     if (ok) {
       setCopiedEmbed(true);
-      showToast(isNy ? 'Code ya HTML yakopedwa' : 'Embed snippet copied');
+      showToast('Embed snippet copied');
       window.setTimeout(() => setCopiedEmbed(false), 2200);
       void recordPlatformEvent({
         type: 'share',
@@ -399,18 +394,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const viralCaption = promoShare
     ? promoShare.caption
     : track
-    ? isNy
-      ? `Nyimbo yatsopano pa LOWERVIBE! Mverani "${displayTitle}" ya ${displayArtistName} kwaulere tsopano: ${shortUrl} #LOWERVIBE #MalawiMusic #AfricanMusic`
-      : `Out now on LOWERVIBE! Stream "${displayTitle}" by ${displayArtistName} free on any phone: ${shortUrl} #LOWERVIBE #MalawiMusic #AfroPop`
-    : isNy
-    ? `Tsatirani ${displayTitle} pa LOWERVIBE ndikumvera nyimbo zawo zonse kwaulere: ${shortUrl} #LOWERVIBE #MalawiMusic`
+    ? `Out now on LOWERVIBE! Stream "${displayTitle}" by ${displayArtistName} free on any phone: ${shortUrl} #LOWERVIBE #MalawiMusic #AfroPop`
     : `Discover ${displayTitle} on LOWERVIBE — stream their latest tracks free: ${shortUrl} #LOWERVIBE #MalawiMusic`;
 
   const handleCopyCaption = async () => {
     const ok = await copyTextSafely(viralCaption);
     if (ok) {
       setCopiedCaption(true);
-      showToast(isNy ? 'Mau otsatsa akopedwa' : 'Promo caption copied');
+      showToast('Promo caption copied');
       window.setTimeout(() => setCopiedCaption(false), 2200);
       void recordPlatformEvent({
         type: 'share',
@@ -442,15 +433,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         ? promoShare.subtitle
         : track
         ? `${displayArtistName}${track.genre ? ` · ${translateGenreCategory(track.genre, language)}` : ''}`
-        : `${artist!.country || artist!.location || 'Malawi'} · Verified Artist`,
+        : `${artist!.country || artist!.location || 'Global'} · Verified Artist`,
       eyebrow: promoShare
         ? promoShare.eyebrow
         : track
-        ? isNy
-          ? 'Nyimbo Yoyenera Kumvera'
-          : 'Now Streaming'
-        : isNy
-        ? 'Woimba wa LOWERVIBE'
+        ? 'Now Streaming'
         : 'Artist Spotlight',
       artworkUrl: serverPreview?.coverEndpointUrl || previewImage,
       shortUrl,
@@ -509,15 +496,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <Share2 className="w-5 h-5 text-[var(--accent-text)]" />
             <h3 className="text-base font-bold text-[var(--text)] font-heading">
               {isPromoShare
-                ? isNy
-                  ? 'Gawani Tchati & Kutsatsa'
-                  : 'Share Chart & Promo'
+                ? 'Share Chart & Promo'
                 : isTrackShare
-                ? isNy
-                  ? 'Gawani nyimbo'
-                  : 'Share song'
-                : isNy
-                ? 'Gawani woimba'
+                ? 'Share song'
                 : 'Share artist'}
             </h3>
           </div>
@@ -533,9 +514,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         <div className="flex border-b border-[var(--border)] bg-[var(--surface-2)]">
           {[
-            { id: 'card', label: isNy ? 'Chithunzi' : 'Preview card' },
-            { id: 'socials', label: isNy ? 'Maulalo odalirika' : 'Trusted links' },
-            { id: 'embed', label: isNy ? 'Ikani patsamba' : 'Embed' },
+            { id: 'card', label: 'Preview card' },
+            { id: 'socials', label: 'Trusted links' },
+            { id: 'embed', label: 'Embed' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -561,13 +542,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <div className="font-bold text-amber-400">
-                      {isNy ? 'Nyimbo ikali m\'zolembedwa (Draft)' : 'Draft Track Preview'}
+                      {'Draft Track Preview'}
                     </div>
                     <p className="text-[var(--text-muted)] text-[11px] leading-relaxed">
                       {isOwnerOfTrack
-                        ? isNy
-                          ? 'Inu ngati mwini nyimbo mukuona chithunzi ndi dzina lenileni tsopano, koma falitsani nyimboyi mu Studio kuti aliyense atsegule link.'
-                          : 'You see the real artwork, title, and artist preview as the owner. Publish this track in Studio so listeners opening this link can stream it.'
+                        ? 'You see the real artwork, title, and artist preview as the owner. Publish this track in Studio so listeners opening this link can stream it.'
                         : 'This track is still a draft and cannot be streamed publicly yet.'}
                     </p>
                   </div>
@@ -579,15 +558,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-text)] inline-flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>{isNy ? 'Ulalo Wovomerezeka wa LOWERVIBE' : 'Official LOWERVIBE Preview'}</span>
+                    <span>{'Official LOWERVIBE Preview'}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10.5px] font-mono text-[var(--text-muted)]">
                     {isVerifyingPreview ? (
-                      <span>{isNy ? 'Ikutsimikizira...' : 'Verifying OG...'}</span>
+                      <span>{'Verifying OG...'}</span>
                     ) : serverPreview?.found ? (
                       <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
                         <CheckCircle2 className="w-3 h-3" />
-                        <span>{isNy ? 'Chithunzi chatsimikizidwa' : 'OG Card Verified'}</span>
+                        <span>{'OG Card Verified'}</span>
                       </span>
                     ) : (
                       <span>
@@ -641,7 +620,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     className="inline-flex items-center gap-1 font-bold text-[var(--accent-text)] hover:underline shrink-0 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>{isNy ? 'Onani tsamba' : 'Open page'}</span>
+                    <span>{'Open page'}</span>
                   </button>
                 </div>
               </div>
@@ -656,8 +635,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   <span>
                     {copiedShortLink
                       ? t('link_copied')
-                      : isNy
-                      ? 'Koperani ulalo wachidule'
                       : 'Copy share link'}
                   </span>
                 </button>
@@ -675,7 +652,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               <div className="pt-3 border-t border-[var(--border)] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-[var(--text)]">
-                    {isNy ? 'Chithunzi & Mau Otsatsa (Zaulere)' : 'Free Social Promo Kit'}
+                    {'Free Social Promo Kit'}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">
                     WhatsApp · TikTok · Facebook
@@ -701,8 +678,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     <span>
                       {exportingCard === 'story'
                         ? '...'
-                        : isNy
-                        ? 'Status / Story (9:16)'
                         : 'Story / Status (9:16)'}
                     </span>
                   </button>
@@ -715,7 +690,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   <span className="text-[11px] text-[var(--text-muted)] truncate">{viralCaption}</span>
                   <span className="text-[11px] font-bold text-[var(--accent-text)] shrink-0 inline-flex items-center gap-1">
                     {copiedCaption ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedCaption ? (isNy ? 'Wakopedwa' : 'Copied') : (isNy ? 'Koperani mau' : 'Copy caption')}</span>
+                    <span>{copiedCaption ? ('Copied') : ('Copy caption')}</span>
                   </span>
                 </button>
               </div>
@@ -726,9 +701,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-dim)] mb-1.5">
-                  {isNy
-                    ? 'Ulalo wachidule wodalirika'
-                    : isPromoShare
+                  {isPromoShare
                     ? 'Short promo link (opens straight to chart)'
                     : `Short direct link (opens straight to ${isTrackShare ? 'song' : 'artist'})`}
                 </label>
@@ -745,14 +718,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     className="px-3.5 py-2.5 bg-[var(--accent)] text-[var(--accent-contrast)] rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedShortLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedShortLink ? (isNy ? 'Wakopedwa' : 'Copied') : (isNy ? 'Koperani' : 'Copy')}</span>
+                    <span>{copiedShortLink ? ('Copied') : ('Copy')}</span>
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-dim)] mb-1.5">
-                  {isNy ? 'Ulalo wovomerezeka wathunthu' : 'Canonical trusted URL'}
+                  {'Canonical trusted URL'}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -767,14 +740,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     className="px-3.5 py-2.5 bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedLink ? (isNy ? 'Wakopedwa' : 'Copied') : (isNy ? 'Koperani' : 'Copy')}</span>
+                    <span>{copiedLink ? ('Copied') : ('Copy')}</span>
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--text-dim)] mb-2">
-                  {isNy ? 'Gawani m\'mapulogalamu' : 'Share to apps'}
+                  {'Share to apps'}
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <a
@@ -861,9 +834,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           {activeTab === 'embed' && (
             <div className="space-y-4">
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                {isNy
-                  ? 'Koperani code iyi ya HTML kuti muike nyimbo kapena tchati cha LOWERVIBE pa tsamba lanu.'
-                  : 'Copy this HTML snippet to embed this verified LOWERVIBE link on your website or blog.'}
+                {'Copy this HTML snippet to embed this verified LOWERVIBE link on your website or blog.'}
               </p>
               <div className="relative">
                 <textarea
@@ -878,7 +849,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   className="mt-2 px-3.5 py-2 bg-[var(--surface-2)] hover:bg-[var(--bg)] text-[var(--text)] border border-[var(--border)] rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedEmbed ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Code2 className="w-3.5 h-3.5" />}
-                  <span>{copiedEmbed ? (isNy ? 'Wakopedwa' : 'Copied') : (isNy ? 'Koperani HTML' : 'Copy HTML')}</span>
+                  <span>{copiedEmbed ? ('Copied') : ('Copy HTML')}</span>
                 </button>
               </div>
             </div>

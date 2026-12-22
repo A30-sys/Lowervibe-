@@ -54,7 +54,6 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
   onRetryLyrics,
 }) => {
   const { language, t } = useLanguage();
-  const isNy = language === 'ny';
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -371,9 +370,7 @@ export const SyncedLyricsStage: React.FC<SyncedLyricsStageProps> = ({
               {t('no_lyrics_yet', 'Lyrics not added yet.')}
             </p>
             <p className="text-xs text-[#0A0B0A]/75 max-w-xs mx-auto leading-relaxed">
-              {isNy
-                ? 'Mawu enieni ogwirizana ndi nyimboyi akaikidwa ndi woimba kapena kutsimikiziridwa, adzaonekera apa.'
-                : 'Only verified time-synced lyrics appear here automatically when available.'}
+              {'Only verified time-synced lyrics appear here automatically when available.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button

@@ -121,7 +121,6 @@ export const FullscreenPlayerModal: React.FC = () => {
   const { language, t } = useLanguage();
   const { navigate } = useRouter();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const activeTab = fullscreenPlayerTab;
   const setActiveTab = setFullscreenPlayerTab;
@@ -604,9 +603,7 @@ export const FullscreenPlayerModal: React.FC = () => {
 
   const handleWhatsAppShare = () => {
     const shareUrl = getShortTrackShareUrl(currentTrack.id);
-    const text = isNy
-      ? `Mverani "${currentTrack.title}" ya ${currentTrack.artistName} pa LOWERVIBE: ${shareUrl}`
-      : `Listen to "${currentTrack.title}" by ${currentTrack.artistName} on LOWERVIBE: ${shareUrl}`;
+    const text = `Listen to "${currentTrack.title}" by ${currentTrack.artistName} on LOWERVIBE: ${shareUrl}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.location.href = waUrl;
   };
@@ -623,7 +620,7 @@ export const FullscreenPlayerModal: React.FC = () => {
       content: commentText.trim(),
     });
     setCommentText('');
-    showToast(isNy ? 'Ndemanga yawonjezedwa' : 'Comment added');
+    showToast('Comment added');
   };
 
   const isTrackOwnerOrAdmin = Boolean(
@@ -658,24 +655,18 @@ export const FullscreenPlayerModal: React.FC = () => {
   };
 
   const tabs: { id: 'playing' | 'lyrics' | 'queue' | 'comments'; label: string }[] = [
-    { id: 'playing', label: isNy ? 'Ikulira' : 'Playing' },
+    { id: 'playing', label: 'Playing' },
     { id: 'lyrics', label: t('lyrics') },
     {
       id: 'queue',
       label:
         queue.length > 0 && queuePlaybackSeconds > 0
-          ? isNy
-            ? `Mndandanda · ${formatQueueDuration(queuePlaybackSeconds)}`
-            : `Queue · ${formatQueueDuration(queuePlaybackSeconds)}`
-          : isNy
-          ? 'Mndandanda'
+          ? `Queue · ${formatQueueDuration(queuePlaybackSeconds)}`
           : 'Queue',
     },
     {
       id: 'comments',
-      label: isNy
-        ? `Ndemanga (${visibleComments.length})`
-        : `Comments (${visibleComments.length})`,
+      label: `Comments (${visibleComments.length})`,
     },
   ];
 
@@ -720,19 +711,17 @@ export const FullscreenPlayerModal: React.FC = () => {
   const qualityOptions: { id: AudioQualityPreference; label: string; desc: string }[] = [
     {
       id: 'auto',
-      label: isNy ? 'Yokha (Auto)' : 'Auto',
-      desc: isNy
-        ? `Imasintha · ${effectiveAudioQuality === 'saver' ? '96 kbps' : '320 kbps'}`
-        : `Adapts 96–320 kbps (${effectiveAudioQuality === 'saver' ? '96 kbps' : '320 kbps'} now)`,
+      label: 'Auto',
+      desc: `Adapts 96–320 kbps (${effectiveAudioQuality === 'saver' ? '96 kbps' : '320 kbps'} now)`,
     },
-    { id: 'saver', label: isNy ? 'Sungani Deta · 96 kbps' : 'Data Saver · 96 kbps', desc: '~0.6 MB/min' },
-    { id: 'high', label: isNy ? 'Wapamwamba · 320 kbps' : 'High · 320 kbps', desc: '~1.8 MB/min' },
+    { id: 'saver', label: 'Data Saver · 96 kbps', desc: '~0.6 MB/min' },
+    { id: 'high', label: 'High · 320 kbps', desc: '~1.8 MB/min' },
     ...(losslessAvailable
       ? [
           {
             id: 'lossless' as const,
-            label: isNy ? 'Lossless (Woyamba)' : 'Lossless',
-            desc: isNy ? '~6.5 MB/min · Fayilo yoyambirira' : '~6.5 MB/min · Original file',
+            label: 'Lossless',
+            desc: '~6.5 MB/min · Original file',
           },
         ]
       : []),
@@ -809,7 +798,7 @@ export const FullscreenPlayerModal: React.FC = () => {
               data-sheet-pull-handle="true"
               onClick={() => requestClose(false)}
               aria-label={t('close_player', 'Minimize player')}
-              title={isNy ? 'Kokani pansi kapena dinani' : 'Pull down or click to minimize'}
+              title={'Pull down or click to minimize'}
               className="lv-no-press px-10 py-2 rounded-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF3D]"
             >
               <span
@@ -829,7 +818,7 @@ export const FullscreenPlayerModal: React.FC = () => {
               type="button"
               onClick={() => requestClose(false)}
               className="rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
-              title={isNy ? 'Chepetsani choleretsa' : 'Minimize player'}
+              title={'Minimize player'}
               aria-label={t('close_player')}
             >
               <ChevronDown className="w-5 h-5" />
@@ -896,9 +885,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                 if (isArtDragging) handleArtworkMouseUp();
               }}
               aria-label={
-                isNy
-                  ? 'Chithunzi cha nyimbo — kwezani kumanzere kapena kumanja kuona ndi kusintha nyimbo'
-                  : 'Album artwork — swipe left or right to preview and switch tracks'
+                'Album artwork — swipe left or right to preview and switch tracks'
               }
             >
               <div className="relative w-64 h-64 sm:w-80 sm:h-80 mx-auto">
@@ -928,7 +915,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                     <div className="absolute inset-x-0 bottom-0 z-20 p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
                       <p className="text-[11px] font-semibold text-[#C6FF3D] flex items-center gap-1.5">
                         <SkipBack className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isNy ? "Yam'mbuyo" : 'Previous'}</span>
+                        <span>{'Previous'}</span>
                       </p>
                       <p className="text-sm font-bold text-white truncate mt-0.5">
                         {prevTrackCandidate.title}
@@ -1008,7 +995,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                     <div className="absolute inset-x-0 bottom-0 z-20 p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent">
                       <p className="text-[11px] font-semibold text-[#C6FF3D] flex items-center gap-1.5">
                         <SkipForward className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isNy ? 'Yotsatira' : 'Up Next'}</span>
+                        <span>{'Up Next'}</span>
                       </p>
                       <p className="text-sm font-bold text-white truncate mt-0.5">
                         {nextTrackCandidate.title}
@@ -1232,8 +1219,8 @@ export const FullscreenPlayerModal: React.FC = () => {
                     ? 'ring-4 ring-[#C6FF3D]/25 shadow-[0_0_32px_rgba(198,255,61,0.38)]'
                     : 'shadow-xl'
                 }`}
-                title={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
-                aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
+                title={isBuffering ? ('Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
+                aria-label={isBuffering ? ('Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
               >
                 {isBuffering ? (
                   <>
@@ -1293,7 +1280,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   type="button"
                   onClick={toggleMute}
                   className="text-white/70 hover:text-white cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
-                  aria-label={isMuted ? (isNy ? 'Yatsani phokoso' : 'Unmute') : (isNy ? 'Zimitsani phokoso' : 'Mute')}
+                  aria-label={isMuted ? ('Unmute') : ('Mute')}
                 >
                   {isMuted || volume === 0 ? (
                     <VolumeX className="w-4 h-4 text-[#FF5C6C]" />
@@ -1309,7 +1296,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   value={isMuted ? 0 : volume}
                   onChange={(e) => setVolume(parseFloat(e.target.value))}
                   className="flex-1 h-1.5 rounded-full bg-white/15 accent-[#7C5CFF] cursor-pointer"
-                  aria-label={isNy ? 'Phokoso' : 'Volume'}
+                  aria-label={'Volume'}
                 />
               </div>
 
@@ -1358,12 +1345,12 @@ export const FullscreenPlayerModal: React.FC = () => {
                   <SlidersHorizontal className="w-4 h-4 shrink-0" />
                   <span className="tabular-nums">
                     {effectiveAudioQuality === 'saver'
-                      ? isNy ? 'Sungani Deta · 96k' : 'Data Saver · 96k'
+                      ? 'Data Saver · 96k'
                       : effectiveAudioQuality === 'lossless'
                       ? 'Lossless'
                       : audioQuality === 'auto'
-                      ? isNy ? 'Yokha · 320k' : 'Auto · 320k'
-                      : isNy ? 'Wapamwamba · 320k' : 'High · 320k'}
+                      ? 'Auto · 320k'
+                      : 'High · 320k'}
                   </span>
                 </button>
 
@@ -1371,7 +1358,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   type="button"
                   onClick={handleWhatsAppShare}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold bg-white/10 border border-white/10 text-white/80 hover:text-white transition cursor-pointer min-h-[44px]"
-                  title={isNy ? 'Gawani pa WhatsApp' : 'Share on WhatsApp'}
+                  title={'Share on WhatsApp'}
                 >
                   <MessageCircle className="w-4 h-4 text-[#C6FF3D]" />
                   <span>WhatsApp</span>
@@ -1382,10 +1369,10 @@ export const FullscreenPlayerModal: React.FC = () => {
                     type="button"
                     onClick={() => {
                       downloadTrack(currentTrack);
-                      showToast(isNy ? 'Ikusunga kuti muzimvera popanda intaneti' : 'Saving for offline playback');
+                      showToast('Saving for offline playback');
                     }}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold bg-white/10 border border-white/10 text-white/80 hover:text-white transition cursor-pointer min-h-[44px]"
-                    title={isNy ? 'Sungani popanda intaneti' : 'Save offline'}
+                    title={'Save offline'}
                   >
                     <Download className="w-4 h-4" />
                     <span>{t('save')}</span>
@@ -1420,7 +1407,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                 <div className="p-3.5 rounded-2xl bg-[#131513] border border-white/15 space-y-2.5 animate-slideUp">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-white">
-                      {isNy ? 'Imitsani nyimbo yokha' : 'Stop audio automatically'}
+                      {'Stop audio automatically'}
                     </span>
                     {(sleepTimerRemainingSeconds !== null || sleepAtEndOfTrack) && (
                       <button
@@ -1428,11 +1415,11 @@ export const FullscreenPlayerModal: React.FC = () => {
                         onClick={() => {
                           cancelSleepTimer();
                           setOpenDrawer(null);
-                          showToast(isNy ? 'Nthawi yoimitsa yazimitsidwa' : 'Sleep timer turned off');
+                          showToast('Sleep timer turned off');
                         }}
                         className="text-xs font-semibold text-[#FF5C6C] cursor-pointer"
                       >
-                        {isNy ? 'Zimitsani' : 'Turn off'}
+                        {'Turn off'}
                       </button>
                     )}
                   </div>
@@ -1445,9 +1432,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                           setSleepTimer(mins);
                           setOpenDrawer(null);
                           showToast(
-                            isNy
-                              ? `Nyimbo iima pakatha mphindi ${mins}`
-                              : `Sleep timer set for ${mins} min`
+                            `Sleep timer set for ${mins} min`
                           );
                         }}
                         className={`py-2 rounded-xl text-xs font-mono font-bold cursor-pointer min-h-[44px] ${
@@ -1465,7 +1450,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                         setSleepAtEndOfTrack(true);
                         setOpenDrawer(null);
                         showToast(
-                          isNy ? 'Nyimbo iima ikatha iyi' : 'Playback will stop after this song'
+                          'Playback will stop after this song'
                         );
                       }}
                       className={`col-span-2 py-2 rounded-xl text-xs font-semibold cursor-pointer min-h-[44px] ${
@@ -1483,7 +1468,7 @@ export const FullscreenPlayerModal: React.FC = () => {
               {openDrawer === 'speed' && (
                 <div className="p-3.5 rounded-2xl bg-[#131513] border border-white/15 space-y-2.5 animate-slideUp">
                   <span className="text-xs font-bold text-white block">
-                    {isNy ? 'Liwiro la nyimbo' : 'Playback speed'}
+                    {'Playback speed'}
                   </span>
                   <div className="grid grid-cols-4 gap-2">
                     {[0.85, 1, 1.25, 1.5].map((rate) => (
@@ -1524,8 +1509,8 @@ export const FullscreenPlayerModal: React.FC = () => {
                       setAudioQuality(nextMode);
                       showToast(
                         nextMode === 'saver'
-                          ? isNy ? 'Kusunga Deta (96 kbps) kwayatsidwa' : 'Data Saver enabled (96 kbps)'
-                          : isNy ? 'Kusunga Deta kwazimitsidwa (Yokha)' : 'Data Saver turned off (Auto)'
+                          ? 'Data Saver enabled (96 kbps)'
+                          : 'Data Saver turned off (Auto)'
                       );
                     }}
                     aria-pressed={effectiveAudioQuality === 'saver'}
@@ -1537,7 +1522,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   >
                     <span>{t('data_saver_toggle', 'Mobile Data Saver (96 kbps)')}</span>
                     <span className="font-mono text-[11px] uppercase">
-                      {effectiveAudioQuality === 'saver' ? (isNy ? 'Yayatsidwa' : 'On') : (isNy ? 'Yazimitsidwa' : 'Off')}
+                      {effectiveAudioQuality === 'saver' ? ('On') : ('Off')}
                     </span>
                   </button>
 
@@ -1617,7 +1602,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   type="button"
                   onClick={() => handleToggleExpandColumn('lyrics')}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-black/5 hover:bg-black/10 text-xs font-semibold text-[#000000] transition cursor-pointer min-h-[38px]"
-                  title={expandedColumn === 'lyrics' ? (isNy ? 'Chepetsani' : 'Shrink column') : (isNy ? 'Kuzani' : 'Grow column')}
+                  title={expandedColumn === 'lyrics' ? ('Shrink column') : ('Grow column')}
                   aria-label={expandedColumn === 'lyrics' ? 'Shrink lyrics column' : 'Grow lyrics column'}
                 >
                   {expandedColumn === 'lyrics' ? (
@@ -1669,7 +1654,7 @@ export const FullscreenPlayerModal: React.FC = () => {
             <div className="p-3 rounded-2xl bg-white/5 border border-white/10 space-y-2 shrink-0">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-white">
-                  {isNy ? 'Kusakaniza pakati pa nyimbo' : 'Crossfade'}
+                  {'Crossfade'}
                 </span>
                 <span className="font-mono font-bold text-[#C6FF3D]">
                   {crossfadeSeconds === 0 ? t('timer_off') : `${crossfadeSeconds}s`}
@@ -1683,12 +1668,10 @@ export const FullscreenPlayerModal: React.FC = () => {
                 value={crossfadeSeconds}
                 onChange={(e) => setCrossfadeSeconds(Number(e.target.value))}
                 className="w-full h-1.5 rounded-full bg-white/15 accent-[#C6FF3D] cursor-pointer"
-                aria-label={isNy ? 'Masekondi okonza kusakaniza' : 'Crossfade duration in seconds'}
+                aria-label={'Crossfade duration in seconds'}
               />
               <p className="text-[11px] text-white/60">
-                {isNy
-                  ? 'Nyimbo za m\'chimbale chimodzi zimalira mosaduka.'
-                  : 'Tracks from the same release always play gapless.'}
+                {'Tracks from the same release always play gapless.'}
               </p>
             </div>
 
@@ -1721,14 +1704,14 @@ export const FullscreenPlayerModal: React.FC = () => {
                     onClick={clearQueue}
                     className="text-xs font-semibold text-white/65 hover:text-white cursor-pointer"
                   >
-                    {isNy ? 'Fufutani mndandanda' : 'Clear queue'}
+                    {'Clear queue'}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => handleToggleExpandColumn('queue')}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] transition cursor-pointer min-h-[36px]"
-                  title={expandedColumn === 'queue' ? (isNy ? 'Chepetsani' : 'Shrink queue') : (isNy ? 'Kuzani' : 'Grow queue')}
+                  title={expandedColumn === 'queue' ? ('Shrink queue') : ('Grow queue')}
                   aria-label={expandedColumn === 'queue' ? 'Shrink queue column' : 'Grow queue column'}
                 >
                   {expandedColumn === 'queue' ? (
@@ -1967,7 +1950,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                           ? 'ring-2 ring-[#C6FF3D]/30 shadow-[0_0_20px_rgba(198,255,61,0.35)]'
                           : 'shadow-lg'
                       }`}
-                      aria-label={isBuffering ? (isNy ? 'Ikutsegula nyimbo ndi mawu...' : 'Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
+                      aria-label={isBuffering ? ('Loading song & lyrics...') : isPlaying ? t('pause') : t('play')}
                     >
                       {isBuffering ? (
                         <>
@@ -2028,7 +2011,7 @@ export const FullscreenPlayerModal: React.FC = () => {
             >
               <div className="flex items-center gap-2 text-xs font-bold text-white">
                 <MessageSquare className="w-4 h-4 text-[#7C5CFF] transition-transform duration-300 group-hover/colheader:scale-110" />
-                <span>{isNy ? 'Ndemanga za omvera' : 'Listener notes'}</span>
+                <span>{'Listener notes'}</span>
               </div>
               <button
                 type="button"
@@ -2037,7 +2020,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                   handleToggleExpandColumn('comments');
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#C6FF3D] transition cursor-pointer min-h-[36px]"
-                title={expandedColumn === 'comments' ? (isNy ? 'Chepetsani' : 'Shrink comments') : (isNy ? 'Kuzani' : 'Grow comments')}
+                title={expandedColumn === 'comments' ? ('Shrink comments') : ('Grow comments')}
                 aria-label={expandedColumn === 'comments' ? 'Shrink comments column' : 'Grow comments column'}
               >
                 {expandedColumn === 'comments' ? (
@@ -2052,9 +2035,7 @@ export const FullscreenPlayerModal: React.FC = () => {
               {visibleComments.length === 0 ? (
                 <div className="py-10 text-center text-xs text-white/60">
                   {commentsAllowed
-                    ? isNy
-                      ? 'Khalani woyamba kulemba ndemanga pa nyimboyi.'
-                      : 'Be the first to leave a note on this track.'
+                    ? 'Be the first to leave a note on this track.'
                     : t('comments_disabled', 'Comments are turned off for this track.')}
                 </div>
               ) : (
@@ -2082,7 +2063,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                           <span className="font-bold text-white truncate">{c.userName}</span>
                           {c.hiddenByModeration && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono">
-                              {isNy ? 'Yobisika' : 'Hidden'}
+                              {'Hidden'}
                             </span>
                           )}
                         </div>
@@ -2108,8 +2089,8 @@ export const FullscreenPlayerModal: React.FC = () => {
                               if (res.success) {
                                 showToast(
                                   c.hiddenByModeration
-                                    ? isNy ? 'Ndemanga ikuwonekeranso' : 'Comment restored'
-                                    : isNy ? 'Ndemanga yabisika' : 'Comment hidden'
+                                    ? 'Comment restored'
+                                    : 'Comment hidden'
                                 );
                               }
                             }}
@@ -2117,7 +2098,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                             title={c.hiddenByModeration ? 'Unhide' : 'Hide'}
                           >
                             {c.hiddenByModeration ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                            <span>{c.hiddenByModeration ? (isNy ? 'Onetsani' : 'Show') : (isNy ? 'Bisani' : 'Hide')}</span>
+                            <span>{c.hiddenByModeration ? ('Show') : ('Hide')}</span>
                           </button>
                         )}
                         {canDelete && (
@@ -2126,7 +2107,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                             onClick={async () => {
                               const res = await deleteTrackComment(currentTrack.id, c.id);
                               if (res.success) {
-                                showToast(isNy ? 'Ndemanga yafufutidwa' : 'Comment deleted');
+                                showToast('Comment deleted');
                               }
                             }}
                             className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-[#FF5C6C] inline-flex items-center gap-1 cursor-pointer"
@@ -2147,7 +2128,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                                 reason: 'Flagged listener comment',
                                 details: `Comment by ${c.userName}: "${c.content}"`,
                               });
-                              showToast(isNy ? 'Ndemanga yanenedwa kwa oyang\'anira' : 'Comment reported for review');
+                              showToast('Comment reported for review');
                             }}
                             className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer"
                           >
@@ -2167,9 +2148,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                 <input
                   type="text"
                   placeholder={
-                    isNy
-                      ? `Lembani ndemanga pa ${formatTime(currentTime)}...`
-                      : `Write a comment at ${formatTime(currentTime)}...`
+                    `Write a comment at ${formatTime(currentTime)}...`
                   }
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
@@ -2178,7 +2157,7 @@ export const FullscreenPlayerModal: React.FC = () => {
                 <button
                   type="submit"
                   className="w-11 h-11 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] flex items-center justify-center shrink-0 cursor-pointer"
-                  aria-label={isNy ? 'Tumizani ndemanga' : 'Send comment'}
+                  aria-label={'Send comment'}
                 >
                   <Send className="w-4 h-4" />
                 </button>

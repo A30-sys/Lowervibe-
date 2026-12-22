@@ -21,8 +21,7 @@ export const VerifiedArtistBadge: React.FC<VerifiedArtistBadgeProps> = ({
   className = '',
 }) => {
   const { language } = useLanguage();
-  const isNy = language === 'ny';
-  const resolvedLabel = label || (isNy ? 'Wotsimikizika' : 'Verified');
+  const resolvedLabel = label || ('Verified');
 
   if (variant === 'icon') {
     const iconBox =

@@ -89,32 +89,26 @@ const DEFAULT_FOUNDER_PROFILE: FounderProfile = {
 const SERVICE_OPTIONS: Array<{
   value: BookingServiceType;
   labelEn: string;
-  labelNy: string;
 }> = [
   {
     value: 'web_app_development',
     labelEn: 'Web & App Development',
-    labelNy: 'Kupanga Webusaiti ndi App',
   },
   {
     value: 'music_platform_partnership',
     labelEn: 'Music Platform Partnership',
-    labelNy: 'Mgwirizano wa LOWERVIBE',
   },
   {
     value: 'artist_promotion_event',
     labelEn: 'Artist Promotion & Events',
-    labelNy: 'Kutsatsa Oimba & Zochitika',
   },
   {
     value: 'brand_collaboration',
     labelEn: 'Brand Collaboration',
-    labelNy: 'Mgwirizano wa Makampani',
   },
   {
     value: 'other',
     labelEn: 'General Inquiry',
-    labelNy: 'Mafunso Ena',
   },
 ];
 
@@ -123,31 +117,22 @@ const WORK_HIGHLIGHTS = [
     index: '01',
     icon: Cpu,
     titleEn: 'Offline-First Streaming',
-    titleNy: 'Nyimbo Popanda Intaneti',
     bodyEn:
       'Engineered in React, TypeScript, and Firebase with IndexedDB audio caching so playback runs smoothly even on slow 2G/3G networks.',
-    bodyNy:
-      'Yopangidwa ndi React, TypeScript, ndi Firebase yokhala ndi kusunga nyimbo mufoni popanda intaneti.',
   },
   {
     index: '02',
     icon: Layers,
     titleEn: 'Live Audio & LRC Lyrics Engine',
-    titleNy: 'Audio & Mawu Ogwirizana',
     bodyEn:
       'Frame-synced lyrics, gapless queue control, background Android notification playback, and persistent session restore.',
-    bodyNy:
-      'Mawu a nyimbo ogwirizana ndi nthawi, mndandanda wabwino, ndi kusewera kumbuyo pa foni.',
   },
   {
     index: '03',
     icon: Award,
     titleEn: 'Transparent Artist Ownership',
-    titleNy: 'Ufulu & Malipiro a Oimba',
     bodyEn:
-      '100% master ownership with verified play tracking, assistant admin moderation, and local mobile-money payout flows.',
-    bodyNy:
-      'Oimba amasunga ufulu wawo 100%, masewera enieni, ndi njira zoyera za malipiro.',
+      '100% master ownership with verified play tracking, assistant admin moderation, and transparent payout flows.',
   },
 ];
 
@@ -155,17 +140,14 @@ const TIMELINE_ITEMS = [
   {
     year: '2008',
     labelEn: 'Born in Nsanje Boma, TA Ngabu, Malawi',
-    labelNy: 'Kubadwa ku Nsanje Boma, TA Ngabu, Malawi',
   },
   {
     year: 'CDSS',
     labelEn: 'Chekerere Community Day Secondary School — self-taught web engineering',
-    labelNy: 'Chekerere CDSS — kuphunzira ukadaulo wa mapulogalamu',
   },
   {
     year: '2025–26',
     labelEn: 'Founded LOWERVIBE Media House & shipped Android V.2 APK',
-    labelNy: 'Kuyambitsa LOWERVIBE Media House ndi Android V.2 APK',
   },
 ];
 
@@ -207,7 +189,6 @@ export const FounderProfileView: React.FC = () => {
   const { currentUser, signInAdminWithGoogle } = useAuth();
   const { tracks, albums, artists } = useAudio();
   const { showToast } = useToast();
-  const isNy = language === 'ny';
 
   const [activeTab, setActiveTab] = useState<StudioTab>('about');
   const [founderData, setFounderData] = useState<FounderProfile>(DEFAULT_FOUNDER_PROFILE);
@@ -546,15 +527,15 @@ export const FounderProfileView: React.FC = () => {
     const cleanMessage = message.trim().slice(0, 2000);
 
     if (cleanName.length < 2) {
-      setFormError(isNy ? 'Lembani dzina lanu.' : 'Enter your name (at least 2 characters).');
+      setFormError('Enter your name (at least 2 characters).');
       return;
     }
     if (cleanContact.length < 4) {
-      setFormError(isNy ? 'Lembani imelo kapena WhatsApp.' : 'Enter an email or WhatsApp number.');
+      setFormError('Enter an email or WhatsApp number.');
       return;
     }
     if (cleanMessage.length < 10) {
-      setFormError(isNy ? 'Fotokozani mwachidule (malembo 10+).' : 'Add a brief project note (10+ characters).');
+      setFormError('Add a brief project note (10+ characters).');
       return;
     }
 
@@ -602,9 +583,9 @@ export const FounderProfileView: React.FC = () => {
   };
 
   const tabs: Array<{ id: StudioTab; label: string }> = [
-    { id: 'about', label: isNy ? 'Mbiri & Maluso' : 'About' },
-    { id: 'work', label: isNy ? 'Zopangidwa' : 'Work' },
-    { id: 'book', label: isNy ? 'Kugwira Ntchito' : 'Inquire' },
+    { id: 'about', label: 'About' },
+    { id: 'work', label: 'Work' },
+    { id: 'book', label: 'Inquire' },
   ];
 
   return (
@@ -645,7 +626,7 @@ export const FounderProfileView: React.FC = () => {
               ) : (
                 <Share2 className="w-3.5 h-3.5 text-[#5E584E]" />
               )}
-              <span>{copiedPageUrl ? (isNy ? 'Yakopedwa' : 'Copied') : isNy ? 'Gawani' : 'Share'}</span>
+              <span>{copiedPageUrl ? ('Copied') : 'Share'}</span>
             </button>
 
             <button
@@ -653,7 +634,7 @@ export const FounderProfileView: React.FC = () => {
               onClick={openBookTab}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#181613] text-[#F5F1E8] text-xs font-semibold hover:bg-[#C84B24] transition-colors cursor-pointer min-h-[38px]"
             >
-              <span>{isNy ? 'Tumizani uthenga' : 'Book'}</span>
+              <span>{'Book'}</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -790,14 +771,14 @@ export const FounderProfileView: React.FC = () => {
                   <strong className="text-[#181613] font-semibold tabular-nums">
                     {totalCatalogDurationLabel}
                   </strong>{' '}
-                  {isNy ? 'nyimbo' : 'music runtime'}
+                  {'music runtime'}
                 </span>
                 <span className="text-[#CFC6B4]">·</span>
                 <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>
                   <strong className="text-[#181613] font-semibold tabular-nums">
                     {artists.length}
                   </strong>{' '}
-                  {isNy ? 'oimba' : 'artists'}
+                  {'artists'}
                 </span>
               </div>
             </div>
@@ -820,7 +801,7 @@ export const FounderProfileView: React.FC = () => {
 
               <p className="text-xs sm:text-sm text-[#5E584E] flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-[#181613]">
-                  {isNy ? 'Woyambitsa & Wopanga LOWERVIBE' : 'Founder & Lead Developer'}
+                  {'Founder & Lead Developer'}
                 </span>
                 <span className="text-[#CFC6B4]">·</span>
                 <span className="inline-flex items-center gap-1">
@@ -1036,7 +1017,7 @@ export const FounderProfileView: React.FC = () => {
                         className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#7A7367]"
                         style={{ fontFamily: "'JetBrains Mono', monospace" }}
                       >
-                        {isNy ? 'Ukadaulo & Maluso' : 'Core Stack'}
+                        {'Core Stack'}
                       </h2>
                       {isAdminOwner && !isEditingSkills && (
                         <button
@@ -1098,7 +1079,7 @@ export const FounderProfileView: React.FC = () => {
                       className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#7A7367]"
                       style={{ fontFamily: "'JetBrains Mono', monospace" }}
                     >
-                      {isNy ? 'Ulendo' : 'Journey'}
+                      {'Journey'}
                     </h2>
                     <ul className="space-y-2">
                       {TIMELINE_ITEMS.map((step) => (
@@ -1110,7 +1091,7 @@ export const FounderProfileView: React.FC = () => {
                             {step.year}
                           </span>
                           <span className="text-[#3F3A32] leading-snug">
-                            {isNy ? step.labelNy : step.labelEn}
+                            {step.labelEn}
                           </span>
                         </li>
                       ))}
@@ -1151,11 +1132,11 @@ export const FounderProfileView: React.FC = () => {
                             {item.index}
                           </span>
                           <h3 className="text-sm font-bold text-[#181613]">
-                            {isNy ? item.titleNy : item.titleEn}
+                            {item.titleEn}
                           </h3>
                         </div>
                         <p className="text-xs text-[#5E584E] leading-relaxed">
-                          {isNy ? item.bodyNy : item.bodyEn}
+                          {item.bodyEn}
                         </p>
                       </div>
                     </motion.div>
@@ -1183,16 +1164,14 @@ export const FounderProfileView: React.FC = () => {
                     </h3>
                     <p className="text-xs text-[#5E584E] max-w-md mx-auto">
                       Ref <span className="font-mono text-[#181613]">{submittedBooking.id}</span> ·{' '}
-                      {isNy
-                        ? 'John Innocent George adzayankha posachedwa.'
-                        : 'Expect a reply directly from the studio desk.'}
+                      {'Expect a reply directly from the studio desk.'}
                     </p>
                     <button
                       type="button"
                       onClick={() => setSubmittedBooking(null)}
                       className="px-4 py-2 rounded-full border border-[#DDD6C7] text-xs font-semibold text-[#181613] hover:border-[#181613] cursor-pointer"
                     >
-                      {isNy ? 'Tumizani pempho lina' : 'Send another inquiry'}
+                      {'Send another inquiry'}
                     </button>
                   </div>
                 ) : (
@@ -1200,7 +1179,7 @@ export const FounderProfileView: React.FC = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1 block">
                         <span className="text-[11px] font-medium text-[#5E584E]">
-                          {isNy ? 'Ntchito' : 'Service'}
+                          {'Service'}
                         </span>
                         <select
                           value={serviceType}
@@ -1209,7 +1188,7 @@ export const FounderProfileView: React.FC = () => {
                         >
                           {SERVICE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
-                              {isNy ? opt.labelNy : opt.labelEn}
+                              {opt.labelEn}
                             </option>
                           ))}
                         </select>
@@ -1217,7 +1196,7 @@ export const FounderProfileView: React.FC = () => {
 
                       <label className="space-y-1 block">
                         <span className="text-[11px] font-medium text-[#5E584E]">
-                          {isNy ? 'Dzina lanu *' : 'Your name *'}
+                          {'Your name *'}
                         </span>
                         <input
                           type="text"
@@ -1230,7 +1209,7 @@ export const FounderProfileView: React.FC = () => {
 
                       <label className="space-y-1 block">
                         <span className="text-[11px] font-medium text-[#5E584E]">
-                          {isNy ? 'Imelo kapena WhatsApp *' : 'Email or WhatsApp *'}
+                          {'Email or WhatsApp *'}
                         </span>
                         <input
                           type="text"
@@ -1243,7 +1222,7 @@ export const FounderProfileView: React.FC = () => {
 
                       <label className="space-y-1 block">
                         <span className="text-[11px] font-medium text-[#5E584E]">
-                          {isNy ? 'Bungwe / Studio' : 'Organization (optional)'}
+                          {'Organization (optional)'}
                         </span>
                         <input
                           type="text"
@@ -1256,7 +1235,7 @@ export const FounderProfileView: React.FC = () => {
 
                       <label className="space-y-1 block">
                         <span className="text-[11px] font-medium text-[#5E584E]">
-                          {isNy ? 'Tsiku' : 'Preferred date (optional)'}
+                          {'Preferred date (optional)'}
                         </span>
                         <input
                           type="date"
@@ -1268,7 +1247,7 @@ export const FounderProfileView: React.FC = () => {
 
                       <label className="space-y-1 block">
                         <span className="text-[11px] font-medium text-[#5E584E]">
-                          {isNy ? 'Bajeti' : 'Budget (optional)'}
+                          {'Budget (optional)'}
                         </span>
                         <input
                           type="text"
@@ -1282,16 +1261,14 @@ export const FounderProfileView: React.FC = () => {
 
                     <label className="space-y-1 block">
                       <span className="text-[11px] font-medium text-[#5E584E]">
-                        {isNy ? 'Zambiri za ntchito *' : 'Project details *'}
+                        {'Project details *'}
                       </span>
                       <textarea
                         rows={3}
                         value={message}
                         onChange={(e) => setMessage(e.target.value)}
                         placeholder={
-                          isNy
-                            ? 'Fotokozani zomwe mukufuna...'
-                            : 'Share your goals, timeline, or collaboration idea...'
+                          'Share your goals, timeline, or collaboration idea...'
                         }
                         className="w-full px-3 py-2 rounded-xl border border-[#DDD6C7] bg-[#FBF9F4] text-xs text-[#181613] focus:outline-none focus:border-[#C84B24]"
                       />
