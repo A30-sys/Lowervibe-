@@ -3,7 +3,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  enableNetwork,
   getDoc,
   getDocs,
   getDocsFromServer,
@@ -18,6 +17,7 @@ import {
 import {
   auth,
   db,
+  ensureFirestoreNetworkOnline,
   formatFirebaseError,
   isFirestoreQuotaCooldownActive,
   isQuotaExceededError,
@@ -1999,7 +1999,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     resetFirestoreQuotaCooldown();
     setIsCatalogLoaded(false);
     setCatalogError(null);
-    enableNetwork(db).catch(() => {});
+    ensureFirestoreNetworkOnline();
     setCatalogReloadNonce((n) => n + 1);
   };
 

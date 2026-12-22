@@ -32,7 +32,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       },
@@ -166,14 +166,16 @@ export function isFirestoreInternalAssertionError(error: unknown): boolean {
 }
 
 const FS_ASSERTION_RELOAD_KEY = 'lv_fs_assertion_reload_ts_v1';
+let fsAssertionReloadScheduled = false;
 
 export function recoverFromFirestoreInternalAssertion(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || fsAssertionReloadScheduled) return false;
   try {
     const lastTs = Number(window.sessionStorage.getItem(FS_ASSERTION_RELOAD_KEY) || '0');
     const now = Date.now();
     // Allow at most one automatic recovery reload per 60 seconds so it can never loop
     if (!Number.isFinite(lastTs) || now - lastTs > 60_000) {
+      fsAssertionReloadScheduled = true;
       window.sessionStorage.setItem(FS_ASSERTION_RELOAD_KEY, String(now));
       window.setTimeout(() => {
         window.location.reload();
@@ -245,40 +247,55 @@ export function resetFirestoreQuotaCooldown(): void {
   }
 }
 
+let networkManuallyDisabled = false;
+let enableNetworkInFlight: Promise<void> | null = null;
+
 /**
- * Syncs Firestore network transport with browser connectivity so offline sessions
- * never hang for 10s waiting on Watch/Get requests and cleanly reconnect on recovery.
+ * Syncs Firestore network transport with browser connectivity without poking
+ * an already-online Watch stream (which can trigger ca9/b815 target races).
  */
 export function ensureFirestoreNetworkOnline(): void {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  enableNetwork(db).catch(() => {});
+  if (!networkManuallyDisabled || enableNetworkInFlight) return;
+  enableNetworkInFlight = enableNetwork(db)
+    .then(() => {
+      networkManuallyDisabled = false;
+    })
+    .catch(() => {})
+    .finally(() => {
+      enableNetworkInFlight = null;
+    });
 }
 
 export async function waitForFirestoreNetworkOnline(timeoutMs = 2500): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (!networkManuallyDisabled && !enableNetworkInFlight) return true;
   try {
+    ensureFirestoreNetworkOnline();
+    if (!enableNetworkInFlight) return true;
     await Promise.race([
-      enableNetwork(db),
+      enableNetworkInFlight,
       new Promise<void>((resolve) => window.setTimeout(resolve, timeoutMs)),
     ]);
-    return true;
+    return !networkManuallyDisabled;
   } catch {
     return false;
   }
 }
 
 if (typeof window !== 'undefined') {
-  let wasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (wasOffline) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    networkManuallyDisabled = true;
     disableNetwork(db).catch(() => {});
   }
   window.addEventListener('offline', () => {
-    wasOffline = true;
-    disableNetwork(db).catch(() => {});
+    if (!networkManuallyDisabled) {
+      networkManuallyDisabled = true;
+      disableNetwork(db).catch(() => {});
+    }
   });
   window.addEventListener('online', () => {
-    wasOffline = false;
-    enableNetwork(db).catch(() => {});
+    ensureFirestoreNetworkOnline();
   });
 }
 

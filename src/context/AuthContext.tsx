@@ -33,9 +33,11 @@ import {
   db,
   formatFirebaseError,
   googleAuthProvider,
+  isFirestoreInternalAssertionError,
   isFirestoreQuotaCooldownActive,
   isQuotaExceededError,
   markFirestoreQuotaExceeded,
+  recoverFromFirestoreInternalAssertion,
 } from '../services/firebase';
 import { durableSetDoc, durableUpdateDoc, flushPendingSyncOperations } from '../services/reliableSync';
 import {
@@ -367,6 +369,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setApplications(firestoreApps);
       },
       (err) => {
+        if (isFirestoreInternalAssertionError(err)) {
+          recoverFromFirestoreInternalAssertion();
+          return;
+        }
         if (isQuotaExceededError(err)) {
           markFirestoreQuotaExceeded('applications');
         } else {
@@ -595,14 +601,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .catch(() => {});
     }
 
+    let activeListenerUid: string | null = null;
     const unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
-      if (userDocUnsub) {
-        userDocUnsub();
-        userDocUnsub = null;
-      }
-      if (settingsDocUnsub) {
-        settingsDocUnsub();
-        settingsDocUnsub = null;
+      const nextUid = fbUser?.uid || null;
+      const shouldReattachListeners = nextUid !== activeListenerUid;
+      if (shouldReattachListeners) {
+        if (userDocUnsub) {
+          userDocUnsub();
+          userDocUnsub = null;
+        }
+        if (settingsDocUnsub) {
+          settingsDocUnsub();
+          settingsDocUnsub = null;
+        }
+        activeListenerUid = nextUid;
       }
 
       if (fbUser) {
@@ -611,6 +623,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const cleanEmail = (fbUser.email || '').toLowerCase();
         const isPlatformAdmin = isVerifiedAdminGoogleSession(fbUser);
+        if (!shouldReattachListeners) {
+          return;
+        }
         const userRef = doc(db, 'users', fbUser.uid);
         const settingsRef = doc(db, 'users', fbUser.uid, 'settings', 'preferences');
 
@@ -669,6 +684,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           },
           (err) => {
+            if (isFirestoreInternalAssertionError(err)) {
+              recoverFromFirestoreInternalAssertion();
+              return;
+            }
             if (isQuotaExceededError(err)) {
               markFirestoreQuotaExceeded('userDoc');
             } else {
@@ -702,7 +721,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setUserSettings(merged);
             }
           },
-          () => {}
+          (err) => {
+            if (isFirestoreInternalAssertionError(err)) {
+              recoverFromFirestoreInternalAssertion();
+            }
+          }
         );
 
         // Bootstrap user doc if first login (e.g. Google or Phone auth); skip while multi-step registration writes full doc

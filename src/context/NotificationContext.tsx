@@ -24,10 +24,12 @@ import {
   ensureFirestoreNetworkOnline,
   FIREBASE_PUBLIC_CONFIG,
   handleFirestoreError,
+  isFirestoreInternalAssertionError,
   isFirestoreQuotaCooldownActive,
   isQuotaExceededError,
   markFirestoreQuotaExceeded,
   OperationType,
+  recoverFromFirestoreInternalAssertion,
 } from '../services/firebase';
 import {
   isRunningInsideNativeAndroidApk,
@@ -669,8 +671,6 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // Live banner listener + online/resume sync for instant Admin announcements (including offline -> online recovery)
   useEffect(() => {
-    void refreshBanners(true);
-
     let unsubBanners = () => {};
     if (!isFirestoreQuotaCooldownActive()) {
       unsubBanners = onSnapshot(
@@ -688,11 +688,17 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           applyLoadedBanners(loaded);
         },
         (err) => {
+          if (isFirestoreInternalAssertionError(err)) {
+            recoverFromFirestoreInternalAssertion();
+            return;
+          }
           if (isQuotaExceededError(err)) {
             markFirestoreQuotaExceeded('banners');
           }
         }
       );
+    } else {
+      void refreshBanners(false);
     }
 
     const handleResume = () => {
@@ -1011,8 +1017,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     ) => {
       let activeUnsub: () => void = () => {};
       let fellBack = false;
+      let fallbackTimer: number | null = null;
 
       const attach = (q: Query<DocumentData>, isFallback: boolean) => {
+        if (cancelled) return;
         activeUnsub = onSnapshot(
           q,
           (snap) => {
@@ -1024,13 +1032,25 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           },
           (err) => {
             if (cancelled) return;
+            if (isFirestoreInternalAssertionError(err)) {
+              recoverFromFirestoreInternalAssertion();
+              return;
+            }
             const code = String((err as { code?: string })?.code || '').toLowerCase();
             if (!isFallback && !fellBack && code === 'failed-precondition') {
               fellBack = true;
-              try {
-                activeUnsub();
-              } catch {}
-              attach(fallbackQuery, true);
+              const prevUnsub = activeUnsub;
+              activeUnsub = () => {};
+              // Defer unsubscribe + re-subscribe outside Firestore's active watch callback
+              fallbackTimer = window.setTimeout(() => {
+                fallbackTimer = null;
+                try {
+                  prevUnsub();
+                } catch {}
+                if (!cancelled) {
+                  attach(fallbackQuery, true);
+                }
+              }, 0);
               return;
             }
             if (isQuotaExceededError(err)) {
@@ -1042,6 +1062,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       attach(primaryQuery, false);
       unsubs.push(() => {
+        if (fallbackTimer !== null) {
+          window.clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
         try {
           activeUnsub();
         } catch {}

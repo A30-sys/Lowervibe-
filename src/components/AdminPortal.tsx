@@ -77,9 +77,11 @@ import {
   auth,
   db,
   formatFirebaseError,
+  isFirestoreInternalAssertionError,
   isFirestoreQuotaCooldownActive,
   isQuotaExceededError,
   markFirestoreQuotaExceeded,
+  recoverFromFirestoreInternalAssertion,
   resetFirestoreQuotaCooldown,
 } from '../services/firebase';
 import { useAudio } from '../context/AudioContext';
@@ -1194,6 +1196,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           },
           (err) => {
             if (cancelled) return;
+            if (isFirestoreInternalAssertionError(err)) {
+              recoverFromFirestoreInternalAssertion();
+              return;
+            }
             if (isQuotaExceededError(err)) {
               markFirestoreQuotaExceeded('admin_users');
             }

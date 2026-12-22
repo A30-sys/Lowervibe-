@@ -11,9 +11,11 @@ import {
 import {
   auth,
   db,
+  isFirestoreInternalAssertionError,
   isFirestoreQuotaCooldownActive,
   isQuotaExceededError,
   markFirestoreQuotaExceeded,
+  recoverFromFirestoreInternalAssertion,
 } from './firebase';
 import { isRunningInsideNativeAndroidApk } from './nativeAndroidBridge';
 
@@ -287,6 +289,10 @@ export function subscribePlatformEngagementEvents(
       onUpdate(rows);
     },
     (err) => {
+      if (isFirestoreInternalAssertionError(err)) {
+        recoverFromFirestoreInternalAssertion();
+        return;
+      }
       if (isQuotaExceededError(err)) {
         markFirestoreQuotaExceeded('admin_platformEvents');
       }
