@@ -77,24 +77,38 @@ export const DownloadAppView: React.FC = () => {
       } catch {}
     }
     if (!shared) {
+      let copied = false;
       try {
         if (navigator.clipboard && window.isSecureContext) {
           await navigator.clipboard.writeText(shareUrl);
-          void recordPlatformEvent({
-            type: 'share',
-            channel: 'copy_link',
-            targetType: 'app',
-            targetId: 'lowervibe-v2-apk',
-            targetTitle: 'LOWERVIBE V.2 Official Link',
-            url: shareUrl,
-          });
-          showToast(
-            'Official LOWERVIBE link copied!',
-            'success'
-          );
-          return;
+          copied = true;
         }
       } catch {}
+      if (!copied) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = shareUrl;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand('copy');
+          ta.remove();
+        } catch {}
+      }
+      if (copied) {
+        void recordPlatformEvent({
+          type: 'share',
+          channel: 'copy_link',
+          targetType: 'app',
+          targetId: 'lowervibe-v2-apk',
+          targetTitle: 'LOWERVIBE V.2 Official Link',
+          url: shareUrl,
+        });
+        showToast('Official LOWERVIBE link copied!', 'success');
+        return;
+      }
       showToast(shareUrl, 'info');
     }
   };

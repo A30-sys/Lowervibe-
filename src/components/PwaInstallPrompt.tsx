@@ -491,8 +491,8 @@ export const PwaInstallPrompt: React.FC = () => {
     }
   };
 
-  const appShareHeadline = 'LOWERVIBE V.2 — African Independent Music';
-  const appShareBody = 'Stream independent African music & download the official LOWERVIBE V.2 Android APK:';
+  const appShareHeadline = 'LOWERVIBE V.2 — Global Independent Music';
+  const appShareBody = 'Stream independent music worldwide & download the official LOWERVIBE V.2 Android APK:';
 
   const handleShareButtonAction = async () => {
     triggerHaptic('tap');

@@ -235,7 +235,7 @@ export async function recordPlatformEvent(input: RecordPlatformEventInput): Prom
       ? navigator.userAgent.slice(0, 200)
       : null;
 
-  const payload: PlatformEngagementEvent = {
+  const basePayload: PlatformEngagementEvent = {
     id,
     type: input.type,
     channel: input.channel,
@@ -251,8 +251,28 @@ export async function recordPlatformEvent(input: RecordPlatformEventInput): Prom
   };
 
   try {
-    await setDoc(doc(db, 'platformEvents', id), payload);
+    await setDoc(doc(db, 'platformEvents', id), basePayload);
   } catch (err) {
+    const code = String((err as { code?: string })?.code || '').toLowerCase();
+    // If a signed-in user's token is stale/unauthenticated during a write, retry once anonymously
+    if (uid && (code === 'permission-denied' || code === 'unauthenticated')) {
+      try {
+        const retryId = buildEventId();
+        await setDoc(doc(db, 'platformEvents', retryId), {
+          ...basePayload,
+          id: retryId,
+          userId: null,
+        });
+        return;
+      } catch (retryErr) {
+        if (isQuotaExceededError(retryErr)) {
+          markFirestoreQuotaExceeded('platformEvents');
+        } else {
+          console.warn('Platform event record note:', retryErr);
+        }
+        return;
+      }
+    }
     if (isQuotaExceededError(err)) {
       markFirestoreQuotaExceeded('platformEvents');
     } else {
@@ -271,34 +291,75 @@ export function subscribePlatformEngagementEvents(
     return () => {};
   }
 
-  const q = query(
+  const clampedLimit = Math.max(10, Math.min(500, maxEvents));
+  const primaryQuery = query(
     collection(db, 'platformEvents'),
     orderBy('createdAt', 'desc'),
-    limit(Math.max(10, Math.min(500, maxEvents)))
+    limit(clampedLimit)
   );
+  const fallbackQuery = query(collection(db, 'platformEvents'), limit(clampedLimit));
 
-  return onSnapshot(
-    q,
-    (snap) => {
-      const rows: PlatformEngagementEvent[] = [];
-      for (const d of snap.docs) {
-        const normalized = normalizePlatformEventDoc(d.id, d.data() as Record<string, unknown>);
-        if (normalized) rows.push(normalized);
+  let cancelled = false;
+  let fellBack = false;
+  let activeUnsub: () => void = () => {};
+  let fallbackTimer: number | null = null;
+
+  const attach = (q: typeof primaryQuery, isFallback: boolean) => {
+    if (cancelled) return;
+    activeUnsub = onSnapshot(
+      q,
+      (snap) => {
+        if (cancelled) return;
+        const rows: PlatformEngagementEvent[] = [];
+        for (const d of snap.docs) {
+          const normalized = normalizePlatformEventDoc(d.id, d.data() as Record<string, unknown>);
+          if (normalized) rows.push(normalized);
+        }
+        rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        onUpdate(rows);
+      },
+      (err) => {
+        if (cancelled) return;
+        if (isFirestoreInternalAssertionError(err)) {
+          recoverFromFirestoreInternalAssertion();
+          return;
+        }
+        const code = String((err as { code?: string })?.code || '').toLowerCase();
+        if (!isFallback && !fellBack && code === 'failed-precondition') {
+          fellBack = true;
+          const prevUnsub = activeUnsub;
+          activeUnsub = () => {};
+          fallbackTimer = window.setTimeout(() => {
+            fallbackTimer = null;
+            try {
+              prevUnsub();
+            } catch {}
+            if (!cancelled) {
+              attach(fallbackQuery, true);
+            }
+          }, 0);
+          return;
+        }
+        if (isQuotaExceededError(err)) {
+          markFirestoreQuotaExceeded('admin_platformEvents');
+        }
+        onError?.(err);
       }
-      rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      onUpdate(rows);
-    },
-    (err) => {
-      if (isFirestoreInternalAssertionError(err)) {
-        recoverFromFirestoreInternalAssertion();
-        return;
-      }
-      if (isQuotaExceededError(err)) {
-        markFirestoreQuotaExceeded('admin_platformEvents');
-      }
-      onError?.(err);
+    );
+  };
+
+  attach(primaryQuery, false);
+
+  return () => {
+    cancelled = true;
+    if (fallbackTimer !== null) {
+      window.clearTimeout(fallbackTimer);
+      fallbackTimer = null;
     }
-  );
+    try {
+      activeUnsub();
+    } catch {}
+  };
 }
 
 export async function fetchPlatformEngagementEvents(
@@ -307,13 +368,24 @@ export async function fetchPlatformEngagementEvents(
   if (isFirestoreQuotaCooldownActive()) {
     throw new Error('Firestore daily quota cooldown is active. Please retry later.');
   }
-  const snap = await getDocs(
-    query(
-      collection(db, 'platformEvents'),
-      orderBy('createdAt', 'desc'),
-      limit(Math.max(10, Math.min(500, maxEvents)))
-    )
-  );
+  const clampedLimit = Math.max(10, Math.min(500, maxEvents));
+  let snap;
+  try {
+    snap = await getDocs(
+      query(
+        collection(db, 'platformEvents'),
+        orderBy('createdAt', 'desc'),
+        limit(clampedLimit)
+      )
+    );
+  } catch (err) {
+    const code = String((err as { code?: string })?.code || '').toLowerCase();
+    if (code === 'failed-precondition') {
+      snap = await getDocs(query(collection(db, 'platformEvents'), limit(clampedLimit)));
+    } else {
+      throw err;
+    }
+  }
   const rows: PlatformEngagementEvent[] = [];
   for (const d of snap.docs) {
     const normalized = normalizePlatformEventDoc(d.id, d.data() as Record<string, unknown>);

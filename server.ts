@@ -7274,9 +7274,70 @@ async function startServer() {
     });
   });
 
-  app.get('/downloads/lowervibe-v2.apk', (_req, res) => {
+  const recentApkDownloadHits = new Map<string, number>();
+  const recordServerApkDownloadEvent = (req: express.Request, downloadUrl: string) => {
+    try {
+      const ua = String(req.headers['user-agent'] || '').slice(0, 200);
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      const dedupeKey = `${ip}|${ua.slice(0, 80)}`;
+      const now = Date.now();
+      const prev = recentApkDownloadHits.get(dedupeKey) || 0;
+      if (now - prev < 60_000) return;
+      recentApkDownloadHits.set(dedupeKey, now);
+      if (recentApkDownloadHits.size > 2000) {
+        for (const [k, ts] of recentApkDownloadHits.entries()) {
+          if (now - ts > 120_000) recentApkDownloadHits.delete(k);
+        }
+      }
+
+      const projectId = String(process.env.FIREBASE_PROJECT_ID || 'lowervibemusic');
+      const databaseId = String(
+        process.env.FIREBASE_DATABASE_ID || 'ai-studio-lowervibe-b2e45d28-38e1-4e03-bbe9-11eddd11a756'
+      );
+      const eventId = `evt_srv_${now}_${Math.random().toString(36).slice(2, 8)}`;
+      const safeUrl = /^https?:\/\//i.test(downloadUrl)
+        ? downloadUrl.slice(0, 500)
+        : `https://lowervibemusic.web.app${downloadUrl.startsWith('/') ? downloadUrl : `/${downloadUrl}`}`.slice(0, 500);
+      const uaLower = ua.toLowerCase();
+      const platform = /android/.test(uaLower)
+        ? 'Android Browser'
+        : /iphone|ipad|ipod/.test(uaLower)
+        ? 'iOS Browser'
+        : /windows/.test(uaLower)
+        ? 'Windows Browser'
+        : /macintosh|mac os/.test(uaLower)
+        ? 'macOS Browser'
+        : 'Direct Link';
+
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(databaseId)}/documents/platformEvents?documentId=${encodeURIComponent(eventId)}`;
+      void fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: {
+            id: { stringValue: eventId },
+            type: { stringValue: 'download' },
+            channel: { stringValue: 'apk_download' },
+            targetType: { stringValue: 'app' },
+            targetId: { stringValue: 'lowervibe-v2-apk' },
+            targetTitle: { stringValue: 'LOWERVIBE-v2.apk (Direct Link)' },
+            platform: { stringValue: platform },
+            url: { stringValue: safeUrl },
+            isNativeApk: { booleanValue: false },
+            userAgent: { stringValue: ua || 'direct' },
+            createdAt: { stringValue: new Date(now).toISOString() },
+          },
+        }),
+      }).catch(() => {});
+    } catch {}
+  };
+
+  app.get('/downloads/lowervibe-v2.apk', (req, res) => {
     const builtApk = resolveBuiltAndroidApk();
     if (builtApk) {
+      recordServerApkDownloadEvent(req, '/downloads/lowervibe-v2.apk');
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
       res.setHeader('Content-Disposition', 'attachment; filename="LOWERVIBE-v2.apk"');
       res.setHeader('Cache-Control', 'no-cache');
@@ -7286,6 +7347,7 @@ async function startServer() {
 
     const externalUrl = process.env.ANDROID_APK_URL?.trim() || '';
     if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
+      recordServerApkDownloadEvent(req, externalUrl);
       res.redirect(302, externalUrl);
       return;
     }

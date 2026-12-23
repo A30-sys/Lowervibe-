@@ -57,7 +57,6 @@ import {
 import { AuthActionView } from './components/auth/AuthActionView';
 import { ApkGoogleAuthBridgeView } from './components/auth/ApkGoogleAuthBridgeView';
 import { sendActivityHeartbeat } from './services/emailService';
-import { recordPlatformEvent } from './services/engagementTrackingService';
 import { detectRealDeviceLocation } from './services/locationService';
 import {
   isRunningInsideNativeAndroidApk,

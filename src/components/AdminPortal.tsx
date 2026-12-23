@@ -177,6 +177,7 @@ import {
   formatPlatformEventChannelLabel,
   formatPlatformEventTargetLabel,
   PlatformEngagementEvent,
+  recordPlatformEvent,
   subscribePlatformEngagementEvents,
 } from '../services/engagementTrackingService';
 import { getAppDownloadShareUrl } from '../utils/shareLinks';
@@ -1700,7 +1701,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       const fresh = await fetchPlatformEngagementEvents(350);
       setPlatformEvents(fresh);
       setEngagementSyncState('live');
-      setEngagementReloadTick((t) => t + 1);
       showToast('Live downloads & shares telemetry refreshed.');
     } catch (err) {
       const msg = formatFirebaseError(err, 'Could not refresh engagement analytics.');
@@ -1713,12 +1713,39 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const handleCopyOfficialAppUrl = async () => {
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(officialAppShareUrl);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(officialAppShareUrl);
+        copied = true;
+      }
+    } catch {}
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = officialAppShareUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {}
+    }
+    if (copied) {
       setCopiedOfficialAppUrl(true);
       window.setTimeout(() => setCopiedOfficialAppUrl(false), 2200);
       showToast('Official download link copied.');
-    } catch {
+      void recordPlatformEvent({
+        type: 'share',
+        channel: 'copy_link',
+        targetType: 'app',
+        targetId: 'lowervibe-v2-apk',
+        targetTitle: 'LOWERVIBE V.2 Official Link',
+        url: officialAppShareUrl,
+      });
+    } else {
       showToast(officialAppShareUrl);
     }
   };

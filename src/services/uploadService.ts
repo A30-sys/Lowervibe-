@@ -1417,7 +1417,12 @@ export function createResumableUpload(params: {
       return chunkedController.promise;
     };
 
-    if (!bucketReady) {
+    const prefersExternalPool =
+      poolConfig.primaryProvider === 'supabase_pool' ||
+      poolConfig.primaryProvider === 'cloudinary_pool' ||
+      poolConfig.primaryProvider === 'firestore_emergency';
+
+    if (!bucketReady || prefersExternalPool) {
       return runFallbackPipeline();
     }
 
