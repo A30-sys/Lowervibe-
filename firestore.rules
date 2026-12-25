@@ -448,7 +448,12 @@ service cloud.firestore {
         && data.artistId is string && data.artistId.size() > 0 && data.artistId.size() <= 128
         && (!('artistName' in data) || (data.artistName is string && data.artistName.size() <= 120))
         && (!('genre' in data) || (data.genre is string && data.genre.size() <= 80))
-        && (isArtistDocOwnedBy(data.artistId, uid) || hasLegacyUserArtistLink(data.artistId, uid) || isAdmin());
+        && (
+          isArtistDocOwnedBy(data.artistId, uid)
+          || hasLegacyUserArtistLink(data.artistId, uid)
+          || isAdmin()
+          || isAssistantWithPermission('catalog')
+        );
     }
 
     function isValidTrackOwnerUpdate(data, prev) {
@@ -600,7 +605,12 @@ service cloud.firestore {
         && data.trackCount is number && data.trackCount >= 1 && data.trackCount <= 50
         && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
-        && (isArtistDocOwnedBy(data.artistId, uid) || hasLegacyUserArtistLink(data.artistId, uid) || isAdmin());
+        && (
+          isArtistDocOwnedBy(data.artistId, uid)
+          || hasLegacyUserArtistLink(data.artistId, uid)
+          || isAdmin()
+          || isAssistantWithPermission('catalog')
+        );
     }
 
     function isValidAlbumOwnerUpdate(data, prev) {
@@ -1056,6 +1066,7 @@ service cloud.firestore {
       allow create: if isValidId(artistId) && (
         (isSignedIn() && isValidArtistCreate(incoming(), request.auth.uid))
         || isAdmin()
+        || isAssistantWithPermission('catalog')
       );
 
       allow update: if isValidId(artistId) && (
@@ -1126,7 +1137,11 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if isValidId(trackId) && (isAdmin() || (isSignedIn() && existing().uploadedByUserId == request.auth.uid));
+      allow delete: if isValidId(trackId) && (
+        isAdmin()
+        || isAssistantWithPermission('catalog')
+        || (isSignedIn() && existing().uploadedByUserId == request.auth.uid)
+      );
     }
 
     // Albums Catalog: public catalog read; ONLY owner edits album metadata/tracklist; admin moderates
@@ -1149,8 +1164,13 @@ service cloud.firestore {
           && (!('likes' in incoming()) || (incoming().likes is number && incoming().likes >= 0))
         )
         || isAdmin()
+        || isAssistantWithPermission('catalog')
       );
-      allow delete: if isValidId(albumId) && (isAdmin() || (isSignedIn() && existing().uploadedByUserId == request.auth.uid));
+      allow delete: if isValidId(albumId) && (
+        isAdmin()
+        || isAssistantWithPermission('catalog')
+        || (isSignedIn() && existing().uploadedByUserId == request.auth.uid)
+      );
     }
 
     // Persistent Media Assets & Chunks (tracks, cover art, avatars, banners; zero PII)
@@ -1348,6 +1368,7 @@ service cloud.firestore {
       allow create: if isValidId(genreId) && isSignedIn() && isValidGenreWrite(incoming(), genreId);
       allow update: if isValidId(genreId) && (
         isAdmin()
+        || isAssistantWithPermission('catalog')
         || (isSignedIn() && existing().get('createdBy', '') == request.auth.uid && isValidGenreWrite(incoming(), genreId))
       );
       allow delete: if isValidId(genreId) && isAdmin();
@@ -1528,6 +1549,8 @@ service cloud.firestore {
       );
       allow create: if isValidId(notificationId) && isSignedIn() && (
         isAdmin()
+        || isAssistantWithPermission('catalog')
+        || isAssistantWithPermission('banners')
         || (
           (incoming().userId == request.auth.uid || incoming().type in ['new_release', 'new_follower', 'playlist_update'])
           && isValidNotificationCreate(incoming(), notificationId)
@@ -1673,6 +1696,7 @@ service cloud.firestore {
         && data.channel in [
           'apk_download',
           'apk_update',
+          'creator_app',
           'track_offline',
           'batch_offline',
           'copy_link',

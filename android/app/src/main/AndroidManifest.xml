@@ -69,6 +69,17 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".LockScreenPlayerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="fullSensor"
+            android:showWhenLocked="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:turnScreenOn="true" />
+
         <service
             android:name=".LowervibeMediaService"
             android:enabled="true"

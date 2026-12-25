@@ -3308,6 +3308,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     resumeRecentTrack: (_pos?: number) => {},
     toggleActiveTrackLike: () => {},
     cycleRepeatMode: () => {},
+    playTrackById: (_trackId: string) => {},
   });
 
   mediaControlRef.current = {
@@ -3323,13 +3324,22 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     resumeRecentTrack,
     toggleActiveTrackLike,
     cycleRepeatMode,
+    playTrackById: (trackId: string) => {
+      if (!trackId) return;
+      const found =
+        tracks.find((t) => t.id === trackId) ||
+        offlineDeviceTracks.find((t) => t.id === trackId);
+      if (found) {
+        playTrack(found);
+      }
+    },
   };
 
   // Listen to Service Worker sticky-notification & native Android APK notification commands
   useEffect(() => {
     const dispatchCommand = (
       command: string,
-      opts?: { positionSeconds?: number }
+      opts?: { positionSeconds?: number; trackId?: string }
     ) => {
       if (command === 'play') {
         void mediaControlRef.current.resumeRecentTrack(opts?.positionSeconds);
@@ -3347,6 +3357,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         mediaControlRef.current.cycleRepeatMode();
       } else if (command === 'seek' && typeof opts?.positionSeconds === 'number') {
         mediaControlRef.current.seekTo(opts.positionSeconds);
+      } else if (command === 'play_track_id' && opts?.trackId) {
+        mediaControlRef.current.playTrackById(opts.trackId);
       }
     };
 
@@ -3356,6 +3368,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       dispatchCommand(String(data.command || 'play'), {
         positionSeconds:
           typeof data.positionSeconds === 'number' ? data.positionSeconds : undefined,
+        trackId: typeof data.trackId === 'string' ? data.trackId : undefined,
       });
     };
 
@@ -3365,7 +3378,10 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const unsubNative = subscribeNativeAndroidCommands((cmd, extra) => {
       const seekSec = cmd === 'seek' && extra ? Number(extra) / 1000 : undefined;
-      dispatchCommand(cmd, { positionSeconds: seekSec });
+      dispatchCommand(cmd, {
+        positionSeconds: seekSec,
+        trackId: cmd === 'play_track_id' ? extra : undefined,
+      });
     });
 
     return () => {
@@ -3528,6 +3544,28 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }));
     })();
 
+    const nativeQueueSource =
+      queue.length > 0
+        ? queue
+        : tracks.filter((t) => !t.isDraft && !t.isDeranked).slice(0, 25);
+
+    const nativeQueueItems = nativeQueueSource.slice(0, 30).map((t) => ({
+      id: t.id,
+      title: (t.title || 'Untitled Track').slice(0, 80),
+      artist: (t.artistName || 'LOWERVIBE Artist').slice(0, 60),
+      artworkUrl:
+        t.coverArt && !t.coverArt.startsWith('data:') ? t.coverArt : undefined,
+      audioUrl: t.audioUrl || undefined,
+      durationMs: Math.round((t.durationSeconds || 0) * 1000),
+    }));
+
+    const nativePlaylistsSummary = playlists.slice(0, 20).map((pl) => ({
+      id: pl.id,
+      name: (pl.name || 'Playlist').slice(0, 60),
+      trackCount: pl.trackIds?.length || 0,
+      trackIds: (pl.trackIds || []).slice(0, 40),
+    }));
+
     syncNativeAndroidTrackState({
       trackId: effectiveTrack.id,
       title: effectiveTrack.title || 'Untitled Track',
@@ -3542,6 +3580,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       lyricsLines: nativeLyricsLines,
       isLiked: isTrackLikedByUser(effectiveTrack, currentUser),
       repeatMode,
+      queueItems: nativeQueueItems,
+      playlistsSummary: nativePlaylistsSummary,
     });
 
     if (currentTrack) {
@@ -3571,6 +3611,8 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentUser?.likedTrackIds?.length,
     repeatMode,
     isPlaying,
+    queue.length,
+    playlists.length,
   ]);
 
   // Continuous lock-screen synced lyrics broadcaster (runs throughout the entire song until paused or ended)

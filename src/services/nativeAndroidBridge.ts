@@ -281,6 +281,20 @@ export function syncNativeAndroidTrackState(payload: {
   durationMs: number;
   lyricLine?: string;
   lyricsLines?: NativeLockLyricLine[];
+  queueItems?: {
+    id: string;
+    title: string;
+    artist: string;
+    artworkUrl?: string;
+    audioUrl?: string;
+    durationMs?: number;
+  }[];
+  playlistsSummary?: {
+    id: string;
+    name: string;
+    trackCount: number;
+    trackIds: string[];
+  }[];
 }): void {
   if (typeof window === 'undefined') return;
   try {
@@ -319,7 +333,7 @@ export function keepNativeAndroidStickyNotification(payload: {
 
 export function subscribeNativeAndroidCommands(
   handler: (
-    command: 'play' | 'pause' | 'next' | 'prev' | 'seek' | 'like' | 'repeat',
+    command: 'play' | 'pause' | 'next' | 'prev' | 'seek' | 'like' | 'repeat' | 'play_track_id',
     extra?: string
   ) => void
 ): () => void {
@@ -333,7 +347,8 @@ export function subscribeNativeAndroidCommands(
       command === 'prev' ||
       command === 'seek' ||
       command === 'like' ||
-      command === 'repeat'
+      command === 'repeat' ||
+      command === 'play_track_id'
     ) {
       handler(command, extra);
     }

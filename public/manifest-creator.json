@@ -2,11 +2,11 @@
   "id": "/artistcreator?standalone=artist",
   "name": "LOWERVIBE Creator",
   "short_name": "LV Creator",
-  "description": "Dedicated LOWERVIBE Creator Studio app for approved artists — upload tracks, view analytics, manage your Artist Page, and request withdrawals.",
+  "description": "Official LOWERVIBE Creator Studio app for verified artists — manage your music, upload releases, track live streams, and request withdrawals.",
   "start_url": "/artistcreator?standalone=artist",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
   "theme_color": "#0A0B0A",
   "background_color": "#0A0B0A",
@@ -17,27 +17,21 @@
   "handle_links": "preferred",
   "icons": [
     {
-      "src": "/icons/pwa-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
+      "src": "/icons/creator-icon.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
       "purpose": "any"
     },
     {
-      "src": "/icons/pwa-512x512.png",
+      "src": "/icons/creator-icon.jpg",
       "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
+      "type": "image/jpeg",
+      "purpose": "any maskable"
     },
     {
-      "src": "/icons/pwa-maskable-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "/icons/icon-192.svg",
+      "src": "/icons/creator-icon.jpg",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/jpeg",
       "purpose": "any"
     }
   ],
@@ -50,22 +44,9 @@
       "description": "Open LOWERVIBE Creator Studio",
       "icons": [
         {
-          "src": "/icons/pwa-192x192.png",
+          "src": "/icons/creator-icon.jpg",
           "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "My Artist Page",
-      "short_name": "Profile",
-      "url": "/artistcreator?standalone=artist&view=artist-page",
-      "description": "Open your public artist profile",
-      "icons": [
-        {
-          "src": "/icons/pwa-192x192.png",
-          "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/jpeg"
         }
       ]
     },
@@ -76,9 +57,9 @@
       "description": "Publish a new song to LOWERVIBE",
       "icons": [
         {
-          "src": "/icons/pwa-192x192.png",
+          "src": "/icons/creator-icon.jpg",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/jpeg"
         }
       ]
     },
@@ -89,9 +70,9 @@
       "description": "Check earnings and withdraw funds",
       "icons": [
         {
-          "src": "/icons/pwa-192x192.png",
+          "src": "/icons/creator-icon.jpg",
           "sizes": "192x192",
-          "type": "image/png"
+          "type": "image/jpeg"
         }
       ]
     }

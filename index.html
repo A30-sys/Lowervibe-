@@ -377,6 +377,40 @@
         </div>
       </div>
     </div>
+    <script>
+      (function () {
+        try {
+          var path = window.location.pathname || '';
+          var search = window.location.search || '';
+          var splash = document.getElementById('lv-boot-splash');
+          if (!splash) return;
+          var isAdmin = /^\/(?:administrationside|administration|admin)(?:\/|$)/i.test(path);
+          var isCreator = /(?:^|[?&])standalone=artist(?:&|$)/i.test(search);
+          if (!isAdmin && !isCreator) return;
+          var emblem = splash.querySelector('.lv-boot-emblem');
+          var sub = splash.querySelector('.lv-boot-sub');
+          if (emblem) {
+            emblem.style.width = '92px';
+            emblem.style.height = '92px';
+            emblem.style.padding = '0';
+            emblem.style.borderRadius = '24px';
+            emblem.style.background = '#0A0B0A';
+            emblem.style.border = '1px solid rgba(198,255,61,0.35)';
+            emblem.innerHTML =
+              '<img src="' +
+              (isAdmin ? '/icons/admin-icon.jpg' : '/icons/creator-icon.jpg') +
+              '" alt="' +
+              (isAdmin ? 'LOWERVIBE Administration' : 'LOWERVIBE Creator') +
+              '" style="width:100%;height:100%;object-fit:cover;display:block;" />';
+          }
+          if (sub) {
+            sub.textContent = isAdmin
+              ? 'LOWERVIBE Administration · Console'
+              : 'LOWERVIBE Creator · Artist Studio';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

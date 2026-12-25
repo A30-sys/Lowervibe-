@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, ExternalLink, ListMusic, Play, Search, Trash2, X } from 'lucide-react';
+import { Clock, ExternalLink, HardDrive, ListMusic, Play, RefreshCw, Search, Trash2, WifiOff, X } from 'lucide-react';
 import { useAudio } from '../../context/AudioContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useOfflineQueue } from '../../context/OfflineQueueContext';
 import { useRouter } from '../../context/RouterContext';
+import { useToast } from '../../context/ToastContext';
+import { usePlatformSync } from '../../hooks/usePlatformSync';
 import { DEFAULT_ARTWORK_SVG, DEFAULT_AVATAR_SVG } from '../../utils/artworkFallback';
 import { formatTime } from '../../utils/formatters';
 import { normalizeGenreCategory, translateGenreCategory } from '../../utils/genreCategories';
@@ -104,10 +107,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const { tracks, artists, playlists, playTrack, playTrackList } = useAudio();
   const { currentUser, updateCurrentUser } = useAuth();
   const { language, t } = useLanguage();
+  const { isOnline } = useOfflineQueue();
+  const { showToast } = useToast();
+  const { syncWholePlatform, isSyncing } = usePlatformSync();
   const { navigate } = useRouter();
   const [rawQuery, setRawQuery] = useState('');
   const [query, setQuery] = useState('');
   const [localRecent, setLocalRecent] = useState<string[]>([]);
+  const [checkingConn, setCheckingConn] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -247,13 +254,25 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 border-b border-[var(--border)] flex items-center gap-3">
-          <Search className="w-5 h-5 text-[var(--accent-text)] shrink-0" />
+          {isOnline ? (
+            <Search className="w-5 h-5 text-[var(--accent-text)] shrink-0" />
+          ) : (
+            <WifiOff className="w-5 h-5 text-amber-500 shrink-0" />
+          )}
           <input
             ref={inputRef}
             type="text"
-            value={rawQuery}
-            onChange={(e) => setRawQuery(e.target.value)}
+            disabled={!isOnline}
+            value={isOnline ? rawQuery : ''}
+            onChange={(e) => {
+              if (!isOnline) return;
+              setRawQuery(e.target.value);
+            }}
             onKeyDown={(e) => {
+              if (!isOnline) {
+                e.preventDefault();
+                return;
+              }
               if (e.key === 'Enter' && rawQuery.trim()) {
                 if (pastedLink) {
                   onClose();
@@ -265,8 +284,12 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 navigate(`/search?q=${encodeURIComponent(rawQuery.trim())}`);
               }
             }}
-            placeholder={t('search_placeholder', 'Search songs, artists, playlists...')}
-            className="flex-1 bg-transparent text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none"
+            placeholder={
+              isOnline
+                ? t('search_placeholder', 'Search songs, artists, playlists...')
+                : 'Turn on the internet to search music...'
+            }
+            className="flex-1 bg-transparent text-sm text-[var(--text)] placeholder-[var(--text-muted)] focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
           />
           <button
             type="button"
@@ -278,7 +301,57 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        <div className="relative flex-1 overflow-y-auto p-4 space-y-5 min-h-[260px]">
+          {!isOnline && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center p-5 bg-[var(--surface)]/75 backdrop-blur-md">
+              <div className="max-w-sm w-full rounded-[24px] bg-[var(--surface)] border border-[var(--border-strong)] p-6 text-center space-y-4 shadow-2xl">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-amber-500 flex items-center justify-center mx-auto">
+                  <WifiOff className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-base font-extrabold text-[var(--text)]">
+                    {'Search is unavailable offline'}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                    {'Turn on your internet connection to search online music and enjoy smooth playback.'}
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    disabled={checkingConn || isSyncing}
+                    onClick={async () => {
+                      setCheckingConn(true);
+                      try {
+                        const res = await syncWholePlatform({ reason: 'online' });
+                        if (!res.ok || res.offline) {
+                          showToast('Still offline. Turn on mobile data or Wi-Fi to search.', 'info');
+                        }
+                      } finally {
+                        setCheckingConn(false);
+                      }
+                    }}
+                    className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingConn || isSyncing ? 'animate-spin' : ''}`} />
+                    <span>{checkingConn || isSyncing ? 'Checking...' : 'Retry'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate('/library?tab=downloads');
+                    }}
+                    className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text)] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <HardDrive className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                    <span>{'Offline Library'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          <div className={!isOnline ? 'blur-md opacity-30 pointer-events-none select-none space-y-5' : 'space-y-5'}>
           {pastedLink && (
             <button
               type="button"
@@ -597,6 +670,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

@@ -120,7 +120,15 @@ export const AdminLoginView: React.FC = () => {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] flex flex-col justify-between px-4 py-8 sm:py-12">
       <div className="w-full max-w-[440px] mx-auto my-auto space-y-6">
-        <div className="text-center space-y-2.5">
+        <div className="text-center space-y-3">
+          <div className="w-20 h-20 rounded-[22px] overflow-hidden bg-[#0A0B0A] border border-[var(--border-strong)] shadow-xl mx-auto">
+            <img
+              src="/icons/admin-icon.jpg"
+              alt="LOWERVIBE Administration"
+              draggable={false}
+              className="w-full h-full object-cover"
+            />
+          </div>
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--accent-text)]">
             <ShieldCheck className="w-4 h-4" />
             <span>LOWERVIBE Administration</span>

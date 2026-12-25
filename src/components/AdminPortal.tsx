@@ -195,7 +195,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     tracks,
     albums,
     artists,
-    addNewTrack,
+    saveNewTrack,
     updateTrack,
     updateAlbum,
     deleteTrack,
@@ -473,6 +473,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [smtpUserInput, setSmtpUserInput] = useState('');
   const [smtpPassInput, setSmtpPassInput] = useState('');
   const [smtpFromInput, setSmtpFromInput] = useState('LOWERVIBE <lowervibe@gmail.com>');
+  const smtpHostRef = useRef<HTMLInputElement>(null);
+  const smtpPortRef = useRef<HTMLInputElement>(null);
+  const smtpUserRef = useRef<HTMLInputElement>(null);
+  const smtpPassRef = useRef<HTMLInputElement>(null);
+  const smtpFromRef = useRef<HTMLInputElement>(null);
   const [isSavingSmtp, setIsSavingSmtp] = useState(false);
   const [isTestingRealSmtp, setIsTestingRealSmtp] = useState(false);
   const [smtpActionFeedback, setSmtpActionFeedback] = useState<{
@@ -765,6 +770,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const handleAdminUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canAccessTab('catalog')) {
+      showToast('Catalog upload permission is required to publish tracks.');
+      return;
+    }
     const cleanStreamUrl = audioStreamUrl.trim();
     if (!audioFile && !cleanStreamUrl) {
       showToast('Select an audio file or provide an HTTPS audio URL.');
@@ -785,7 +794,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
     try {
       const trackId = `track-${Date.now()}`;
-      const ownerId = currentUser?.id || 'admin';
+      const ownerId = auth.currentUser?.uid || currentUser?.id || 'admin';
       let audioUrl = cleanStreamUrl;
       let storageAudioPath: string | undefined;
 
@@ -949,6 +958,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         reposts: 0,
         releaseDate: new Date().toISOString().split('T')[0],
         isDraft: false,
+        isDeranked: false,
+        moderationStatus: 'published',
         isCertified: true,
         ...(extractedMeta?.waveformData && extractedMeta.waveformData.length > 0
           ? { waveformData: extractedMeta.waveformData }
@@ -963,25 +974,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       };
 
       setUploadProgress(92);
-      addNewTrack(newTrackObj);
+      const savedTrack = await saveNewTrack(newTrackObj);
 
       if (announceNewRelease) {
-        await sendNotification({
-          userId: 'all',
-          type: 'news',
-          title: `New release: ${newTrackObj.title}`,
-          message: `${cleanArtist} just released "${newTrackObj.title}" (${finalGenre}).`,
-          actionRoute: `/tracks/${trackId}`,
-        });
+        try {
+          await sendNotification({
+            userId: 'all',
+            type: 'new_release',
+            title: `New release: ${savedTrack.title}`,
+            message: `${cleanArtist} just released "${savedTrack.title}" (${finalGenre}).`,
+            actionRoute: `/tracks/${savedTrack.id}`,
+          });
+        } catch (notifErr) {
+          console.warn('Release notification note:', notifErr);
+        }
       }
 
       setUploadProgress(100);
-      showToast(`Uploaded "${newTrackObj.title}"!`);
+      showToast(`Published "${savedTrack.title}" live on LOWERVIBE!`);
 
       setTimeout(() => {
         setIsUploadModalOpen(false);
         resetUploadForm();
-        playTrack(newTrackObj);
+        playTrack(savedTrack);
       }, 300);
     } catch (err: any) {
       console.error('Upload error:', err);
@@ -1158,7 +1173,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     };
 
     try {
-      if (isVerifiedAdminSession) {
+      const canReadUsers = isHeadAdmin || allowedAssistantPerms.has('users');
+      const canReadEngagement = isHeadAdmin || allowedAssistantPerms.has('engagement');
+      const canReadReports = isHeadAdmin || allowedAssistantPerms.has('reports');
+      const canReadBookings = isHeadAdmin || allowedAssistantPerms.has('bookings');
+
+      if (isVerifiedAdminSession && canReadUsers) {
         setUsersSyncState('syncing');
         setUsersSyncError(null);
 
@@ -1208,7 +1228,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             setUsersSyncError(formatFirebaseError(err, 'Could not sync users from Firestore'));
           }
         );
+      } else {
+        setDbUsers([]);
+        setTotalFirestoreUsersCount(null);
+        setUsersSyncState('idle');
+        setUsersSyncError(null);
+      }
 
+      if (isVerifiedAdminSession && canReadEngagement) {
         clearLegacyLocalFallbackEvents();
         setEngagementSyncState('syncing');
         setEngagementSyncError(null);
@@ -1234,7 +1261,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             }
           }
         );
+      } else {
+        setPlatformEvents([]);
+        setEngagementSyncState('idle');
+        setEngagementSyncError(null);
+      }
 
+      if (isVerifiedAdminSession && canReadReports) {
         getDocs(query(collection(db, 'reports'), limit(120)))
           .then((snap) => {
             if (!cancelled) {
@@ -1244,7 +1277,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           .catch((err) => {
             if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_reports');
           });
+      } else {
+        setReports([]);
+      }
 
+      if (isVerifiedAdminSession && canReadBookings) {
         getDocs(query(collection(db, 'bookings'), limit(120)))
           .then((snap) => {
             if (!cancelled) {
@@ -1257,37 +1294,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_bookings');
           });
       } else {
-        setDbUsers([]);
-        setTotalFirestoreUsersCount(null);
-        setUsersSyncState('idle');
-        setReports([]);
         setBookings([]);
-        setPlatformEvents([]);
-        setEngagementSyncState('idle');
-        setEngagementSyncError(null);
       }
 
-      getDoc(doc(db, 'admin_config', 'setup'))
-        .then((snap) => {
-          if (cancelled) return;
-          if (snap.exists()) {
-            setPlatformConfig(snap.data() as AdminConfig);
-          } else if (isVerifiedAdminSession) {
-            const initialConfig: AdminConfig = {
-              id: 'setup',
-              adminEmail: PRIMARY_ADMIN_EMAIL,
-              isInitialized: true,
-              royaltyPerStream: monetizationConfig.ratePerPlayMwk || 4.5,
-              maintenanceMode: false,
-              updatedAt: new Date().toISOString(),
-            };
-            setPlatformConfig(initialConfig);
-            void setDoc(doc(db, 'admin_config', 'setup'), initialConfig, { merge: true }).catch(() => {});
-          }
-        })
-        .catch((err) => {
-          if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_config');
-        });
+      if (isHeadAdmin) {
+        getDoc(doc(db, 'admin_config', 'setup'))
+          .then((snap) => {
+            if (cancelled) return;
+            if (snap.exists()) {
+              setPlatformConfig(snap.data() as AdminConfig);
+            } else {
+              const initialConfig: AdminConfig = {
+                id: 'setup',
+                adminEmail: PRIMARY_ADMIN_EMAIL,
+                isInitialized: true,
+                royaltyPerStream: monetizationConfig.ratePerPlayMwk || 4.5,
+                maintenanceMode: false,
+                updatedAt: new Date().toISOString(),
+              };
+              setPlatformConfig(initialConfig);
+              void setDoc(doc(db, 'admin_config', 'setup'), initialConfig, { merge: true }).catch(() => {});
+            }
+          })
+          .catch((err) => {
+            if (isQuotaExceededError(err)) markFirestoreQuotaExceeded('admin_config');
+          });
+      }
 
       unsubGenres = subscribeToFirestoreGenres((loaded) => {
         setFirestoreGenres(loaded);
@@ -1304,7 +1336,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         console.warn('Admin portal load notice:', e);
       }
     }
-  }, [currentUser?.id, currentUser?.email, emailVerified, isVerifiedAdminSession, usersReloadTick, engagementReloadTick]);
+  }, [
+    currentUser?.id,
+    currentUser?.email,
+    emailVerified,
+    isVerifiedAdminSession,
+    isHeadAdmin,
+    assistantRecord?.id,
+    allowedAssistantPerms,
+    usersReloadTick,
+    engagementReloadTick,
+  ]);
 
   const handleLoadMoreUsers = async () => {
     if (!usersCursorRef.current || isLoadingMoreUsers || !isVerifiedAdminSession) return;
@@ -1761,38 +1803,50 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     <div className="space-y-6 sm:space-y-8 animate-fadeIn pb-24">
       {/* Top Staff Header */}
       <div className="p-5 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[var(--text-muted)]">
-            <span className="font-bold text-[var(--accent-text)]">Standalone Administration</span>
-            <span>·</span>
-            <span>/administrationside</span>
-            <span>·</span>
-            <span>
-              {isHeadAdmin ? 'Head Admin: ' : 'Assistant: '}
-              <span className="text-[var(--text)] font-bold">
-                {isHeadAdmin ? PRIMARY_ADMIN_EMAIL : assistantRecord?.email || currentUser?.email}
-              </span>
-            </span>
+        <div className="flex items-start gap-3.5">
+          <div className="w-12 h-12 rounded-2xl overflow-hidden bg-[#0A0B0A] border border-[var(--border-strong)] shrink-0 shadow-md">
+            <img
+              src="/icons/admin-icon.jpg"
+              alt="LOWERVIBE Administration"
+              draggable={false}
+              className="w-full h-full object-cover"
+            />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-[var(--text)]">
-            {isHeadAdmin ? 'LOWERVIBE Administration' : `${assistantRecord?.roleTitle || 'Assistant'} Workspace`}
-          </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            {isHeadAdmin
-              ? 'Full administration workspace for staff, users, artist approvals, catalog time, moderation, payouts, and platform rules.'
-              : `Scoped assistant workspace assigned by ${PRIMARY_ADMIN_EMAIL}. You have access to your assigned sections only.`}
-          </p>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[var(--text-muted)]">
+              <span className="font-bold text-[var(--accent-text)]">Standalone Administration</span>
+              <span>·</span>
+              <span>/administrationside</span>
+              <span>·</span>
+              <span>
+                {isHeadAdmin ? 'Head Admin: ' : 'Assistant: '}
+                <span className="text-[var(--text)] font-bold">
+                  {isHeadAdmin ? PRIMARY_ADMIN_EMAIL : assistantRecord?.email || currentUser?.email}
+                </span>
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black font-heading tracking-tight text-[var(--text)]">
+              {isHeadAdmin ? 'LOWERVIBE Administration' : `${assistantRecord?.roleTitle || 'Assistant'} Workspace`}
+            </h1>
+            <p className="text-xs text-[var(--text-muted)]">
+              {isHeadAdmin
+                ? 'Full administration workspace for staff, users, artist approvals, catalog time, moderation, payouts, and platform rules.'
+                : `Scoped assistant workspace assigned by ${PRIMARY_ADMIN_EMAIL}. You have access to your assigned sections only.`}
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5 self-start md:self-auto flex-wrap">
-          <button
-            type="button"
-            onClick={() => setIsUploadModalOpen(true)}
-            className="px-4 py-2 rounded-full bg-[var(--accent)] text-xs font-bold text-[var(--accent-contrast)] transition flex items-center gap-1.5 cursor-pointer min-h-[44px]"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Upload Song</span>
-          </button>
+          {canAccessTab('catalog') && (
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="px-4 py-2 rounded-full bg-[var(--accent)] text-xs font-bold text-[var(--accent-contrast)] transition flex items-center gap-1.5 cursor-pointer min-h-[44px]"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload Song</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1844,18 +1898,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       {/* Metrics Ribbon */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div
-          onClick={() => setActiveTab('users')}
-          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+          onClick={() => canAccessTab('users') && setActiveTab('users')}
+          className={`p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1 transition ${
+            canAccessTab('users') ? 'hover:border-[var(--border-strong)] cursor-pointer' : 'opacity-75'
+          }`}
         >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Users (Live)</span>
           <div className="text-xl font-black text-[var(--text)] tabular-nums">
-            {totalFirestoreUsersCount !== null ? totalFirestoreUsersCount : dbUsers.length}
+            {canAccessTab('users')
+              ? totalFirestoreUsersCount !== null
+                ? totalFirestoreUsersCount
+                : dbUsers.length
+              : '—'}
           </div>
         </div>
 
         <div
-          onClick={() => setActiveTab('applications')}
-          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+          onClick={() => canAccessTab('applications') && setActiveTab('applications')}
+          className={`p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1 transition ${
+            canAccessTab('applications') ? 'hover:border-[var(--border-strong)] cursor-pointer' : 'opacity-75'
+          }`}
         >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Artist Requests</span>
           <div className={`text-xl font-black tabular-nums ${pendingApplicationsCount > 0 ? 'text-[var(--accent-text)]' : 'text-[var(--text)]'}`}>
@@ -1865,7 +1927,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
         <div
           onClick={() => canAccessTab('catalog') && setActiveTab('catalog')}
-          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+          className={`p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1 transition ${
+            canAccessTab('catalog') ? 'hover:border-[var(--border-strong)] cursor-pointer' : 'opacity-75'
+          }`}
         >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Catalog Time</span>
           <div className="text-xl font-black text-[var(--text)] tabular-nums">{totalCatalogDurationLabel}</div>
@@ -1877,22 +1941,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
 
         <div
-          onClick={() => setActiveTab('royalties')}
-          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+          onClick={() => canAccessTab('royalties') && setActiveTab('royalties')}
+          className={`p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1 transition ${
+            canAccessTab('royalties') ? 'hover:border-[var(--border-strong)] cursor-pointer' : 'opacity-75'
+          }`}
         >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Payout Queue</span>
           <div className={`text-xl font-black tabular-nums ${pendingPayoutsCount > 0 ? 'text-[var(--violet)]' : 'text-[var(--text)]'}`}>
-            {pendingPayoutsCount}
+            {canAccessTab('royalties') ? pendingPayoutsCount : '—'}
           </div>
         </div>
 
         <div
-          onClick={() => setActiveTab('reports')}
-          className="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] space-y-1 cursor-pointer transition"
+          onClick={() => canAccessTab('reports') && setActiveTab('reports')}
+          className={`p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] space-y-1 transition ${
+            canAccessTab('reports') ? 'hover:border-[var(--border-strong)] cursor-pointer' : 'opacity-75'
+          }`}
         >
           <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">Reports</span>
           <div className={`text-xl font-black tabular-nums ${pendingReportsCount > 0 ? 'text-[var(--danger)]' : 'text-[var(--text)]'}`}>
-            {pendingReportsCount}
+            {canAccessTab('reports') ? pendingReportsCount : '—'}
           </div>
         </div>
       </div>
@@ -2628,9 +2696,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <div className="space-y-1">
                         <label className="text-[11px] font-mono text-[var(--text-muted)] block">SMTP Host</label>
                         <input
+                          ref={smtpHostRef}
                           type="text"
                           value={smtpHostInput}
-                          onChange={(e) => setSmtpHostInput(e.target.value)}
+                          onChange={(e) => {
+                            setSmtpHostInput(e.target.value);
+                            if (smtpActionFeedback) setSmtpActionFeedback(null);
+                          }}
+                          spellCheck={false}
+                          autoCapitalize="none"
+                          autoCorrect="off"
                           placeholder="smtp.gmail.com"
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
@@ -2638,9 +2713,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <div className="space-y-1">
                         <label className="text-[11px] font-mono text-[var(--text-muted)] block">Port</label>
                         <input
+                          ref={smtpPortRef}
                           type="number"
                           value={smtpPortInput}
-                          onChange={(e) => setSmtpPortInput(e.target.value)}
+                          onChange={(e) => {
+                            setSmtpPortInput(e.target.value);
+                            if (smtpActionFeedback) setSmtpActionFeedback(null);
+                          }}
                           placeholder="465"
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
@@ -2650,9 +2729,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Gmail / SMTP Username
                         </label>
                         <input
+                          ref={smtpUserRef}
                           type="text"
                           value={smtpUserInput}
-                          onChange={(e) => setSmtpUserInput(e.target.value)}
+                          onChange={(e) => {
+                            setSmtpUserInput(e.target.value);
+                            if (smtpActionFeedback) setSmtpActionFeedback(null);
+                          }}
+                          spellCheck={false}
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          autoComplete="off"
                           placeholder={smtpStatus?.userMasked || 'lowervibe@gmail.com'}
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
@@ -2662,9 +2749,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           16-Char App Password
                         </label>
                         <input
+                          ref={smtpPassRef}
                           type="password"
                           value={smtpPassInput}
-                          onChange={(e) => setSmtpPassInput(e.target.value)}
+                          onChange={(e) => {
+                            setSmtpPassInput(e.target.value);
+                            if (smtpActionFeedback) setSmtpActionFeedback(null);
+                          }}
+                          autoComplete="new-password"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           placeholder="xxxx xxxx xxxx xxxx"
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
@@ -2677,9 +2772,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Sender Display Name &amp; Email (From)
                         </label>
                         <input
+                          ref={smtpFromRef}
                           type="text"
                           value={smtpFromInput}
-                          onChange={(e) => setSmtpFromInput(e.target.value)}
+                          onChange={(e) => {
+                            setSmtpFromInput(e.target.value);
+                            if (smtpActionFeedback) setSmtpActionFeedback(null);
+                          }}
+                          autoComplete="off"
                           placeholder="LOWERVIBE <lowervibe@gmail.com>"
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs text-[var(--text)]"
                         />
@@ -2691,30 +2791,48 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           disabled={isSavingSmtp}
                           onClick={async () => {
                             setSmtpActionFeedback(null);
-                            if (!smtpHostInput.trim() || !smtpUserInput.trim() || !smtpPassInput.trim()) {
+                            if (smtpStatus?.isStaticHostOffline || authEmailLoadError?.includes('static Firebase Hosting')) {
+                              setSmtpActionFeedback({
+                                ok: false,
+                                message:
+                                  'Email backend (/api) is not active on static Firebase Hosting. Paste your live Node server URL in the box above and tap "Connect & Refresh" first.',
+                              });
+                              return;
+                            }
+                            const resolvedHost = (smtpHostRef.current?.value ?? smtpHostInput).trim();
+                            const resolvedPort = Number(smtpPortRef.current?.value ?? smtpPortInput) || 465;
+                            const resolvedUser = (smtpUserRef.current?.value ?? smtpUserInput).trim();
+                            const resolvedPass = (smtpPassRef.current?.value ?? smtpPassInput).trim();
+                            const resolvedFrom = (smtpFromRef.current?.value ?? smtpFromInput).trim();
+                            if (!resolvedHost || !resolvedUser || !resolvedPass) {
                               setSmtpActionFeedback({
                                 ok: false,
                                 message: 'Enter SMTP Host, Gmail address, and 16-character App Password first.',
                               });
                               return;
                             }
+                            if (resolvedHost !== smtpHostInput) setSmtpHostInput(resolvedHost);
+                            if (resolvedUser !== smtpUserInput) setSmtpUserInput(resolvedUser);
+                            if (resolvedPass !== smtpPassInput) setSmtpPassInput(resolvedPass);
+                            if (resolvedFrom !== smtpFromInput) setSmtpFromInput(resolvedFrom);
                             setIsSavingSmtp(true);
                             const res = await saveAdminSmtpSettings({
-                              host: smtpHostInput.trim(),
-                              port: Number(smtpPortInput) || 465,
-                              user: smtpUserInput.trim(),
-                              pass: smtpPassInput.trim(),
-                              fromAddress: smtpFromInput.trim(),
+                              host: resolvedHost,
+                              port: resolvedPort,
+                              user: resolvedUser,
+                              pass: resolvedPass,
+                              fromAddress: resolvedFrom,
                             });
                             setIsSavingSmtp(false);
                             if (res.ok) {
                               setSmtpPassInput('');
+                              if (smtpPassRef.current) smtpPassRef.current.value = '';
                               setAuthEmailSmtpConfigured(true);
                               const refreshed = await fetchAdminSmtpSettings();
                               if (refreshed.ok) setSmtpStatus(refreshed);
                               setSmtpActionFeedback({
                                 ok: true,
-                                message: `Verified and connected live SMTP (${res.userMasked || smtpUserInput.trim()}).`,
+                                message: `Verified and connected live SMTP (${res.userMasked || resolvedUser}).`,
                               });
                               showToast('Live Gmail SMTP connected!');
                             } else {

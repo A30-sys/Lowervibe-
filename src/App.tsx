@@ -1,7 +1,9 @@
-import { AlertTriangle, CheckCircle2, Download, FileText, Lock, Share2, ShieldCheck, Smartphone } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileText, Lock, LogOut, Share2, ShieldCheck, Smartphone, UploadCloud } from 'lucide-react';
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AdminAccessDeniedView } from './components/admin/AdminAccessDeniedView';
+import { AdminLoadingIntro } from './components/admin/AdminLoadingIntro';
 import { AdminLoginView } from './components/admin/AdminLoginView';
+import { CreatorInstallModal } from './components/creator/CreatorInstallModal';
 import { ArtistProfileModal } from './components/ArtistProfileModal';
 import { LogoutConfirmModal } from './components/auth/LogoutConfirmModal';
 import { ReauthModal } from './components/auth/ReauthModal';
@@ -10,9 +12,11 @@ import { CelebrationModal } from './components/CelebrationModal';
 import { CookieBanner } from './components/common/CookieBanner';
 import { ListeningBreakPrompt } from './components/common/ListeningBreakPrompt';
 import { LowervibeBanner } from './components/common/LowervibeBanner';
+import { OfflineBlurGate } from './components/common/OfflineBlurGate';
 import { PullToRefresh } from './components/common/PullToRefresh';
 import { StickyMobileCta } from './components/common/StickyMobileCta';
 import { TapFeedbackLayer } from './components/common/TapFeedbackLayer';
+import { LockScreenPlayerOverlay } from './components/player/LockScreenPlayerOverlay';
 import { CrashRecoveryHandler } from './components/CrashRecoveryHandler';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirstTimeTourModal } from './components/FirstTimeTourModal';
@@ -186,9 +190,19 @@ function AppContent() {
   const [tourDismissedInSession, setTourDismissedInSession] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [standaloneGateBypassed, setStandaloneGateBypassed] = useState(false);
+  const [creatorAuthRequested, setCreatorAuthRequested] = useState(false);
   const [isScrolledPastBannerSlot, setIsScrolledPastBannerSlot] = useState(false);
+  const [isLockScreenPlayerOpen, setIsLockScreenPlayerOpen] = useState(false);
   const [activeSharePromo, setActiveSharePromo] = useState<PromoSharePayload | null>(null);
   const standaloneInitialRoutedRef = useRef(false);
+
+  useEffect(() => {
+    const handleOpenLockScreen = () => setIsLockScreenPlayerOpen(true);
+    window.addEventListener('lowervibe:open-lock-screen-player', handleOpenLockScreen);
+    return () => {
+      window.removeEventListener('lowervibe:open-lock-screen-player', handleOpenLockScreen);
+    };
+  }, []);
 
   // Continuous listening break timer (soft prompt after 2 hours = 7200s of active playback)
   const CONTINUOUS_BREAK_INTERVAL_SECONDS = 7200;
@@ -411,16 +425,60 @@ function AppContent() {
         currentUser.applicationStatus === 'approved')
   );
 
-  const isStandaloneArtistApp = Boolean(
-    !standaloneGateBypassed && searchParams.get('standalone') === 'artist'
+  const creatorArtistProfile = currentUser
+    ? artists.find(
+        (a) =>
+          (currentUser.artistId && a.id === currentUser.artistId) ||
+          a.ownerId === currentUser.id ||
+          a.ownerUserId === currentUser.id ||
+          a.claimedByUserId === currentUser.id
+      ) || null
+    : null;
+
+  const isVerifiedArtistForCreator = Boolean(
+    currentUser && (isAdmin || creatorArtistProfile?.verified || creatorArtistProfile?.isVerified)
   );
 
-  // Dynamically bind the installable PWA manifest: LOWERVIBE Main App for listeners, LOWERVIBE Creator inside Studio for approved artists
+  const urlRequestsCreatorShell = searchParams.get('standalone') === 'artist';
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (urlRequestsCreatorShell && !standaloneGateBypassed) {
+      try {
+        sessionStorage.setItem('lowervibe_creator_shell_v1', '1');
+      } catch {}
+    }
+  }, [urlRequestsCreatorShell, standaloneGateBypassed]);
+
+  const storedCreatorShell = (() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem('lowervibe_creator_shell_v1') === '1';
+    } catch {
+      return false;
+    }
+  })();
+
+  const isStandaloneArtistApp = Boolean(
+    !standaloneGateBypassed && (urlRequestsCreatorShell || storedCreatorShell)
+  );
+
+  const exitCreatorShell = useCallback(() => {
+    try {
+      sessionStorage.removeItem('lowervibe_creator_shell_v1');
+    } catch {}
+    setStandaloneGateBypassed(true);
+    setCreatorAuthRequested(false);
+    navigate('/');
+  }, [navigate]);
+
+  // Dynamically bind the installable PWA manifest: LOWERVIBE Main App for listeners, LOWERVIBE Creator for verified artists
   useEffect(() => {
     setActivePwaManifest(
-      currentRoute.route === 'studio' && isApprovedArtistAccount ? 'creator' : 'main'
+      (isStandaloneArtistApp || currentRoute.route === 'studio') && isVerifiedArtistForCreator
+        ? 'creator'
+        : 'main'
     );
-  }, [currentRoute.route, isApprovedArtistAccount]);
+  }, [isStandaloneArtistApp, currentRoute.route, isVerifiedArtistForCreator]);
 
   // Prompt incomplete Google / email / legacy accounts to pick gender, age, genres & artists before entering
   useEffect(() => {
@@ -517,15 +575,24 @@ function AppContent() {
     return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, [navigate, dismissAllModals]);
 
-  // When an approved artist launches the standalone WebApp, open straight into Artist Creator
+  // Keep verified artists inside the isolated Creator app shell (never show listener discovery/home routes)
   useEffect(() => {
-    if (!authReady || !currentUser || !isApprovedArtistAccount || !isStandaloneArtistApp) return;
-    if (standaloneInitialRoutedRef.current) return;
-    standaloneInitialRoutedRef.current = true;
-    if (currentRoute.route === 'home') {
+    if (!authReady || !currentUser || !isVerifiedArtistForCreator || !isStandaloneArtistApp) return;
+    const listenerOnlyRoutes = new Set([
+      'home',
+      'discover',
+      'search',
+      'library',
+      'charts',
+      'artists',
+      'download',
+      'founder',
+    ]);
+    if (listenerOnlyRoutes.has(currentRoute.route)) {
+      standaloneInitialRoutedRef.current = true;
       navigate('/artistcreator?standalone=artist', { replace: true });
     }
-  }, [authReady, currentUser, isApprovedArtistAccount, isStandaloneArtistApp, currentRoute.route, navigate]);
+  }, [authReady, currentUser, isVerifiedArtistForCreator, isStandaloneArtistApp, currentRoute.route, navigate]);
 
   // Deny browser / webapp pinch, wheel, and keyboard zoom everywhere
   useEffect(() => {
@@ -866,7 +933,7 @@ function AppContent() {
     if (isHeadAdminUser || (assistantAdminRecord && assistantAdminRecord.active)) {
       return (
         <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] p-4 sm:p-8 max-w-6xl mx-auto">
-          <Suspense fallback={<PageLoader />}>
+          <Suspense fallback={<AdminLoadingIntro message="Loading administration console..." />}>
             <AdminPortal
               onBackToExplore={() => navigate('/')}
               assistantRecord={isHeadAdminUser ? null : assistantAdminRecord}
@@ -879,7 +946,7 @@ function AppContent() {
       return <AdminLoginView />;
     }
     if (isCheckingAssistantAdmin) {
-      return <PageLoader />;
+      return <AdminLoadingIntro message="Checking administrator credentials..." />;
     }
     return <AdminAccessDeniedView />;
   }
@@ -927,44 +994,106 @@ function AppContent() {
     );
   }
 
-  // Standalone LOWERVIBE Artist WebApp gate: only approved registered artists can access standalone mode
-  if (isStandaloneArtistApp && currentUser && !isApprovedArtistAccount) {
+  // Dedicated signed-out entry for the isolated LOWERVIBE Creator app shell
+  if (isStandaloneArtistApp && !currentUser && !creatorAuthRequested) {
     return (
-      <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-[28px] bg-[var(--surface)] border border-[var(--border-strong)] p-7 text-center space-y-5 shadow-2xl">
-          <div className="w-14 h-14 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center mx-auto text-[var(--violet)]">
-            <Lock className="w-7 h-7" />
+      <div className="min-h-screen bg-[#0A0B0A] text-[#F4F5F2] flex items-center justify-center p-5">
+        <div className="max-w-md w-full rounded-[28px] bg-[#141614] border border-white/10 p-7 text-center space-y-6 shadow-2xl">
+          <div className="w-20 h-20 rounded-[22px] overflow-hidden mx-auto border border-white/15 bg-[#0A0B0A] shadow-xl">
+            <img
+              src="/icons/creator-icon.jpg"
+              alt="LOWERVIBE Creator"
+              draggable={false}
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <div className="space-y-2">
+            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-[#C6FF3D]">
+              {'Verified Artists Only'}
+            </p>
+            <h1 className="text-2xl font-extrabold font-heading text-white tracking-tight">
+              {'LOWERVIBE Creator'}
+            </h1>
+            <p className="text-xs sm:text-sm text-white/65 leading-relaxed">
+              {'Sign in with your verified artist account to manage your music, analytics, profile, and payouts — isolated from the listener platform.'}
+            </p>
+          </div>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setCreatorAuthRequested(true)}
+              className="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] font-extrabold text-xs cursor-pointer hover:brightness-95 transition"
+            >
+              {'Sign in to Creator Studio'}
+            </button>
+            <button
+              type="button"
+              onClick={exitCreatorShell}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/5 border border-white/10 text-white/75 font-semibold text-xs cursor-pointer hover:text-white transition"
+            >
+              {'Open Main LOWERVIBE Site'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Standalone LOWERVIBE Creator app gate: ONLY VERIFIED artists can access the Creator app shell
+  if (isStandaloneArtistApp && currentUser && !isVerifiedArtistForCreator) {
+    return (
+      <div className="min-h-screen bg-[#0A0B0A] text-[#F4F5F2] flex items-center justify-center p-5">
+        <div className="max-w-md w-full rounded-[28px] bg-[#141614] border border-white/10 p-7 text-center space-y-5 shadow-2xl">
+          <div className="relative w-20 h-20 mx-auto">
+            <div className="w-20 h-20 rounded-[22px] overflow-hidden border border-white/15 bg-[#0A0B0A] shadow-xl">
+              <img
+                src="/icons/creator-icon.jpg"
+                alt="LOWERVIBE Creator"
+                draggable={false}
+                className="w-full h-full object-cover opacity-80"
+              />
+            </div>
+            <span className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-[#141614] border border-[#C6FF3D]/50 text-[#C6FF3D] flex items-center justify-center shadow-lg">
+              <Lock className="w-4 h-4" />
+            </span>
           </div>
           <div className="space-y-1.5">
-            <h1 className="text-xl font-extrabold font-heading text-[var(--text)]">
-              {'Approved Artists Only'}
+            <p className="text-[11px] font-mono font-bold uppercase tracking-[0.18em] text-[#C6FF3D]">
+              {'LOWERVIBE Creator'}
+            </p>
+            <h1 className="text-xl font-extrabold font-heading text-white">
+              {'Verified Artists Only'}
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
-              {'The standalone LOWERVIBE Artist WebApp unlocks automatically after your artist registration is approved. Submit or check your artist application first.'}
+            <p className="text-xs sm:text-sm text-white/65 leading-relaxed">
+              {isApprovedArtistAccount
+                ? 'Your artist profile is approved, but LOWERVIBE Creator unlocks exclusively once your official Verified Artist badge is active. Complete your verification milestones in Artist Studio.'
+                : 'The LOWERVIBE Creator app is restricted exclusively to verified artists. Apply for an artist profile and reach verified status to unlock access.'}
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5">
             <button
               type="button"
               onClick={() => {
+                try {
+                  sessionStorage.removeItem('lowervibe_creator_shell_v1');
+                } catch {}
                 setStandaloneGateBypassed(true);
                 navigate('/artistcreator');
               }}
-              className="flex-1 py-3 px-4 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] font-bold text-xs cursor-pointer"
+              className="flex-1 min-h-[44px] py-3 px-4 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] font-extrabold text-xs cursor-pointer"
             >
-              {currentUser.applicationStatus === 'pending'
+              {isApprovedArtistAccount
+                ? 'View Verification Status'
+                : currentUser.applicationStatus === 'pending'
                 ? 'View Approval Status'
-                : 'Register as Artist'}
+                : 'Apply as Artist'}
             </button>
             <button
               type="button"
-              onClick={() => {
-                setStandaloneGateBypassed(true);
-                navigate('/');
-              }}
-              className="flex-1 py-3 px-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text)] font-semibold text-xs cursor-pointer"
+              onClick={exitCreatorShell}
+              className="flex-1 min-h-[44px] py-3 px-4 rounded-2xl bg-white/5 border border-white/10 text-white/80 font-semibold text-xs cursor-pointer"
             >
-              {'Continue Listening'}
+              {'Exit to Main Site'}
             </button>
           </div>
         </div>
@@ -1054,87 +1183,134 @@ function AppContent() {
             }`}
           />
 
-          <StickyHeader
-            onOpenSearch={() => setIsSearchOpen(true)}
-            onOpenAccount={() => handleSelectTab('profile')}
-            onLogoClick={() => navigate('/')}
-          />
+          {!(isStandaloneArtistApp && isVerifiedArtistForCreator) && (
+            <StickyHeader
+              onOpenSearch={() => setIsSearchOpen(true)}
+              onOpenAccount={() => handleSelectTab('profile')}
+              onLogoClick={() => navigate('/')}
+            />
+          )}
 
           <OfflineBanner />
 
-          {/* Floating alert banner dock when user is scrolled past top banner slot (works identically in Browser & installed WebApp) */}
-          {isScrolledPastBannerSlot && visibleBanners.length > 0 && (
-            <div className="sticky top-[calc(4rem+env(safe-area-inset-top,0px))] z-30 px-3 sm:px-6 pt-2 pointer-events-none">
-              <div className="max-w-5xl mx-auto pointer-events-auto">
-                <LowervibeBanner
-                  key={`floating-${visibleBanners[0].id}`}
-                  id={visibleBanners[0].id}
-                  type={visibleBanners[0].type}
-                  title={visibleBanners[0].title}
-                  message={visibleBanners[0].message}
-                  artworkUrl={visibleBanners[0].artworkUrl}
-                  actionLabel={visibleBanners[0].actionLabel}
-                  actionRoute={visibleBanners[0].actionRoute}
-                  dismissible={visibleBanners[0].dismissible}
-                  tone={visibleBanners[0].tone}
-                  category={visibleBanners[0].category}
-                  compact
-                  onAction={visibleBanners[0].onAction}
-                  onDismiss={() => dismissBanner(visibleBanners[0].id)}
-                  onNavigate={navigate}
-                />
+          {/* Floating alert banner dock when user is scrolled past top banner slot (hidden in isolated Creator shell) */}
+          {!(isStandaloneArtistApp && isVerifiedArtistForCreator) &&
+            isScrolledPastBannerSlot &&
+            visibleBanners.length > 0 && (
+              <div className="sticky top-[calc(4rem+env(safe-area-inset-top,0px))] z-30 px-3 sm:px-6 pt-2 pointer-events-none">
+                <div className="max-w-5xl mx-auto pointer-events-auto">
+                  <LowervibeBanner
+                    key={`floating-${visibleBanners[0].id}`}
+                    id={visibleBanners[0].id}
+                    type={visibleBanners[0].type}
+                    title={visibleBanners[0].title}
+                    message={visibleBanners[0].message}
+                    artworkUrl={visibleBanners[0].artworkUrl}
+                    actionLabel={visibleBanners[0].actionLabel}
+                    actionRoute={visibleBanners[0].actionRoute}
+                    dismissible={visibleBanners[0].dismissible}
+                    tone={visibleBanners[0].tone}
+                    category={visibleBanners[0].category}
+                    compact
+                    onAction={visibleBanners[0].onAction}
+                    onDismiss={() => dismissBanner(visibleBanners[0].id)}
+                    onNavigate={navigate}
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Standalone Artist WebApp quick switcher (Studio / Artist Page / Withdrawals) */}
-          {isStandaloneArtistApp && isApprovedArtistAccount && (
-            <div className="bg-[var(--surface)] border-b border-[var(--border)] px-4 py-2">
-              <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-[var(--accent-text)] tracking-tight text-xs">
-                  LOWERVIBE Creator
-                </span>
-                <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Isolated LOWERVIBE Creator App Header (3-zone workspace header — zero main listener platform chrome) */}
+          {isStandaloneArtistApp && isVerifiedArtistForCreator && (
+            <header className="sticky top-0 z-40 bg-[#0A0B0A]/95 backdrop-blur-md border-b border-white/10 pt-[env(safe-area-inset-top,0px)]">
+              <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigate('/artistcreator?standalone=artist')}
+                  className="flex items-center gap-2.5 min-w-0 cursor-pointer shrink-0"
+                >
+                  <img
+                    src="/icons/creator-icon.jpg"
+                    alt="LOWERVIBE Creator"
+                    draggable={false}
+                    className="w-9 h-9 rounded-[11px] object-cover border border-white/15 shrink-0"
+                  />
+                  <div className="text-left leading-tight hidden sm:block">
+                    <div className="text-sm font-extrabold text-white tracking-tight">
+                      LOWERVIBE Creator
+                    </div>
+                    <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#C6FF3D]">
+                      Verified Studio
+                    </div>
+                  </div>
+                </button>
+
+                <nav
+                  aria-label="Creator navigation"
+                  className="flex items-center gap-1 overflow-x-auto scrollbar-none"
+                >
+                  {[
+                    {
+                      label: 'Studio',
+                      active:
+                        currentRoute.route === 'studio' &&
+                        searchParams.get('tab') !== 'withdrawals' &&
+                        searchParams.get('tab') !== 'upload',
+                      onClick: () => navigate('/artistcreator?standalone=artist'),
+                    },
+                    {
+                      label: 'My Page',
+                      active: currentRoute.route === 'artist_detail',
+                      onClick: () => {
+                        const targetId = creatorArtistProfile?.slug || creatorArtistProfile?.id || currentUser?.artistId;
+                        if (targetId) navigate(`/artists/${targetId}?standalone=artist`);
+                        else navigate('/artistcreator?standalone=artist');
+                      },
+                    },
+                    {
+                      label: 'Withdrawals',
+                      active:
+                        currentRoute.route === 'studio' &&
+                        searchParams.get('tab') === 'withdrawals',
+                      onClick: () => navigate('/artistcreator?standalone=artist&tab=withdrawals'),
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
+                        item.active
+                          ? 'bg-[#C6FF3D] text-[#0A0B0A] font-bold'
+                          : 'text-white/70 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </nav>
+
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => navigate('/artistcreator?standalone=artist')}
-                    className={`px-3 py-1 rounded-full font-semibold cursor-pointer ${
-                      currentRoute.route === 'studio' && searchParams.get('tab') !== 'withdrawals'
-                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                        : 'bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)]'
-                    }`}
+                    onClick={() => navigate('/artistcreator?standalone=artist&tab=upload')}
+                    className="px-3.5 py-2 rounded-full bg-[#C6FF3D] text-[#0A0B0A] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:brightness-95 transition whitespace-nowrap"
                   >
-                    {t('artist_creator', 'Artist Creator')}
+                    <UploadCloud className="w-3.5 h-3.5" />
+                    <span className="hidden xs:inline">{'Upload'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const targetId = currentUser?.artistId;
-                      if (targetId) navigate(`/artists/${targetId}?standalone=artist`);
-                      else navigate('/artistcreator?standalone=artist');
-                    }}
-                    className={`px-3 py-1 rounded-full font-semibold cursor-pointer ${
-                      currentRoute.route === 'artist_detail'
-                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                        : 'bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)]'
-                    }`}
+                    onClick={exitCreatorShell}
+                    title="Exit to main LOWERVIBE site"
+                    aria-label="Exit Creator mode"
+                    className="w-9 h-9 rounded-full bg-white/5 border border-white/10 text-white/65 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer transition"
                   >
-                    {'My Artist Page'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/artistcreator?standalone=artist&tab=withdrawals')}
-                    className={`px-3 py-1 rounded-full font-semibold cursor-pointer ${
-                      currentRoute.route === 'studio' && searchParams.get('tab') === 'withdrawals'
-                        ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                        : 'bg-[var(--surface-2)] text-[var(--text)] border border-[var(--border)]'
-                    }`}
-                  >
-                    {t('studio_tab_withdrawals', 'Withdrawals')}
+                    <LogOut className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-            </div>
+            </header>
           )}
 
           {/* Terms update acknowledgment banner */}
@@ -1195,7 +1371,7 @@ function AppContent() {
                 isPlayerMounted && !isPlayerExiting ? 'pb-40 md:pb-28' : 'pb-20 md:pb-0'
               }`}
             >
-              {visibleBanners.length > 0 && (
+              {!(isStandaloneArtistApp && isVerifiedArtistForCreator) && visibleBanners.length > 0 && (
                 <div className="space-y-3 mb-5">
                   {visibleBanners.map((banner) => (
                     <LowervibeBanner
@@ -1224,36 +1400,58 @@ function AppContent() {
               >
                 <Suspense fallback={<PageLoader />}>
                   {currentRoute.route === 'home' && (
-                    <HomeView
-                      onSelectArtist={handleSelectArtist}
-                      onOpenTrackDetails={handleOpenTrackDetails}
-                      onOpenLegal={openLegalModal}
-                      onOpenStudio={() => handleSelectTab('upload')}
-                      onSelectCategory={handleSelectCategory}
-                    />
+                    <OfflineBlurGate mode="browse">
+                      <HomeView
+                        onSelectArtist={handleSelectArtist}
+                        onOpenTrackDetails={handleOpenTrackDetails}
+                        onOpenLegal={openLegalModal}
+                        onOpenStudio={() => handleSelectTab('upload')}
+                        onSelectCategory={handleSelectCategory}
+                      />
+                    </OfflineBlurGate>
                   )}
 
                   {currentRoute.route === 'discover' && (
-                    <DiscoverView
-                      onSelectArtist={handleSelectArtist}
-                      onOpenTrackDetails={handleOpenTrackDetails}
-                    />
+                    <OfflineBlurGate mode="browse">
+                      <DiscoverView
+                        onSelectArtist={handleSelectArtist}
+                        onOpenTrackDetails={handleOpenTrackDetails}
+                      />
+                    </OfflineBlurGate>
                   )}
 
-                  {currentRoute.route === 'artists' && <ArtistsRosterView />}
+                  {currentRoute.route === 'artists' && (
+                    <OfflineBlurGate mode="browse">
+                      <ArtistsRosterView />
+                    </OfflineBlurGate>
+                  )}
 
-                  {currentRoute.route === 'artist_detail' && <ArtistPublicPageView />}
+                  {currentRoute.route === 'artist_detail' && (
+                    <OfflineBlurGate mode="browse">
+                      <ArtistPublicPageView />
+                    </OfflineBlurGate>
+                  )}
 
-                  {currentRoute.route === 'album_detail' && <AlbumPublicPageView />}
+                  {currentRoute.route === 'album_detail' && (
+                    <OfflineBlurGate mode="browse">
+                      <AlbumPublicPageView />
+                    </OfflineBlurGate>
+                  )}
 
-                  {currentRoute.route === 'track_detail' && <TrackPublicPageView />}
+                  {currentRoute.route === 'track_detail' && (
+                    <OfflineBlurGate mode="browse">
+                      <TrackPublicPageView />
+                    </OfflineBlurGate>
+                  )}
 
                   {currentRoute.route === 'library' && (
                     <LibraryView onOpenTrackDetails={handleOpenTrackDetails} />
                   )}
 
                   {currentRoute.route === 'studio' && (
-                    <StudioView onOpenTrackDetails={handleOpenTrackDetails} />
+                    <OfflineBlurGate mode="studio">
+                      <StudioView onOpenTrackDetails={handleOpenTrackDetails} />
+                    </OfflineBlurGate>
                   )}
 
                   {currentRoute.route === 'account' && <AccountView />}
@@ -1263,17 +1461,27 @@ function AppContent() {
                   )}
 
                   {currentRoute.route === 'charts' && (
-                    <ChartsPromoView
-                      onOpenTrackDetails={handleOpenTrackDetails}
-                      onSharePromo={setActiveSharePromo}
-                    />
+                    <OfflineBlurGate mode="browse">
+                      <ChartsPromoView
+                        onOpenTrackDetails={handleOpenTrackDetails}
+                        onSharePromo={setActiveSharePromo}
+                      />
+                    </OfflineBlurGate>
                   )}
 
-                  {currentRoute.route === 'founder' && <FounderProfileView />}
+                  {currentRoute.route === 'founder' && (
+                    <OfflineBlurGate mode="browse">
+                      <FounderProfileView />
+                    </OfflineBlurGate>
+                  )}
 
                   {currentRoute.route === 'thank_you' && <ThankYouView />}
 
-                  {currentRoute.route === 'download' && <DownloadAppView />}
+                  {currentRoute.route === 'download' && (
+                    <OfflineBlurGate mode="browse">
+                      <DownloadAppView />
+                    </OfflineBlurGate>
+                  )}
 
                   {currentRoute.route === 'not_found' && <NotFoundView />}
 
@@ -1281,13 +1489,18 @@ function AppContent() {
                 </Suspense>
               </div>
 
-              <Footer onOpenLegal={openLegalModal} onNavigate={navigate} />
+              {!(isStandaloneArtistApp && isVerifiedArtistForCreator) && (
+                <Footer onOpenLegal={openLegalModal} onNavigate={navigate} />
+              )}
             </main>
           </PullToRefresh>
 
-          <BottomTabBar activeTab={activeTab} onSelectTab={handleSelectTab} />
-
-          <StickyMobileCta isPlayerVisible={isPlayerMounted && !isPlayerExiting} />
+          {!(isStandaloneArtistApp && isVerifiedArtistForCreator) && (
+            <>
+              <BottomTabBar activeTab={activeTab} onSelectTab={handleSelectTab} />
+              <StickyMobileCta isPlayerVisible={isPlayerMounted && !isPlayerExiting} />
+            </>
+          )}
         </>
       )}
 
@@ -1446,9 +1659,15 @@ function AppContent() {
         <FullscreenPlayerModal />
       </Suspense>
 
+      <LockScreenPlayerOverlay
+        isOpen={isLockScreenPlayerOpen}
+        onClose={() => setIsLockScreenPlayerOpen(false)}
+      />
+
       <FirstTimeTourModal
         isOpen={Boolean(
-          currentUser &&
+          !(isStandaloneArtistApp && isVerifiedArtistForCreator) &&
+            currentUser &&
             !isOnboardingOpen &&
             !currentUser.hasCompletedTour &&
             !tourDismissedInSession &&
@@ -1496,6 +1715,7 @@ export default function App() {
                       <AppUpdateModal />
                       <PostUpdateGuideModal />
                       <PwaInstallPrompt />
+                      <CreatorInstallModal />
                       <LogoutConfirmModal />
                       <AppContent />
                     </OfflineQueueProvider>

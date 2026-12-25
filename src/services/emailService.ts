@@ -126,23 +126,25 @@ async function fetchEmailApiJson<T>(
     }
   };
 
-  try {
-    const primary = await tryEndpoint(path);
-    if (!primary.isHtmlFallback && primary.data !== null) {
-      return { ok: primary.ok, status: primary.status, data: primary.data };
-    }
+  const remoteBase = getSavedEmailBackendUrl();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
-    const remoteBase = getSavedEmailBackendUrl();
+  try {
     if (remoteBase) {
-      const remoteUrl = `${remoteBase}${path.startsWith('/') ? path : `/${path}`}`;
+      const remoteUrl = `${remoteBase}${normalizedPath}`;
       try {
         const remote = await tryEndpoint(remoteUrl);
         if (!remote.isHtmlFallback && remote.data !== null) {
           return { ok: remote.ok, status: remote.status, data: remote.data };
         }
       } catch {
-        // Remote endpoint unreachable; fall through to diagnostic error
+        // Remote endpoint unreachable or CORS-blocked; try same-origin fallback before returning error
       }
+    }
+
+    const primary = await tryEndpoint(normalizedPath);
+    if (!primary.isHtmlFallback && primary.data !== null) {
+      return { ok: primary.ok, status: primary.status, data: primary.data };
     }
 
     if (primary.isHtmlFallback) {
@@ -151,8 +153,9 @@ async function fetchEmailApiJson<T>(
         status: 503,
         data: null,
         isStaticHostOffline: true,
-        error:
-          'Email server (/api) is not active on static Firebase Hosting alone. Run your Node server (npm start) or connect your Backend Server URL in Admin Portal -> Automatic Email Delivery.',
+        error: remoteBase
+          ? `Could not reach /api on your saved backend (${remoteBase}). Verify the server is running and allows CORS from this site.`
+          : 'Email server (/api) is not active on static Firebase Hosting alone. Run your Node server (npm start) or connect your Backend Server URL in Admin Portal -> Automatic Email Delivery.',
       };
     }
 

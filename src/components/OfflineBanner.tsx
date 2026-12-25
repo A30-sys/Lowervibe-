@@ -79,8 +79,8 @@ export const OfflineBanner: React.FC = () => {
               </span>
               <span className="hidden sm:inline text-xs font-medium text-[var(--lv-text-dim)] truncate">
                 {downloadedCount > 0
-                  ? 'Downloaded songs ready for playback'
-                  : 'Browsing locally cached catalog'}
+                  ? 'Turn on internet to browse online music · Downloaded songs ready'
+                  : 'Turn on internet to browse & enjoy smooth music'}
               </span>
             </div>
 

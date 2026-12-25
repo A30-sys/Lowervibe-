@@ -24,6 +24,7 @@ export type PlatformEventType = 'download' | 'share';
 export type PlatformEventChannel =
   | 'apk_download'
   | 'apk_update'
+  | 'creator_app'
   | 'track_offline'
   | 'batch_offline'
   | 'copy_link'
@@ -401,6 +402,8 @@ export function formatPlatformEventChannelLabel(channel: PlatformEventChannel | 
       return 'APK Download';
     case 'apk_update':
       return 'APK Update';
+    case 'creator_app':
+      return 'Creator App Install';
     case 'track_offline':
       return 'Offline Song Save';
     case 'batch_offline':

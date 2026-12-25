@@ -2384,15 +2384,39 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               </div>
             )}
 
-            {!isRunningInsideNativeAndroidApk() && (
+            {!(
+              searchParams.get('standalone') === 'artist' ||
+              (() => {
+                try {
+                  return sessionStorage.getItem('lowervibe_creator_shell_v1') === '1';
+                } catch {
+                  return false;
+                }
+              })()
+            ) && (
               <button
                 type="button"
-                onClick={() => openPwaInstallPrompt('main')}
-                className="px-3.5 py-2 rounded-full bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--accent-text)] flex items-center gap-1.5 cursor-pointer"
-                title={'Download LOWERVIBE Android APK'}
+                onClick={() => openPwaInstallPrompt('creator')}
+                className={`px-3.5 py-2 rounded-full border text-xs font-bold flex items-center gap-2 cursor-pointer transition ${
+                  isAdmin || currentArtist?.verified || currentArtist?.isVerified
+                    ? 'bg-[var(--surface-2)] border-[var(--accent)]/50 hover:border-[var(--accent)] text-[var(--accent-text)]'
+                    : 'bg-[var(--surface-2)] border-[var(--border)] hover:border-[var(--border-strong)] text-[var(--text-muted)]'
+                }`}
+                title={
+                  isAdmin || currentArtist?.verified || currentArtist?.isVerified
+                    ? 'Install LOWERVIBE Creator App (Verified Artist)'
+                    : 'LOWERVIBE Creator App — Verified Artists Only'
+                }
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>{'Download APK'}</span>
+                <img
+                  src="/icons/creator-icon.jpg"
+                  alt=""
+                  className="w-4 h-4 rounded-[5px] object-cover shrink-0"
+                />
+                <span>{'Creator App'}</span>
+                {!(isAdmin || currentArtist?.verified || currentArtist?.isVerified) && (
+                  <Lock className="w-3 h-3 shrink-0 opacity-75" />
+                )}
               </button>
             )}
             {currentArtist && (
@@ -2634,6 +2658,84 @@ export const StudioView: React.FC<{ onOpenTrackDetails: (track: Track) => void }
               )}
             </div>
           )}
+
+          {/* Dedicated LOWERVIBE Creator App card — Verified Artists Only */}
+          <div className="p-5 sm:p-6 rounded-[24px] bg-[var(--surface)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-4 min-w-0">
+              <div className="w-16 h-16 rounded-[18px] overflow-hidden bg-[#0A0B0A] border border-[var(--border-strong)] shrink-0 shadow-md">
+                <img
+                  src="/icons/creator-icon.jpg"
+                  alt="LOWERVIBE Creator"
+                  draggable={false}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base font-extrabold text-[var(--text)]">
+                    {'LOWERVIBE Creator App'}
+                  </h2>
+                  {isAdmin || currentArtist?.verified || currentArtist?.isVerified ? (
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-500">
+                      {'Verified Artist Eligible'}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <Lock className="w-3 h-3" />
+                      <span>{'Verified Artists Only'}</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xl">
+                  {isAdmin || currentArtist?.verified || currentArtist?.isVerified
+                    ? 'Install the official LOWERVIBE Creator studio app with its dedicated logo & gear icon. Runs completely isolated from the listener platform — only your music, analytics, profile, and payouts.'
+                    : 'The downloadable LOWERVIBE Creator app with its dedicated logo & gear icon is reserved for verified artists. Complete your verification milestones above to unlock installation.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isAdmin || currentArtist?.verified || currentArtist?.isVerified ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openPwaInstallPrompt('creator')}
+                    className="px-4 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer hover:brightness-95 transition"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{'Install Creator App'}</span>
+                  </button>
+                  {!(
+                    searchParams.get('standalone') === 'artist' ||
+                    (() => {
+                      try {
+                        return sessionStorage.getItem('lowervibe_creator_shell_v1') === '1';
+                      } catch {
+                        return false;
+                      }
+                    })()
+                  ) && (
+                    <a
+                      href="/artistcreator?standalone=artist"
+                      className="px-4 py-2.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] inline-flex items-center gap-1.5 transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      <span>{'Open Creator Mode'}</span>
+                    </a>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openPwaInstallPrompt('creator')}
+                  className="px-4 py-2.5 rounded-full bg-[var(--surface-2)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text-muted)] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{'Locked · Verified Only'}</span>
+                </button>
+              )}
+            </div>
+          </div>
 
           <StudioSongEarningsPanel
             artistId={currentArtist?.id}

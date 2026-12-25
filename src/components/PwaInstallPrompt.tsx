@@ -354,7 +354,11 @@ export const PwaInstallPrompt: React.FC = () => {
   }, [apkBlobUrl]);
 
   useEffect(() => {
-    const handleOpenInstallModal = () => {
+    const handleOpenInstallModal = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ target?: string }>).detail;
+      if (detail?.target === 'creator') {
+        return;
+      }
       if (!isNativeApk) {
         setShowTopBar(true);
       }
@@ -364,9 +368,9 @@ export const PwaInstallPrompt: React.FC = () => {
       }
     };
 
-    window.addEventListener('lowervibe:open-install-prompt', handleOpenInstallModal);
+    window.addEventListener('lowervibe:open-install-prompt', handleOpenInstallModal as EventListener);
     return () => {
-      window.removeEventListener('lowervibe:open-install-prompt', handleOpenInstallModal);
+      window.removeEventListener('lowervibe:open-install-prompt', handleOpenInstallModal as EventListener);
     };
   }, [isNativeApk, apkInfo.checked, probeApkAvailability]);
 
@@ -381,7 +385,18 @@ export const PwaInstallPrompt: React.FC = () => {
       'admin_access_denied',
     ]);
 
-    if (isNativeApk || skipAutoRoutes.has(currentRoute.route)) {
+    const inCreatorShell =
+      typeof window !== 'undefined' &&
+      (new URLSearchParams(window.location.search).get('standalone') === 'artist' ||
+        (() => {
+          try {
+            return sessionStorage.getItem('lowervibe_creator_shell_v1') === '1';
+          } catch {
+            return false;
+          }
+        })());
+
+    if (isNativeApk || inCreatorShell || skipAutoRoutes.has(currentRoute.route)) {
       setShowTopBar(false);
       return;
     }

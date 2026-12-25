@@ -30,6 +30,7 @@ import {
   trackMatchesTag,
 } from '../../utils/tags';
 import { LongPressDiv } from '../common/LongPressDiv';
+import { OfflineBlurGate } from '../common/OfflineBlurGate';
 import { SafeImage } from '../SafeImage';
 
 const RECENT_SEARCHES_KEY = 'lowervibe_recent_searches_v1';
@@ -340,6 +341,7 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
     matchedTracks.length + matchedArtists.length + matchedPlaylists.length + matchedGenres.length;
 
   return (
+    <OfflineBlurGate mode="search">
     <div className="max-w-5xl mx-auto px-4 py-4 pb-4 space-y-6 animate-fadeIn">
       {/* Search Input */}
       <form onSubmit={handleSubmit} className="relative">
@@ -1061,5 +1063,6 @@ export const SearchResultsView: React.FC<{ onOpenTrackDetails: (track: Track) =>
         </div>
       )}
     </div>
+    </OfflineBlurGate>
   );
 };

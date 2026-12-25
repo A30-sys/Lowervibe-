@@ -5,9 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -50,9 +53,12 @@ class LowervibeMediaService : Service() {
         const val ACTION_CMD_PREV = "app.web.lowervibemusic.action.PREV"
         const val ACTION_CMD_LIKE = "app.web.lowervibemusic.action.LIKE"
         const val ACTION_CMD_REPEAT = "app.web.lowervibemusic.action.REPEAT"
+        const val ACTION_CMD_SEEK = "app.web.lowervibemusic.action.SEEK"
+        const val ACTION_CMD_PLAY_TRACK_ID = "app.web.lowervibemusic.action.PLAY_TRACK_ID"
         const val CUSTOM_ACTION_LIKE = "app.web.lowervibemusic.custom.LIKE"
         const val CUSTOM_ACTION_REPEAT = "app.web.lowervibemusic.custom.REPEAT"
         const val ACTION_NATIVE_COMMAND_BROADCAST = "app.web.lowervibemusic.NATIVE_MEDIA_CMD"
+        const val ACTION_LOCK_SCREEN_STATE_BROADCAST = "app.web.lowervibemusic.LOCK_SCREEN_STATE"
 
         const val EXTRA_PAYLOAD_JSON = "payload_json"
         const val EXTRA_TITLE = "title"
@@ -60,6 +66,7 @@ class LowervibeMediaService : Service() {
         const val EXTRA_LYRIC_LINE = "lyric_line"
         const val EXTRA_COMMAND = "command"
         const val EXTRA_POSITION_MS = "position_ms"
+        const val EXTRA_TRACK_ID = "track_id"
         private const val DEVICE_AUDIO_PATH_PREFIX = "/__lv_device_audio/"
     }
 
@@ -87,10 +94,21 @@ class LowervibeMediaService : Service() {
 
     private var currentLockLyric: String = ""
     private var lyricsTimeline: List<NativeLyricLine> = emptyList()
+    private var lyricsJson: String = "[]"
+    private var queueJson: String = "[]"
+    private var playlistsJson: String = "[]"
     private var positionAnchorElapsedMs: Long = 0L
     private var positionAnchorTrackMs: Long = 0L
     private var cachedArtworkUrl: String = ""
     private var cachedArtworkBitmap: Bitmap? = null
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF && isPlaying) {
+                launchFullScreenLockPlayer()
+            }
+        }
+    }
 
     private val lyricTickerRunnable = object : Runnable {
         override fun run() {
@@ -122,6 +140,9 @@ class LowervibeMediaService : Service() {
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         ensureNotificationChannel()
         restoreRecentTrackFromPrefs()
+        runCatching {
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        }
 
         mediaSession = MediaSession(this, "LowervibeMediaSession").apply {
             @Suppress("DEPRECATION")
@@ -218,8 +239,26 @@ class LowervibeMediaService : Service() {
             ACTION_CMD_PLAY -> handlePlayCommand()
             ACTION_CMD_PAUSE -> handlePauseCommand()
             ACTION_CMD_NEXT -> handleNextCommand()
+            ACTION_CMD_PREV -> sendCommandToUi("prev", "")
             ACTION_CMD_LIKE -> handleLikeCommand()
             ACTION_CMD_REPEAT -> handleRepeatCommand()
+            ACTION_CMD_SEEK -> {
+                val seekMs = intent.getStringExtra(EXTRA_POSITION_MS)?.toLongOrNull() ?: 0L
+                val clamped = if (currentDurationMs > 0L) seekMs.coerceIn(0L, currentDurationMs) else seekMs.coerceAtLeast(0L)
+                currentPositionMs = clamped
+                positionAnchorTrackMs = clamped
+                positionAnchorElapsedMs = if (isPlaying) SystemClock.elapsedRealtime() else 0L
+                nativePlayer?.let { mp -> runCatching { mp.seekTo(clamped.toInt()) } }
+                savePrefs()
+                sendCommandToUi("seek", clamped.toString())
+                updateMediaSessionAndNotification()
+            }
+            ACTION_CMD_PLAY_TRACK_ID -> {
+                val targetId = intent.getStringExtra(EXTRA_TRACK_ID).orEmpty()
+                if (targetId.isNotBlank()) {
+                    sendCommandToUi("play_track_id", targetId)
+                }
+            }
             else -> updateMediaSessionAndNotification()
         }
 
@@ -242,6 +281,7 @@ class LowervibeMediaService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
         mainHandler.removeCallbacks(lyricTickerRunnable)
         mainHandler.removeCallbacks(positionSyncRunnable)
         stopNativeAudio()
@@ -251,6 +291,24 @@ class LowervibeMediaService : Service() {
         }
         runCatching { ioExecutor.shutdownNow() }
         super.onDestroy()
+    }
+
+    private fun launchFullScreenLockPlayer() {
+        runCatching {
+            val lockIntent = Intent(this, LockScreenPlayerActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+            }
+            startActivity(lockIntent)
+        }
+    }
+
+    private fun broadcastLockScreenState() {
+        val intent = Intent(ACTION_LOCK_SCREEN_STATE_BROADCAST).apply {
+            setPackage(packageName)
+        }
+        sendBroadcast(intent)
     }
 
     private fun effectivePlaybackPositionMs(): Long {
@@ -352,6 +410,7 @@ class LowervibeMediaService : Service() {
             isPlaying = playing
 
             if (rawLyricsArr != null) {
+                lyricsJson = rawLyricsArr.toString()
                 val parsedLines = ArrayList<NativeLyricLine>(rawLyricsArr.length())
                 for (i in 0 until rawLyricsArr.length()) {
                     val obj = rawLyricsArr.optJSONObject(i) ?: continue
@@ -363,8 +422,12 @@ class LowervibeMediaService : Service() {
                 }
                 lyricsTimeline = parsedLines.sortedBy { it.timeMs }
             } else if (trackChanged) {
+                lyricsJson = "[]"
                 lyricsTimeline = emptyList()
             }
+
+            json.optJSONArray("queueItems")?.let { queueJson = it.toString() }
+            json.optJSONArray("playlistsSummary")?.let { playlistsJson = it.toString() }
 
             if (lyric.isNotBlank()) {
                 currentLockLyric = lyric
@@ -688,6 +751,7 @@ class LowervibeMediaService : Service() {
                 nm.notify(NOTIFICATION_ID, notification)
             }
         }
+        broadcastLockScreenState()
     }
 
     private fun buildStickyNotification(displayArtist: String): Notification {
@@ -699,14 +763,22 @@ class LowervibeMediaService : Service() {
                 .appendQueryParameter("trackId", currentTrackId)
                 .appendQueryParameter("pos", activePosSec.toString())
         }
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("resumeTrackId", currentTrackId)
-            putExtra("resumeUrl", resumeUriBuilder.build().toString())
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isDeviceLocked = km?.isKeyguardLocked == true
+        val openAppIntent = if (isDeviceLocked) {
+            Intent(this, LockScreenPlayerActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        } else {
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("resumeTrackId", currentTrackId)
+                putExtra("resumeUrl", resumeUriBuilder.build().toString())
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             this,
-            10,
+            if (isDeviceLocked) 11 else 10,
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -855,8 +927,12 @@ class LowervibeMediaService : Service() {
             .putString("audioUrl", currentAudioUrl)
             .putLong("positionMs", currentPositionMs)
             .putLong("durationMs", currentDurationMs)
+            .putBoolean("isPlaying", isPlaying)
             .putBoolean("isLiked", isLiked)
             .putString("repeatMode", repeatMode)
+            .putString("lyricsJson", lyricsJson)
+            .putString("queueJson", queueJson)
+            .putString("playlistsJson", playlistsJson)
             .apply()
     }
 

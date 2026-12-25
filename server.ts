@@ -3034,6 +3034,30 @@ async function startServer() {
   }
 
   app.use('/api', (req, res, next) => {
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const isAllowedOrigin =
+      !reqOrigin ||
+      reqOrigin === 'https://lowervibemusic.web.app' ||
+      reqOrigin === 'https://lowervibemusic.firebaseapp.com' ||
+      /^https:\/\/ais-(?:dev|pre)-[a-z0-9-]+\.[a-z0-9.-]+\.run\.app$/i.test(reqOrigin) ||
+      /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(reqOrigin);
+
+    if (reqOrigin && isAllowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, Range, X-Asset-Id, X-Chunk-Index, X-Total-Chunks, X-Media-Content-Type, X-Owner-Id'
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(isAllowedOrigin ? 204 : 403).end();
+      return;
+    }
+
     // Allow media chunk streaming / GET fetches high throughput while bounding abuse
     const isStrictSensitive =
       req.path.startsWith('/auth/') || req.path.startsWith('/payouts/') || req.path.startsWith('/monetization/');

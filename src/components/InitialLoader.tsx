@@ -125,7 +125,19 @@ export const InitialLoader: React.FC = () => {
   const bootSyncTriggeredRef = useRef(false);
 
   const isAdminRoute =
-    typeof window !== 'undefined' && /^\/administrationside/i.test(window.location.pathname);
+    typeof window !== 'undefined' &&
+    /^\/(?:administrationside|administration|admin)(?:\/|$)/i.test(window.location.pathname);
+
+  const isCreatorStandaloneRoute =
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('standalone') === 'artist' ||
+      (() => {
+        try {
+          return sessionStorage.getItem('lowervibe_creator_shell_v1') === '1';
+        } catch {
+          return false;
+        }
+      })());
 
   const isDirectShareDeepLink =
     typeof window !== 'undefined' &&
@@ -153,7 +165,9 @@ export const InitialLoader: React.FC = () => {
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [enterRequested, setEnterRequested] = useState<boolean>(false);
   const [isExiting, setIsExiting] = useState<boolean>(false);
-  const [isDone, setIsDone] = useState<boolean>(isAdminRoute || isDirectShareDeepLink);
+  const [isDone, setIsDone] = useState<boolean>(
+    isAdminRoute || isCreatorStandaloneRoute || isDirectShareDeepLink
+  );
   const [isOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
