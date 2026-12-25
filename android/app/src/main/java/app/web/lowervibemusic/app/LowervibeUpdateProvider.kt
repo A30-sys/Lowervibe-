@@ -13,8 +13,11 @@ import java.io.FileNotFoundException
 class LowervibeUpdateProvider : ContentProvider() {
 
     companion object {
-        const val AUTHORITY = "app.web.lowervibemusic.app.apkprovider"
         private const val UPDATE_FILE_NAME = "LOWERVIBE-update.apk"
+
+        fun getAuthority(context: android.content.Context): String {
+            return "${context.packageName}.apkprovider"
+        }
 
         fun getUpdateFile(context: android.content.Context): File {
             val dir = File(context.filesDir, "updates")
@@ -22,8 +25,8 @@ class LowervibeUpdateProvider : ContentProvider() {
             return File(dir, UPDATE_FILE_NAME)
         }
 
-        fun getUpdateContentUri(): Uri {
-            return Uri.parse("content://$AUTHORITY/updates/$UPDATE_FILE_NAME")
+        fun getUpdateContentUri(context: android.content.Context): Uri {
+            return Uri.parse("content://${getAuthority(context)}/updates/$UPDATE_FILE_NAME")
         }
     }
 

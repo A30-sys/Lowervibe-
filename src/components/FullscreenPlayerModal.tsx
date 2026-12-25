@@ -56,6 +56,10 @@ import { SafeImage } from './SafeImage';
 import { getShortTrackShareUrl } from '../utils/shareLinks';
 import { LowervibeCornerWatermark } from './brand/LowerVibeLogo';
 import { SyncedLyricsStage } from './player/SyncedLyricsStage';
+import {
+  isRunningInsideNativeAndroidApk,
+  openNativeLockScreenPlayer,
+} from '../services/nativeAndroidBridge';
 
 export const FullscreenPlayerModal: React.FC = () => {
   const {
@@ -850,18 +854,22 @@ export const FullscreenPlayerModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap');
-                window.dispatchEvent(new CustomEvent('lowervibe:open-lock-screen-player'));
-              }}
-              className="rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
-              title="Open full-screen lock-screen player"
-              aria-label="Open full-screen lock-screen player"
-            >
-              <Maximize2 className="w-4 h-4 text-[#C6FF3D]" />
-            </button>
+            {isRunningInsideNativeAndroidApk() && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  if (!openNativeLockScreenPlayer()) {
+                    window.dispatchEvent(new CustomEvent('lowervibe:open-lock-screen-player'));
+                  }
+                }}
+                className="rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/10 transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
+                title="Open lock-screen player (APK)"
+                aria-label="Open lock-screen player"
+              >
+                <Maximize2 className="w-4 h-4 text-[#C6FF3D]" />
+              </button>
+            )}
 
             <button
               type="button"

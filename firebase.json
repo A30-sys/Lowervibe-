@@ -78,7 +78,7 @@
         ]
       },
       {
-        "source": "/downloads/*.apk",
+        "source": "/downloads/lowervibe-v2.apk",
         "headers": [
           {
             "key": "Content-Type",
@@ -87,6 +87,23 @@
           {
             "key": "Content-Disposition",
             "value": "attachment; filename=\"LOWERVIBE-v2.apk\""
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/downloads/lowervibe-creator.apk",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.android.package-archive"
+          },
+          {
+            "key": "Content-Disposition",
+            "value": "attachment; filename=\"LOWERVIBE-Creator.apk\""
           },
           {
             "key": "Cache-Control",

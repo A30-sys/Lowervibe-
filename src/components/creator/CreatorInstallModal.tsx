@@ -27,6 +27,9 @@ export const CreatorInstallModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
   const [installedDone, setInstalledDone] = useState(false);
+  const [creatorApkUrl, setCreatorApkUrl] = useState<string | null>(null);
+  const [creatorApkSizeMb, setCreatorApkSizeMb] = useState<string | null>(null);
+  const [checkingApk, setCheckingApk] = useState(false);
 
   const currentArtist = currentUser
     ? artists.find(
@@ -57,10 +60,90 @@ export const CreatorInstallModal: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isOpen || !isVerifiedArtist) return;
+    let cancelled = false;
+    const probeCreatorApk = async () => {
+      setCheckingApk(true);
+      try {
+        const res = await fetch('/api/creator-apk/status', { cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            available?: boolean;
+            downloadUrl?: string | null;
+            sizeBytes?: number | null;
+          };
+          if (!cancelled && data.available && data.downloadUrl) {
+            setCreatorApkUrl(data.downloadUrl);
+            setCreatorApkSizeMb(
+              typeof data.sizeBytes === 'number' && data.sizeBytes > 0
+                ? `${(data.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                : null
+            );
+            return;
+          }
+        }
+      } catch {}
+
+      try {
+        const head = await fetch('/downloads/lowervibe-creator.apk', {
+          method: 'HEAD',
+          cache: 'no-store',
+        });
+        const ct = (head.headers.get('content-type') || '').toLowerCase();
+        if (!cancelled && head.ok && !ct.includes('text/html')) {
+          const len = Number(head.headers.get('content-length') || '0');
+          setCreatorApkUrl('/downloads/lowervibe-creator.apk');
+          setCreatorApkSizeMb(len > 0 ? `${(len / (1024 * 1024)).toFixed(1)} MB` : null);
+          return;
+        }
+      } catch {}
+
+      if (!cancelled) {
+        setCreatorApkUrl(null);
+        setCreatorApkSizeMb(null);
+      }
+    };
+
+    void probeCreatorApk().finally(() => {
+      if (!cancelled) setCheckingApk(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isVerifiedArtist]);
+
   if (!isOpen) return null;
+
+  const handleDirectCreatorApkDownload = () => {
+    if (!isVerifiedArtist || !creatorApkUrl) return;
+    void recordPlatformEvent({
+      type: 'download',
+      channel: 'creator_app',
+      targetType: 'app',
+      targetId: 'lowervibe-creator-apk',
+      targetTitle: 'LOWERVIBE-Creator.apk',
+      url: /^https?:\/\//i.test(creatorApkUrl)
+        ? creatorApkUrl
+        : `${window.location.origin}${creatorApkUrl}`,
+    });
+    const link = document.createElement('a');
+    link.href = creatorApkUrl;
+    link.download = 'LOWERVIBE-Creator.apk';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setInstalledDone(true);
+    showToast('Downloading standalone LOWERVIBE-Creator.apk...');
+  };
 
   const handleInstallCreator = async () => {
     if (!isVerifiedArtist) return;
+    if (creatorApkUrl) {
+      handleDirectCreatorApkDownload();
+      return;
+    }
     setIsInstalling(true);
     try {
       setActivePwaManifest('creator');
@@ -78,7 +161,7 @@ export const CreatorInstallModal: React.FC = () => {
           targetTitle: 'LOWERVIBE Creator App',
           url: `${window.location.origin}/artistcreator?standalone=artist`,
         });
-        showToast('LOWERVIBE Creator app installed!');
+        showToast('LOWERVIBE Creator standalone app installed!');
         return;
       }
       if (outcome === 'dismissed') {
@@ -125,7 +208,7 @@ export const CreatorInstallModal: React.FC = () => {
                 <VerifiedArtistBadge variant="chip" size="xs" />
               </div>
               <p className="text-xs text-[var(--text-muted)]">
-                Official artist app · Verified artists only
+                Official standalone artist APK · Verified artists only
               </p>
             </div>
           </div>
@@ -147,30 +230,46 @@ export const CreatorInstallModal: React.FC = () => {
                 <span>Verified artist access confirmed</span>
               </div>
               <ul className="space-y-1.5 leading-relaxed">
+                <li>• Separate standalone package (app.web.lowervibemusic.creator) — installs side-by-side</li>
                 <li>• Dedicated app icon with the official LOWERVIBE logo &amp; gear mark</li>
-                <li>• Opens directly into your Artist Studio — separate from the listener platform</li>
-                <li>• Upload tracks, sync lyrics, track real plays, manage your profile &amp; withdraw earnings</li>
+                <li>• Opens directly into your isolated Artist Studio — never the listener feed</li>
               </ul>
             </div>
 
             {installedDone ? (
               <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 text-xs font-semibold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>LOWERVIBE Creator is installed on your home screen.</span>
+                <span>
+                  {creatorApkUrl
+                    ? 'LOWERVIBE-Creator.apk download started. Tap the file on your phone to install.'
+                    : 'LOWERVIBE Creator is installed as a standalone app on your home screen.'}
+                </span>
               </div>
             ) : (
               <div className="space-y-2.5">
                 <button
                   type="button"
-                  disabled={isInstalling}
+                  disabled={isInstalling || checkingApk}
                   onClick={() => void handleInstallCreator()}
                   className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 hover:brightness-95 transition"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>
-                    {isInstalling ? 'Preparing Creator App...' : 'Install LOWERVIBE Creator App'}
+                    {checkingApk
+                      ? 'Checking Creator APK...'
+                      : isInstalling
+                      ? 'Preparing Creator App...'
+                      : creatorApkUrl
+                      ? `Download Creator APK${creatorApkSizeMb ? ` (${creatorApkSizeMb})` : ''}`
+                      : 'Install Standalone Creator App'}
                   </span>
                 </button>
+
+                {!checkingApk && !creatorApkUrl && (
+                  <p className="text-[11px] text-amber-500 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 leading-relaxed">
+                    The signed standalone .apk file has not been uploaded to this server yet. You can install the standalone Creator app right now or publish the compiled Creator APK from Android Studio / CI.
+                  </p>
+                )}
 
                 <a
                   href="/artistcreator?standalone=artist"
@@ -188,6 +287,8 @@ export const CreatorInstallModal: React.FC = () => {
               <span>
                 {isIOS
                   ? 'On iPhone/iPad, tap Share in Safari and choose "Add to Home Screen".'
+                  : creatorApkUrl
+                  ? 'Direct APK download from LOWERVIBE — installs side-by-side with the main listener app.'
                   : 'Installs directly as a standalone Android app with the Creator gear icon and isolated Artist Studio shell.'}
               </span>
             </p>

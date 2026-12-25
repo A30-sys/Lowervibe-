@@ -7,6 +7,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
@@ -29,6 +30,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -334,13 +336,80 @@ class MainActivity : Activity() {
         } else {
             checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
+        val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(this)
+        } else {
+            true
+        }
+        val fullScreenIntentOk = if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.canUseFullScreenIntent() == true
+        } else {
+            true
+        }
         return JSONObject().apply {
             put("notifications", notifOk)
             put("location", locOk)
             put("audio", audioOk)
             put("images", imagesOk)
             put("video", videoOk)
+            put("overlay", overlayOk)
+            put("fullScreenIntent", fullScreenIntentOk)
+            put("lockScreenReady", overlayOk || fullScreenIntentOk)
+            put("isCreatorApp", BuildConfig.IS_CREATOR_APP)
         }.toString()
+    }
+
+    fun requestLockScreenPermissions() {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                runCatching { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM) }
+            }
+            if (Build.VERSION.SDK_INT >= 34) {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null && !nm.canUseFullScreenIntent()) {
+                    requestFullScreenIntentPermission()
+                    return@runOnUiThread
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                requestOverlayPermission()
+            }
+        }
+    }
+
+    fun requestFullScreenIntentPermission() {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(intent) }.onFailure {
+                    requestOverlayPermission()
+                }
+            } else {
+                requestOverlayPermission()
+            }
+        }
+    }
+
+    fun requestOverlayPermission() {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(intent) }
+            }
+        }
     }
 
     fun requestAllStartupPermissions() {

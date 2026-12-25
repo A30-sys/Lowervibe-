@@ -62,6 +62,11 @@ export interface LowervibeAndroidNativeInterface {
   getLastKnownLocation?: () => string;
   requestDeviceLocation?: () => void;
   getPermissionStatus?: () => string;
+  openLockScreenPlayer?: () => void;
+  requestLockScreenPermissions?: () => void;
+  requestOverlayPermission?: () => void;
+  requestFullScreenIntentPermission?: () => void;
+  isCreatorApp?: () => boolean;
   recordPlaybackActivity?: () => void;
   scheduleOfflineReminder?: (delayHours: number) => void;
   cancelOfflineReminder?: () => void;
@@ -549,6 +554,10 @@ export interface NativePermissionStatus {
   audio: boolean;
   images: boolean;
   video: boolean;
+  overlay?: boolean;
+  fullScreenIntent?: boolean;
+  lockScreenReady?: boolean;
+  isCreatorApp?: boolean;
 }
 
 export interface NativeOfflineReminderConfig {
@@ -607,9 +616,46 @@ export function getNativePermissionStatus(): NativePermissionStatus | null {
       audio: Boolean(parsed.audio),
       images: Boolean(parsed.images),
       video: Boolean(parsed.video),
+      overlay: Boolean(parsed.overlay),
+      fullScreenIntent: Boolean(parsed.fullScreenIntent),
+      lockScreenReady: Boolean(parsed.lockScreenReady),
+      isCreatorApp: Boolean(parsed.isCreatorApp),
     };
   } catch {
     return null;
+  }
+}
+
+export function openNativeLockScreenPlayer(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.openLockScreenPlayer;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function requestNativeLockScreenPermissions(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.requestLockScreenPermissions;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isRunningInsideCreatorApk(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.LowervibeAndroid?.isCreatorApp?.());
+  } catch {
+    return false;
   }
 }
 

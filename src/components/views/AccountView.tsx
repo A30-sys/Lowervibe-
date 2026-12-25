@@ -97,8 +97,11 @@ import {
   cancelNativeOfflineReminder,
   getInstalledNativeAppVersionName,
   getNativeOfflineReminderConfig,
+  getNativePermissionStatus,
   isRunningInsideNativeAndroidApk,
   requestLocationPermission,
+  requestMediaUploadPermissions,
+  requestNativeLockScreenPermissions,
   scheduleNativeOfflineReminder,
 } from '../../services/nativeAndroidBridge';
 import { sumTracksDurationSeconds } from '../../utils/formatters';
@@ -2624,6 +2627,61 @@ export const AccountView: React.FC = () => {
             </div>
           </div>
         </div>
+        {isRunningInsideNativeAndroidApk() && (
+          <div className="p-4 rounded-2xl bg-[var(--surface-2)] border border-[var(--border)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                {'Android App Permissions'}
+              </div>
+              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                {'APK only'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  requestLocationPermission();
+                  showNotice('Opening Android Location permission prompt.', 'ok');
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] flex items-center justify-between gap-2 cursor-pointer transition"
+              >
+                <span>{'Location'}</span>
+                <span className="text-[10px] font-mono text-[var(--accent-text)]">
+                  {getNativePermissionStatus()?.location ? 'Granted' : 'Allow'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  requestMediaUploadPermissions('all');
+                  showNotice('Opening Android Photos, Videos & Audio permission prompt.', 'ok');
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] flex items-center justify-between gap-2 cursor-pointer transition"
+              >
+                <span>{'Photos & Videos'}</span>
+                <span className="text-[10px] font-mono text-[var(--accent-text)]">
+                  {getNativePermissionStatus()?.images && getNativePermissionStatus()?.video
+                    ? 'Granted'
+                    : 'Allow'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  requestNativeLockScreenPermissions();
+                  showNotice('Allow full-screen / display over lock screen for the LOWERVIBE Lock-Screen Player.', 'ok');
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] text-xs font-bold text-[var(--text)] flex items-center justify-between gap-2 cursor-pointer transition"
+              >
+                <span>{'Lock-Screen Player'}</span>
+                <span className="text-[10px] font-mono text-[var(--accent-text)]">
+                  {getNativePermissionStatus()?.lockScreenReady ? 'Granted' : 'Allow'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* PACKED COMPANY & PLATFORM OVERVIEW CARD */}

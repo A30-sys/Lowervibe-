@@ -1,6 +1,7 @@
 package app.web.lowervibemusic.app
 
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,13 +11,20 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -63,6 +71,8 @@ class LockScreenPlayerActivity : Activity() {
     private lateinit var lyricStatusText: TextView
     private lateinit var lyricsContainer: LinearLayout
     private lateinit var lyricsScroll: ScrollView
+    private lateinit var syncLyricsBtn: TextView
+    private lateinit var lockPermBanner: TextView
     private lateinit var explorerOverlay: FrameLayout
     private lateinit var explorerTitleText: TextView
     private lateinit var explorerListContainer: LinearLayout
@@ -79,10 +89,17 @@ class LockScreenPlayerActivity : Activity() {
     private var durationMs: Long = 0L
     private var isUserSeeking: Boolean = false
     private var explorerTab: String = "queue"
+    private var manualScrollPaused: Boolean = false
+    private val resumeAutoScrollRunnable = Runnable {
+        manualScrollPaused = false
+        syncLyricsBtn.visibility = View.GONE
+        scrollToActiveLyric(lastHighlightedLyricIdx)
+    }
 
     private data class LyricEntry(val timeMs: Long, val text: String)
     private var lyricEntries: List<LyricEntry> = emptyList()
     private var lastHighlightedLyricIdx: Int = -2
+    private var lastRenderedWordStep: Int = -1
     private var queueJson: String = "[]"
     private var playlistsJson: String = "[]"
 
@@ -98,13 +115,13 @@ class LockScreenPlayerActivity : Activity() {
         override fun run() {
             updateClock()
             if (isPlaying && !isUserSeeking) {
-                positionMs = (positionMs + 500L).let { next ->
+                positionMs = (positionMs + 250L).let { next ->
                     if (durationMs > 0L) next.coerceAtMost(durationMs) else next
                 }
                 syncProgressUi()
                 highlightActiveLyric()
             }
-            mainHandler.postDelayed(this, 500L)
+            mainHandler.postDelayed(this, 250L)
         }
     }
 
@@ -125,6 +142,7 @@ class LockScreenPlayerActivity : Activity() {
             @Suppress("DEPRECATION")
             registerReceiver(stateReceiver, filter)
         }
+        updateLockPermissionBanner()
         refreshFromPrefs()
         mainHandler.removeCallbacks(uiTicker)
         mainHandler.post(uiTicker)
@@ -132,6 +150,7 @@ class LockScreenPlayerActivity : Activity() {
 
     override fun onPause() {
         mainHandler.removeCallbacks(uiTicker)
+        mainHandler.removeCallbacks(resumeAutoScrollRunnable)
         runCatching { unregisterReceiver(stateReceiver) }
         super.onPause()
     }
@@ -144,6 +163,11 @@ class LockScreenPlayerActivity : Activity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(uiTicker)
+        mainHandler.removeCallbacks(resumeAutoScrollRunnable)
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(LowervibeMediaService.LOCK_SCREEN_NOTIFICATION_ID)
+        }
         runCatching { ioExecutor.shutdownNow() }
         super.onDestroy()
     }
@@ -205,9 +229,12 @@ class LockScreenPlayerActivity : Activity() {
         }
         root.addView(bgGlow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        val statusResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarPx = if (statusResId > 0) resources.getDimensionPixelSize(statusResId) else dp(24)
+
         val mainCol = LinearLayout(this).apply {
             this.orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(28), dp(18), dp(20))
+            setPadding(dp(18), statusBarPx + dp(12), dp(18), dp(20))
         }
 
         // Top Bar: Clock + LOWERVIBE badge + Playlist Explorer icon + Unlock icon
@@ -260,36 +287,57 @@ class LockScreenPlayerActivity : Activity() {
         topBar.addView(unlockBtn)
         mainCol.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Main Stage: Centered Artwork + Right-Placed Lyric Pad
+        // Optional 1-tap permission banner if real lock-screen display permissions are missing
+        lockPermBanner = TextView(this).apply {
+            text = "Tap to allow full-screen display over your lock screen"
+            setTextColor(Color.parseColor("#0A0B0A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedBg("#C6FF3D", 14)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = View.GONE
+            setOnClickListener { openLockScreenPermissionSettings() }
+        }
+        mainCol.addView(
+            lockPermBanner,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        )
+
+        // Main Stage: Centered Artwork + Platform-Matched #F4F5F3 Lyric Pad
         val stageRow = LinearLayout(this).apply {
-            this.orientation = LinearLayout.HORIZONTAL
+            this.orientation = if (isLandscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(16)
-                bottomMargin = dp(14)
+                topMargin = dp(14)
+                bottomMargin = dp(12)
             }
         }
 
         val artStage = LinearLayout(this).apply {
             this.orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (isLandscape) 1.15f else 1.25f
-            ).apply {
-                rightMargin = dp(12)
+            layoutParams = if (isLandscape) {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f).apply {
+                    rightMargin = dp(14)
+                }
+            } else {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(14)
+                }
             }
         }
 
-        val artSize = if (isLandscape) dp(210) else dp(196)
+        val artSize = if (isLandscape) dp(196) else dp(176)
         artworkView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = roundedBg("#141614", 24, "#2EFFFFFF", 1)
+            background = roundedBg("#141614", 26, "#2EFFFFFF", 1)
             clipToOutline = true
             setImageResource(R.drawable.ic_launcher)
             layoutParams = LinearLayout.LayoutParams(artSize, artSize).apply {
-                bottomMargin = dp(16)
+                bottomMargin = dp(12)
             }
         }
         artStage.addView(artworkView)
@@ -312,56 +360,101 @@ class LockScreenPlayerActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             text = "LOWERVIBE Music"
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(3), 0, 0)
         }
         artStage.addView(artistText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         stageRow.addView(artStage)
 
-        // Right-Placed Lyric Pad
-        val lyricPad = LinearLayout(this).apply {
+        // Platform-Matched Lyric Pad (#F4F5F3 light card with dark #0A0B0A text & blue active card sweep)
+        val lyricPadShell = FrameLayout(this).apply {
+            background = roundedBg("#F4F5F3", 24, "#26000000", 1)
+            layoutParams = if (isLandscape) {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f)
+            } else {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+        }
+
+        val lyricPadInner = LinearLayout(this).apply {
             this.orientation = LinearLayout.VERTICAL
-            background = roundedBg("#14FFFFFF", 22, "#24FFFFFF", 1)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (isLandscape) 1.0f else 0.92f
-            )
+            setPadding(dp(14), dp(14), dp(14), dp(10))
         }
 
         val lyricHeader = LinearLayout(this).apply {
             this.orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(dp(2), 0, dp(2), dp(10))
         }
         val lyricTitle = TextView(this).apply {
-            setTextColor(Color.parseColor("#C6FF3D"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            text = "LYRIC PAD"
+            setTextColor(Color.parseColor("#000000"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            text = "≡  Synced Lyrics"
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         lyricStatusText = TextView(this).apply {
-            setTextColor(Color.parseColor("#889082"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(Color.parseColor("#8A0A0B0A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             text = "SYNCED"
         }
         lyricHeader.addView(lyricTitle)
         lyricHeader.addView(lyricStatusText)
-        lyricPad.addView(lyricHeader)
+        lyricPadInner.addView(lyricHeader)
+
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#1A000000"))
+        }
+        lyricPadInner.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            bottomMargin = dp(8)
+        })
 
         lyricsScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             isVerticalScrollBarEnabled = false
+            setOnTouchListener { _, ev ->
+                if (ev.action == MotionEvent.ACTION_MOVE && lyricEntries.isNotEmpty()) {
+                    manualScrollPaused = true
+                    syncLyricsBtn.visibility = View.VISIBLE
+                    mainHandler.removeCallbacks(resumeAutoScrollRunnable)
+                    mainHandler.postDelayed(resumeAutoScrollRunnable, 3400L)
+                }
+                false
+            }
         }
         lyricsContainer = LinearLayout(this).apply {
             this.orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(14), 0, dp(64))
         }
         lyricsScroll.addView(lyricsContainer)
-        lyricPad.addView(lyricsScroll)
+        lyricPadInner.addView(lyricsScroll)
+        lyricPadShell.addView(lyricPadInner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        stageRow.addView(lyricPad)
+        syncLyricsBtn = TextView(this).apply {
+            text = "Sync to current line"
+            setTextColor(Color.parseColor("#0A0B0A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            background = roundedBg("#C6FF3D", 14, "#1F000000", 1)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            setOnClickListener {
+                mainHandler.removeCallbacks(resumeAutoScrollRunnable)
+                manualScrollPaused = false
+                visibility = View.GONE
+                scrollToActiveLyric(lastHighlightedLyricIdx)
+            }
+        }
+        lyricPadShell.addView(
+            syncLyricsBtn,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = dp(12)
+            }
+        )
+
+        stageRow.addView(lyricPadShell)
         mainCol.addView(stageRow)
 
         // Scrubber Row
@@ -712,28 +805,70 @@ class LockScreenPlayerActivity : Activity() {
         }
     }
 
+    private fun updateLockPermissionBanner() {
+        val overlayOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        val fsiOk = if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.canUseFullScreenIntent() == true
+        } else {
+            true
+        }
+        lockPermBanner.visibility = if (overlayOk || fsiOk) View.GONE else View.VISIBLE
+    }
+
+    private fun openLockScreenPermissionSettings() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null && !nm.canUseFullScreenIntent()) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                if (runCatching { startActivity(intent) }.isSuccess) return
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            runCatching { startActivity(intent) }
+        }
+    }
+
     private fun rebuildLyricsView() {
         lyricsContainer.removeAllViews()
+        lastRenderedWordStep = -1
         if (lyricEntries.isEmpty()) {
             lyricStatusText.text = "READY"
             val empty = TextView(this).apply {
-                text = "Lyrics will appear here when synced for this song."
-                setTextColor(Color.parseColor("#889082"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, dp(20), 0, dp(12))
+                text = "Lyrics not added yet.\n\nOnly verified time-synced lyrics appear here automatically when available."
+                setTextColor(Color.parseColor("#B30A0B0A"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(28), dp(16), dp(16))
             }
             lyricsContainer.addView(empty)
             return
         }
-        lyricStatusText.text = "SYNCED"
+        lyricStatusText.text = "· ${lyricEntries.size}"
         lyricEntries.forEachIndexed { idx, entry ->
             val tv = TextView(this).apply {
                 tag = idx
                 text = entry.text
-                setTextColor(Color.parseColor("#9DA397"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(0, dp(6), 0, dp(6))
+                setTextColor(Color.parseColor("#000000"))
+                alpha = 0.55f
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setLineSpacing(dp(2).toFloat(), 1.15f)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
                 setOnClickListener {
+                    manualScrollPaused = false
+                    syncLyricsBtn.visibility = View.GONE
+                    mainHandler.removeCallbacks(resumeAutoScrollRunnable)
                     positionMs = entry.timeMs
                     sendServiceCommand(LowervibeMediaService.ACTION_CMD_SEEK, entry.timeMs)
                     highlightActiveLyric()
@@ -743,27 +878,87 @@ class LockScreenPlayerActivity : Activity() {
         }
     }
 
+    private fun scrollToActiveLyric(activeIdx: Int) {
+        if (activeIdx < 0 || activeIdx >= lyricsContainer.childCount) return
+        val tv = lyricsContainer.getChildAt(activeIdx) ?: return
+        lyricsScroll.post {
+            val focalY = (tv.top - (lyricsScroll.height * 0.42f).toInt()).coerceAtLeast(0)
+            lyricsScroll.smoothScrollTo(0, focalY)
+        }
+    }
+
     private fun highlightActiveLyric() {
         if (lyricEntries.isEmpty()) return
-        val target = positionMs + 250L
+        val target = positionMs + 80L
         var activeIdx = -1
         for (i in lyricEntries.indices) {
             if (lyricEntries[i].timeMs <= target) activeIdx = i else break
         }
-        if (activeIdx == lastHighlightedLyricIdx) return
+
+        // Compute word-by-word highlight step inside active line
+        var wordStep = 0
+        if (activeIdx >= 0 && activeIdx < lyricEntries.size) {
+            val line = lyricEntries[activeIdx]
+            val nextTime = if (activeIdx + 1 < lyricEntries.size) {
+                lyricEntries[activeIdx + 1].timeMs
+            } else {
+                maxOf(durationMs, line.timeMs + 4500L)
+            }
+            val span = (nextTime - line.timeMs).coerceIn(1200L, 18000L)
+            val progress = ((positionMs - line.timeMs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+            val words = line.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            wordStep = if (words.isEmpty()) 0 else (progress * words.size).toInt().coerceIn(0, words.size)
+        }
+
+        if (activeIdx == lastHighlightedLyricIdx && wordStep == lastRenderedWordStep) return
+        val lineChanged = activeIdx != lastHighlightedLyricIdx
         lastHighlightedLyricIdx = activeIdx
+        lastRenderedWordStep = wordStep
 
         for (i in 0 until lyricsContainer.childCount) {
             val tv = lyricsContainer.getChildAt(i) as? TextView ?: continue
+            val entry = lyricEntries.getOrNull(i) ?: continue
             val isActive = i == activeIdx
-            tv.setTextColor(Color.parseColor(if (isActive) "#C6FF3D" else "#9DA397"))
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isActive) 15.5f else 13f)
-            tv.typeface = Typeface.create(Typeface.DEFAULT, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+            val dist = if (activeIdx >= 0) kotlin.math.abs(i - activeIdx) else i + 1
+
             if (isActive) {
-                lyricsScroll.post {
-                    val targetY = (tv.top - lyricsScroll.height / 3).coerceAtLeast(0)
-                    lyricsScroll.smoothScrollTo(0, targetY)
+                val words = entry.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (words.isNotEmpty()) {
+                    val ssb = SpannableStringBuilder()
+                    var cursor = 0
+                    words.forEachIndexed { wIdx, word ->
+                        if (wIdx > 0) {
+                            ssb.append(' ')
+                            cursor += 1
+                        }
+                        ssb.append(word)
+                        val color = if (wIdx <= wordStep) Color.parseColor("#000000") else Color.parseColor("#9E0A0B0A")
+                        ssb.setSpan(ForegroundColorSpan(color), cursor, cursor + word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if (wIdx <= wordStep) {
+                            ssb.setSpan(StyleSpan(Typeface.BOLD), cursor, cursor + word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        cursor += word.length
+                    }
+                    tv.text = ssb
+                } else {
+                    tv.text = "🎶"
                 }
+                tv.alpha = 1f
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                tv.background = roundedBg("#EBF3FF", 18, "#8060A5FA", 1)
+                if (lineChanged && !manualScrollPaused) {
+                    scrollToActiveLyric(i)
+                }
+            } else {
+                tv.text = entry.text
+                tv.setTextColor(Color.parseColor("#000000"))
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (dist == 1) 15.5f else 14.5f)
+                tv.alpha = when {
+                    activeIdx < 0 -> if (dist == 1) 0.72f else 0.42f
+                    i < activeIdx -> when (dist) { 1 -> 0.44f; 2 -> 0.28f; else -> 0.18f }
+                    else -> when (dist) { 1 -> 0.72f; 2 -> 0.46f; else -> 0.28f }
+                }
+                tv.background = null
             }
         }
     }

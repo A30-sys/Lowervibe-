@@ -69,15 +69,11 @@
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://lowervibemusic.web.app/tracks/track-1795472036622</loc>
-    <priority>0.8</priority>
-  </url>
-  <url>
     <loc>https://lowervibemusic.web.app/tracks/track-1795425078604</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://lowervibemusic.web.app/tracks/track-1795425983933</loc>
+    <loc>https://lowervibemusic.web.app/tracks/track-1795472036622</loc>
     <priority>0.8</priority>
   </url>
   <url>
@@ -86,6 +82,10 @@
   </url>
   <url>
     <loc>https://lowervibemusic.web.app/tracks/track-1795424772511</loc>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://lowervibemusic.web.app/tracks/track-1795425983933</loc>
     <priority>0.8</priority>
   </url>
   <url>

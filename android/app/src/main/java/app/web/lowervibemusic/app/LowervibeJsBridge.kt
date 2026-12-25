@@ -65,6 +65,24 @@ class LowervibeJsBridge(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun requestLockScreenPermissions() {
+        (context as? MainActivity)?.requestLockScreenPermissions()
+    }
+
+    @JavascriptInterface
+    fun requestOverlayPermission() {
+        (context as? MainActivity)?.requestOverlayPermission()
+    }
+
+    @JavascriptInterface
+    fun requestFullScreenIntentPermission() {
+        (context as? MainActivity)?.requestFullScreenIntentPermission()
+    }
+
+    @JavascriptInterface
+    fun isCreatorApp(): Boolean = BuildConfig.IS_CREATOR_APP
+
+    @JavascriptInterface
     fun requestAndScanDeviceAudio() {
         (context as? MainActivity)?.requestAndScanDeviceAudio()
     }

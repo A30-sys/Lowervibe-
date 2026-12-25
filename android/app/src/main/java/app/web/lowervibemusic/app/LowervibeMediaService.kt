@@ -31,6 +31,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.KeyEvent
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -41,7 +42,9 @@ class LowervibeMediaService : Service() {
 
     companion object {
         const val CHANNEL_ID = "lowervibe_media_playback_v2"
+        const val LOCK_SCREEN_CHANNEL_ID = "lowervibe_lock_screen_v1"
         const val NOTIFICATION_ID = 2002
+        const val LOCK_SCREEN_NOTIFICATION_ID = 2003
         const val PREFS_NAME = "lowervibe_media_prefs"
 
         const val ACTION_SYNC_STATE = "app.web.lowervibemusic.action.SYNC_STATE"
@@ -294,13 +297,53 @@ class LowervibeMediaService : Service() {
     }
 
     private fun launchFullScreenLockPlayer() {
+        val lockIntent = Intent(this, LockScreenPlayerActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                Intent.FLAG_ACTIVITY_NO_USER_ACTION
+        }
+
+        // 1. Official Android 10–15 lock-screen wake path: high-priority full-screen intent notification
         runCatching {
-            val lockIntent = Intent(this, LockScreenPlayerActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val canUseFsi = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()
+            if (canUseFsi) {
+                val pending = PendingIntent.getActivity(
+                    this,
+                    2003,
+                    lockIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
+                val fsBuilder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Notification.Builder(this, LOCK_SCREEN_CHANNEL_ID)
+                } else {
+                    @Suppress("DEPRECATION")
+                    Notification.Builder(this)
+                }
+                val fsNotif = fsBuilder
+                    .setSmallIcon(R.drawable.ic_stat_lowervibe)
+                    .setLargeIcon(cachedArtworkBitmap ?: fallbackIcon)
+                    .setContentTitle(currentTitle)
+                    .setContentText(currentArtist)
+                    .setSubText(if (currentLockLyric.isNotBlank()) currentLockLyric else "LOWERVIBE Lock-Screen Player")
+                    .setColor(0xFFC6FF3D.toInt())
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setCategory(Notification.CATEGORY_CALL)
+                    .setOngoing(true)
+                    .setAutoCancel(true)
+                    .setFullScreenIntent(pending, true)
+                    .setContentIntent(pending)
+                    .build()
+                nm.notify(LOCK_SCREEN_NOTIFICATION_ID, fsNotif)
             }
-            startActivity(lockIntent)
+        }
+
+        // 2. Direct launch fallback when overlay permission is granted or on older Android versions
+        val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        if (canOverlay || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            runCatching { startActivity(lockIntent) }
         }
     }
 
@@ -865,6 +908,20 @@ class LowervibeMediaService : Service() {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(channel)
+
+            val lockChannel = NotificationChannel(
+                LOCK_SCREEN_CHANNEL_ID,
+                "LOWERVIBE Lock-Screen Player",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Full-screen lock-screen music player with synced lyrics"
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(lockChannel)
         }
     }
 

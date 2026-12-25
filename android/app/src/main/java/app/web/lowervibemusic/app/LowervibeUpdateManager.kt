@@ -284,7 +284,7 @@ object LowervibeUpdateManager {
         postProgressNotification(appCtx, "Ready to install LOWERVIBE update", 100)
 
         mainHandler.postDelayed({
-            val apkUri = LowervibeUpdateProvider.getUpdateContentUri()
+            val apkUri = LowervibeUpdateProvider.getUpdateContentUri(appCtx)
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
                 addFlags(

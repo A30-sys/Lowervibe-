@@ -120,35 +120,44 @@ jobs:
           ]
           EOF
 
-      - name: Compile Signed Release APK
+      - name: Compile Signed Release APKs (Main & Standalone Creator)
         run: |
           cd android
-          gradle assembleRelease --no-daemon
+          gradle assembleListenerRelease assembleCreatorRelease --no-daemon
 
-      - name: Verify Release APK Signature
+      - name: Verify Release APK Signatures
         run: |
           APKSIGNER_BIN=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER_BIN" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
-          if "$APKSIGNER_BIN" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep -qi "Android Debug"; then
-            echo "::error::Refusing to publish debug-signed APK as release."
-            exit 1
-          fi
+          MAIN_APK="android/app/build/outputs/apk/listener/release/app-listener-release.apk"
+          CREATOR_APK="android/app/build/outputs/apk/creator/release/app-creator-release.apk"
+          for APK in "$MAIN_APK" "$CREATOR_APK"; do
+            "$APKSIGNER_BIN" verify --verbose --print-certs "$APK"
+            if "$APKSIGNER_BIN" verify --print-certs "$APK" | grep -qi "Android Debug"; then
+              echo "::error::Refusing to publish debug-signed APK ($APK) as release."
+              exit 1
+            fi
+          done
 
-      - name: Publish Signed APK to Hosting Public Downloads
+      - name: Publish Signed APKs to Hosting Public Downloads
         run: |
           mkdir -p public/downloads
-          cp android/app/build/outputs/apk/release/app-release.apk public/downloads/lowervibe-v2.apk
-          ls -lh public/downloads/lowervibe-v2.apk
+          cp android/app/build/outputs/apk/listener/release/app-listener-release.apk public/downloads/lowervibe-v2.apk
+          cp android/app/build/outputs/apk/creator/release/app-creator-release.apk public/downloads/lowervibe-creator.apk
+          ls -lh public/downloads/lowervibe-v2.apk public/downloads/lowervibe-creator.apk
 
-      - name: Upload APK Artifact
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LOWERVIBE-v2-apk
-          path: public/downloads/lowervibe-v2.apk
+          name: LOWERVIBE-APKs
+          path: |
+            public/downloads/lowervibe-v2.apk
+            public/downloads/lowervibe-creator.apk
 
-      - name: Attach APK to GitHub Release latest
+      - name: Attach APKs to GitHub Release latest
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: LOWERVIBE V.2 Android APK (Latest)
-          files: public/downloads/lowervibe-v2.apk
+          name: LOWERVIBE V.2 & Creator Android APKs (Latest)
+          files: |
+            public/downloads/lowervibe-v2.apk
+            public/downloads/lowervibe-creator.apk

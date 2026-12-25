@@ -7380,7 +7380,75 @@ async function startServer() {
       ok: false,
       available: false,
       error:
-        'LOWERVIBE-v2.apk has not been compiled yet in this environment. Run .github/workflows/build-android-apk.yml or cd android && gradle assembleRelease.',
+        'LOWERVIBE-v2.apk has not been compiled yet in this environment. Run .github/workflows/build-android-apk.yml or cd android && gradle assembleListenerRelease.',
+    });
+  });
+
+  // 4c. Standalone LOWERVIBE Creator APK (Verified Artists Only)
+  const resolveBuiltCreatorApk = (): { filePath: string; sizeBytes: number } | null => {
+    const candidates = [
+      path.resolve(__dirname, 'public', 'downloads', 'lowervibe-creator.apk'),
+      path.resolve(__dirname, 'dist', 'downloads', 'lowervibe-creator.apk'),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const stat = fs.statSync(candidate);
+          if (stat.isFile() && stat.size > 1024) {
+            return { filePath: candidate, sizeBytes: stat.size };
+          }
+        }
+      } catch {}
+    }
+    return null;
+  };
+
+  app.get('/api/creator-apk/status', (_req, res) => {
+    const builtApk = resolveBuiltCreatorApk();
+    const externalUrl = process.env.ANDROID_CREATOR_APK_URL?.trim() || '';
+    const hasExternal = Boolean(externalUrl && /^https?:\/\//i.test(externalUrl));
+
+    res.status(200).json({
+      ok: true,
+      available: Boolean(builtApk || hasExternal),
+      downloadUrl: builtApk ? '/downloads/lowervibe-creator.apk' : hasExternal ? externalUrl : null,
+      filename: 'LOWERVIBE-Creator.apk',
+      version: '2.4.1',
+      versionCode: 8,
+      packageName: 'app.web.lowervibemusic.creator',
+      sizeBytes: builtApk ? builtApk.sizeBytes : null,
+      source: builtApk ? 'local' : hasExternal ? 'external' : 'unbuilt',
+      buildWorkflowPath: '.github/workflows/build-android-apk.yml',
+      reason:
+        builtApk || hasExternal
+          ? null
+          : 'Creator standalone APK binary requires Gradle build (gradle assembleCreatorRelease) via .github/workflows/build-android-apk.yml.',
+    });
+  });
+
+  app.get('/downloads/lowervibe-creator.apk', (req, res) => {
+    const builtApk = resolveBuiltCreatorApk();
+    if (builtApk) {
+      recordServerApkDownloadEvent(req, '/downloads/lowervibe-creator.apk');
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', 'attachment; filename="LOWERVIBE-Creator.apk"');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(builtApk.filePath);
+      return;
+    }
+
+    const externalUrl = process.env.ANDROID_CREATOR_APK_URL?.trim() || '';
+    if (externalUrl && /^https?:\/\//i.test(externalUrl)) {
+      recordServerApkDownloadEvent(req, externalUrl);
+      res.redirect(302, externalUrl);
+      return;
+    }
+
+    res.status(404).json({
+      ok: false,
+      available: false,
+      error:
+        'LOWERVIBE-Creator.apk has not been compiled yet in this environment. Run .github/workflows/build-android-apk.yml or cd android && gradle assembleCreatorRelease.',
     });
   });
 

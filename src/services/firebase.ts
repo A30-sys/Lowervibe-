@@ -32,7 +32,8 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 15 },
         ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       },
@@ -283,18 +284,31 @@ export async function waitForFirestoreNetworkOnline(timeoutMs = 2500): Promise<b
   }
 }
 
+let offlineDisableTimer: number | null = null;
+
 if (typeof window !== 'undefined') {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     networkManuallyDisabled = true;
     disableNetwork(db).catch(() => {});
   }
   window.addEventListener('offline', () => {
-    if (!networkManuallyDisabled) {
-      networkManuallyDisabled = true;
-      disableNetwork(db).catch(() => {});
+    if (offlineDisableTimer !== null) {
+      window.clearTimeout(offlineDisableTimer);
     }
+    // Debounce brief connectivity flickers so Firestore Watch streams aren't torn down prematurely
+    offlineDisableTimer = window.setTimeout(() => {
+      offlineDisableTimer = null;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false && !networkManuallyDisabled) {
+        networkManuallyDisabled = true;
+        disableNetwork(db).catch(() => {});
+      }
+    }, 1200);
   });
   window.addEventListener('online', () => {
+    if (offlineDisableTimer !== null) {
+      window.clearTimeout(offlineDisableTimer);
+      offlineDisableTimer = null;
+    }
     ensureFirestoreNetworkOnline();
   });
 }
@@ -318,12 +332,20 @@ export async function testFirestoreConnection(): Promise<boolean> {
   connectionCheckInFlight = (async () => {
     let timeoutId: number | undefined;
     try {
+      const networkReady = await waitForFirestoreNetworkOnline(2500);
+      if (!networkReady) return false;
+
       const probePromise = getDocFromServer(doc(db, 'test', 'connection')).then(
         () => true,
         (error) => {
           const msg = error instanceof Error ? error.message.toLowerCase() : '';
           const code = ((error as { code?: string })?.code || '').toLowerCase();
-          if (msg.includes('the client is offline') || code === 'unavailable') {
+          if (
+            msg.includes('the client is offline') ||
+            msg.includes('could not reach cloud firestore backend') ||
+            msg.includes("backend didn't respond") ||
+            code === 'unavailable'
+          ) {
             return false;
           }
           // Expected permission denial on /test/connection still proves the server is reachable

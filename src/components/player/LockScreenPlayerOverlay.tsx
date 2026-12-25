@@ -23,7 +23,14 @@ import { ExtractedPalette, extractDominantColor } from '../../utils/colorExtract
 import { formatTime, isTrackLikedByUser } from '../../utils/formatters';
 import { parseLrc } from '../../utils/lrcParser';
 import { Playlist, Track } from '../../types';
+import { useBatterySaver } from '../../utils/batterySaver';
+import {
+  getNativePermissionStatus,
+  isRunningInsideNativeAndroidApk,
+  requestNativeLockScreenPermissions,
+} from '../../services/nativeAndroidBridge';
 import { SafeImage } from '../SafeImage';
+import { SyncedLyricsStage } from './SyncedLyricsStage';
 
 interface LockScreenPlayerOverlayProps {
   isOpen: boolean;
@@ -42,6 +49,8 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
     offlineDeviceTracks,
     currentTrack,
     activeTrackLyrics,
+    isLyricsLoading,
+    reloadActiveTrackLyrics,
     isPlaying,
     repeatMode,
     isShuffling,
@@ -57,6 +66,17 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
   const { currentTime, duration } = usePlaybackTime();
   const { currentUser, toggleLikeTrack } = useAuth();
   const { isOnline } = useOfflineQueue();
+  const { active: batterySaverActive } = useBatterySaver();
+  const isNativeApk = isRunningInsideNativeAndroidApk();
+  const [lockScreenReady, setLockScreenReady] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (!isOpen || !isNativeApk) return;
+    const status = getNativePermissionStatus();
+    if (status) {
+      setLockScreenReady(Boolean(status.lockScreenReady));
+    }
+  }, [isOpen, isNativeApk]);
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [palette, setPalette] = useState<ExtractedPalette>({
@@ -66,7 +86,6 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
   const [isPlaylistOpen, setIsPlaylistOpen] = useState(false);
   const [explorerTab, setExplorerTab] = useState<'queue' | 'playlists' | 'offline'>('queue');
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
-  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,23 +129,12 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
     return parseLrc(currentTrack?.lyrics);
   }, [activeTrackLyrics, currentTrack?.id, currentTrack?.lyrics]);
 
+  const lyricsSource =
+    activeTrackLyrics && activeTrackLyrics.trackId === currentTrack?.id
+      ? activeTrackLyrics.source
+      : ('none' as const);
+
   const lyricLines = parsedLyrics.lines || [];
-
-  const activeLyricIdx = useMemo(() => {
-    if (!parsedLyrics.isSynced || lyricLines.length === 0) return -1;
-    const t = currentTime + 0.25;
-    let idx = -1;
-    for (let i = 0; i < lyricLines.length; i++) {
-      if (lyricLines[i].timeSeconds <= t) idx = i;
-      else break;
-    }
-    return idx;
-  }, [parsedLyrics.isSynced, lyricLines, currentTime]);
-
-  useEffect(() => {
-    if (!isOpen || activeLyricIdx < 0) return;
-    activeLyricRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [isOpen, activeLyricIdx]);
 
   const offlineTracks = useMemo(() => {
     const idSet = new Set(offlineTrackIds);
@@ -159,7 +167,7 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
       .filter((t): t is Track => Boolean(t));
   }, [selectedPlaylist, tracks, offlineDeviceTracks]);
 
-  if (!isOpen || !currentTrack) return null;
+  if (!isOpen || !isNativeApk || !currentTrack) return null;
 
   const safeTime = Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0;
   const effectiveDuration = Math.max(
@@ -237,12 +245,27 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
         </div>
       </header>
 
-      {/* Main Lock-Screen Stage: Centered Artwork + Right-Side Lyric Pad */}
-      <div className="relative z-10 flex-1 min-h-0 px-5 sm:px-8 py-4 grid grid-cols-1 lg:grid-cols-[1fr_minmax(320px,420px)] gap-5 lg:gap-8 items-center max-w-7xl w-full mx-auto overflow-y-auto lg:overflow-hidden">
+      {/* Main Lock-Screen Stage: Centered Artwork + Right-Side Platform Lyric Pad */}
+      <div className="relative z-10 flex-1 min-h-0 px-5 sm:px-8 pt-2 pb-5 grid grid-cols-1 lg:grid-cols-[1fr_minmax(320px,440px)] gap-5 lg:gap-8 items-start lg:items-center max-w-7xl w-full mx-auto overflow-y-auto lg:overflow-hidden">
         {/* CENTER ARTWORK & CONTROLS COLUMN */}
         <div className="flex flex-col items-center justify-center text-center gap-4 sm:gap-5 w-full max-w-xl mx-auto">
+          {!lockScreenReady && (
+            <button
+              type="button"
+              onClick={() => {
+                requestNativeLockScreenPermissions();
+                window.setTimeout(() => {
+                  const status = getNativePermissionStatus();
+                  if (status) setLockScreenReady(Boolean(status.lockScreenReady));
+                }, 1200);
+              }}
+              className="w-full max-w-md px-4 py-2.5 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] text-xs font-extrabold cursor-pointer hover:brightness-95 transition"
+            >
+              {'Allow full-screen display over your lock screen'}
+            </button>
+          )}
           <div className="w-full flex items-center justify-center">
-            <div className="relative w-60 h-60 sm:w-72 sm:h-72 lg:w-[340px] lg:h-[340px] rounded-[30px] overflow-hidden border border-white/15 shadow-[0_28px_80px_rgba(0,0,0,0.72)] bg-[#141614]">
+            <div className="relative w-52 h-52 sm:w-64 sm:h-64 lg:w-[330px] lg:h-[330px] rounded-[30px] overflow-hidden border border-white/15 shadow-[0_28px_80px_rgba(0,0,0,0.72)] bg-[#141614]">
               <SafeImage
                 src={currentTrack.coverArt || DEFAULT_ARTWORK_SVG}
                 alt={currentTrack.title}
@@ -379,59 +402,48 @@ export const LockScreenPlayerOverlay: React.FC<LockScreenPlayerOverlayProps> = (
           </div>
         </div>
 
-        {/* RIGHT-PLACED LYRIC PAD */}
+        {/* RIGHT-PLACED PLATFORM LYRIC PAD (Matches SyncedLyricsStage) */}
         <aside
           aria-label="Lock-screen lyric pad"
-          className="w-full h-[260px] sm:h-[300px] lg:h-[min(72vh,620px)] rounded-[28px] bg-white/[0.06] backdrop-blur-xl border border-white/12 p-5 sm:p-6 flex flex-col overflow-hidden shadow-2xl"
+          className="w-full h-[320px] sm:h-[360px] lg:h-[min(74vh,640px)] rounded-[24px] bg-[#F4F5F3] text-[#0A0B0A] border border-black/15 p-4 sm:p-5 flex flex-col gap-2.5 overflow-hidden shadow-2xl"
         >
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10 shrink-0">
-            <div className="flex items-center gap-2">
-              <AlignLeft className="w-4 h-4 text-[#C6FF3D]" />
-              <span className="text-xs font-mono font-bold uppercase tracking-[0.14em] text-white/85">
-                {'Lyric Pad'}
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-black/10 shrink-0">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#000000] min-w-0">
+              <AlignLeft className="w-4 h-4 text-[#0A0B0A] shrink-0" />
+              <span className="truncate">
+                {parsedLyrics.isSynced ? 'Synced Lyrics' : 'Lyrics'}
               </span>
+              {parsedLyrics.isSynced && (
+                <span className="text-[11px] font-mono text-[#0A0B0A]/65 tabular-nums shrink-0">
+                  {`· ${lyricLines.length}`}
+                </span>
+              )}
+              {lyricsSource === 'lrclib' && (
+                <span className="text-[10px] font-mono text-[#0A0B0A]/55 shrink-0">
+                  {'· LRCLIB'}
+                </span>
+              )}
             </div>
-            <span className="text-[10px] font-mono uppercase tracking-wider text-white/50">
-              {parsedLyrics.isSynced ? 'Synced · Tap line' : lyricLines.length > 0 ? 'Lyrics' : 'Instrumental'}
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[#0A0B0A]/55 shrink-0">
+              {parsedLyrics.isSynced ? 'Tap line' : ''}
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto pt-4 space-y-3 pr-1 scrollbar-thin">
-            {lyricLines.length > 0 ? (
-              lyricLines.map((line, idx) => {
-                const isActive = idx === activeLyricIdx;
-                return (
-                  <button
-                    key={`${idx}-${line.timeSeconds}`}
-                    ref={isActive ? activeLyricRef : undefined}
-                    type="button"
-                    onClick={() => {
-                      if (parsedLyrics.isSynced && Number.isFinite(line.timeSeconds)) {
-                        seekTo(line.timeSeconds);
-                      }
-                    }}
-                    className={`block w-full text-left transition-all duration-200 leading-snug cursor-pointer ${
-                      isActive
-                        ? 'text-[#C6FF3D] font-extrabold text-lg sm:text-xl scale-[1.01] origin-left'
-                        : 'text-white/60 hover:text-white/90 text-sm sm:text-base font-medium'
-                    }`}
-                  >
-                    {line.text}
-                  </button>
-                );
-              })
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center text-center text-white/50 space-y-2">
-                <AlignLeft className="w-7 h-7 opacity-40" />
-                <p className="text-sm font-semibold text-white/75">
-                  {'No synced lyrics for this song'}
-                </p>
-                <p className="text-xs max-w-[240px]">
-                  {'Enjoy the music — lyrics appear automatically here when available.'}
-                </p>
-              </div>
-            )}
-          </div>
+          <SyncedLyricsStage
+            trackId={currentTrack.id}
+            trackTitle={currentTrack.title}
+            trackArtist={currentTrack.artistName}
+            parsedLyrics={parsedLyrics}
+            lyricsSource={lyricsSource}
+            isFetchingLyrics={isLyricsLoading}
+            isPlaying={isPlaying}
+            currentTime={currentTime}
+            duration={effectiveDuration}
+            batterySaverActive={batterySaverActive}
+            variant="expanded"
+            onSeekTo={seekTo}
+            onRetryLyrics={reloadActiveTrackLyrics}
+          />
         </aside>
       </div>
 

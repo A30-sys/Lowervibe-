@@ -197,7 +197,10 @@ function AppContent() {
   const standaloneInitialRoutedRef = useRef(false);
 
   useEffect(() => {
-    const handleOpenLockScreen = () => setIsLockScreenPlayerOpen(true);
+    const handleOpenLockScreen = () => {
+      if (!isRunningInsideNativeAndroidApk()) return;
+      setIsLockScreenPlayerOpen(true);
+    };
     window.addEventListener('lowervibe:open-lock-screen-player', handleOpenLockScreen);
     return () => {
       window.removeEventListener('lowervibe:open-lock-screen-player', handleOpenLockScreen);

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LOWERVIBE Creator</string>
+    <string name="lowervibe_start_url">https://lowervibemusic.web.app/artistcreator?standalone=artist</string>
+    <string name="notification_channel_name">LOWERVIBE Creator Studio</string>
+    <string name="notification_channel_desc">Verified artist uploads, studio notifications, and payout updates</string>
+    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://lowervibemusic.web.app\"}}]</string>
+</resources>

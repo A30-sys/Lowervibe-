@@ -17,6 +17,25 @@ android {
         versionName = "2.4.1"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "app"
+    productFlavors {
+        create("listener") {
+            dimension = "app"
+            applicationId = "app.web.lowervibemusic.app"
+            buildConfigField("boolean", "IS_CREATOR_APP", "false")
+        }
+        create("creator") {
+            dimension = "app"
+            applicationId = "app.web.lowervibemusic.creator"
+            versionNameSuffix = "-creator"
+            buildConfigField("boolean", "IS_CREATOR_APP", "true")
+        }
+    }
+
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
