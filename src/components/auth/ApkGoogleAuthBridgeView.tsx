@@ -18,10 +18,16 @@ import { mapFirebaseAuthError } from '../../services/authService';
 import { LowerVibeLogo } from '../brand/LowerVibeLogo';
 
 const APK_BRIDGE_STATE_KEY = 'lowervibe_apk_google_bridge_state_v1';
+const ALLOWED_APK_PACKAGES = new Set([
+  'app.web.lowervibemusic.app',
+  'app.web.lowervibemusic.creator',
+]);
 
 interface BridgeStatePayload {
   nonce?: string;
   isAdmin?: boolean;
+  pkg?: string;
+  redirectAttemptedAt?: number;
   savedAt?: number;
 }
 
@@ -81,35 +87,45 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
 
   const nonce = (params.get('nonce') || savedBridgeState?.nonce || '').trim();
   const isAdmin = params.get('admin') === '1' || Boolean(savedBridgeState?.isAdmin);
-  const shouldAutoStart = params.get('autostart') === '1' && !params.get('manual');
+  const requestedPkg = (params.get('pkg') || savedBridgeState?.pkg || '').trim();
+  const targetPkg = ALLOWED_APK_PACKAGES.has(requestedPkg) ? requestedPkg : '';
+  const hasRecentRedirectAttempt = Boolean(
+    savedBridgeState?.redirectAttemptedAt &&
+      Date.now() - savedBridgeState.redirectAttemptedAt < 3 * 60 * 1000
+  );
 
   const [status, setStatus] = useState<BridgeStatusState>({
-    phase: shouldAutoStart ? 'authenticating' : 'ready',
-    message: shouldAutoStart
-      ? 'Opening Google account picker in Chrome...'
+    phase: hasRecentRedirectAttempt ? 'authenticating' : 'ready',
+    message: hasRecentRedirectAttempt
+      ? 'Completing your Google Sign-In...'
       : isAdmin
-      ? 'Verify Google Account (odulamw@gmail.com) in Chrome to return signed in to LOWERVIBE.'
-      : 'Choose your Google account from this device to return signed in to LOWERVIBE with one tap.',
+      ? 'Tap below to verify Google Account (odulamw@gmail.com) and return signed in to LOWERVIBE.'
+      : 'Tap below to choose your Google account and return signed in to LOWERVIBE automatically.',
   });
 
   const redirectHandledRef = useRef(false);
-  const autoStartTriggeredRef = useRef(false);
 
   const buildCallbackUrls = useCallback(
     (payload: { idToken?: string; accessToken?: string; error?: string }) => {
       const qs = new URLSearchParams();
       if (nonce) qs.set('nonce', nonce);
-      if (payload.idToken) qs.set('idToken', payload.idToken);
-      if (payload.accessToken) qs.set('accessToken', payload.accessToken);
+      // Keep intent:// callback URL compact so Android Chrome never drops oversized URLs.
+      // Firebase GoogleAuthProvider.credential(idToken) works cleanly with idToken alone.
+      if (payload.idToken) {
+        qs.set('idToken', payload.idToken);
+      } else if (payload.accessToken) {
+        qs.set('accessToken', payload.accessToken);
+      }
       if (payload.error) qs.set('error', payload.error);
       const queryStr = qs.toString();
       const schemeUrl = `lowervibe://auth-callback?${queryStr}`;
       const appLinkUrl = `https://lowervibemusic.web.app/auth/apk-callback?${queryStr}`;
-      const fallbackEncoded = encodeURIComponent(appLinkUrl);
-      const intentUrl = `intent://auth-callback?${queryStr}#Intent;scheme=lowervibe;package=app.web.lowervibemusic.app;S.browser_fallback_url=${fallbackEncoded};end`;
+      const pkgPart = targetPkg ? `package=${targetPkg};` : '';
+      // Avoid double-encoding huge JWTs inside S.browser_fallback_url; provide clean appLinkUrl separately
+      const intentUrl = `intent://auth-callback?${queryStr}#Intent;scheme=lowervibe;${pkgPart}end`;
       return { schemeUrl, intentUrl, appLinkUrl };
     },
-    [nonce]
+    [nonce, targetPkg]
   );
 
   const returnToApk = useCallback(
@@ -127,23 +143,22 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
         appLinkUrl,
       });
 
-      // Dispatch immediately without setTimeout so Chrome preserves hand-off eligibility
+      // Dispatch immediately via intent:// with custom-scheme fallback if browser stays open
       try {
-        window.location.replace(intentUrl);
+        window.location.href = intentUrl;
       } catch {
         try {
           window.location.href = schemeUrl;
         } catch {}
       }
 
-      // Secondary custom-scheme fallback if intent:// was deferred by a third-party browser
       window.setTimeout(() => {
         if (!document.hidden) {
           try {
             window.location.href = schemeUrl;
           } catch {}
         }
-      }, 650);
+      }, 750);
     },
     [buildCallbackUrls]
   );
@@ -155,7 +170,12 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
         ? { prompt: 'select_account', login_hint: 'odulamw@gmail.com' }
         : { prompt: 'select_account' }
     );
-    writePersistedBridgeState({ nonce, isAdmin });
+    writePersistedBridgeState({
+      nonce,
+      isAdmin,
+      pkg: targetPkg || undefined,
+      redirectAttemptedAt: Date.now(),
+    });
     setStatus({
       phase: 'authenticating',
       message: 'Opening your Google device account picker...',
@@ -170,12 +190,13 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
     try {
       await signInWithRedirect(auth, provider);
     } catch (err: any) {
+      clearPersistedBridgeState();
       setStatus({
         phase: 'error',
         message: mapFirebaseAuthError(err),
       });
     }
-  }, [isAdmin, nonce]);
+  }, [isAdmin, nonce, targetPkg]);
 
   const isCallbackRoute = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -201,7 +222,7 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
     redirectHandledRef.current = true;
 
     // If Chrome landed on the HTTPS App Link fallback (/auth/apk-callback?idToken=...),
-    // present the one-tap return handoff directly without starting a new auth redirect loop.
+    // present the one-tap return handoff directly without starting a new auth loop.
     if (isCallbackRoute) {
       clearPersistedBridgeState();
       const { schemeUrl, intentUrl, appLinkUrl } = buildCallbackUrls(directCallbackPayload);
@@ -230,6 +251,7 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
       return;
     }
 
+    // Complete any pending signInWithRedirect result without ever looping back into redirect
     void getRedirectResult(auth)
       .then((res) => {
         if (res) {
@@ -239,20 +261,26 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
           if (idToken || accessToken) {
             returnToApk({ idToken, accessToken });
           } else {
-            returnToApk({
-              error: 'Google did not return an ID token. Please try signing in again.',
+            clearPersistedBridgeState();
+            setStatus({
+              phase: 'error',
+              message: 'Google did not return a sign-in token. Tap below to try again.',
             });
           }
           return;
         }
 
-        // No pending redirect result: auto-open the Google device account picker on first arrival
-        if (shouldAutoStart && !autoStartTriggeredRef.current) {
-          autoStartTriggeredRef.current = true;
-          void launchGoogleRedirect();
+        if (hasRecentRedirectAttempt) {
+          clearPersistedBridgeState();
+          setStatus({
+            phase: 'ready',
+            message:
+              'Your browser did not pass the redirect back automatically. Tap "Choose Google Account" below to sign in directly.',
+          });
         }
       })
       .catch((err) => {
+        clearPersistedBridgeState();
         setStatus({
           phase: 'error',
           message: mapFirebaseAuthError(err),
@@ -261,10 +289,9 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
   }, [
     buildCallbackUrls,
     directCallbackPayload,
+    hasRecentRedirectAttempt,
     isCallbackRoute,
-    launchGoogleRedirect,
     returnToApk,
-    shouldAutoStart,
   ]);
 
   const handleManualGoogleAuth = async () => {
@@ -279,8 +306,9 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
         ? { prompt: 'select_account', login_hint: 'odulamw@gmail.com' }
         : { prompt: 'select_account' }
     );
-    writePersistedBridgeState({ nonce, isAdmin });
+    writePersistedBridgeState({ nonce, isAdmin, pkg: targetPkg || undefined });
 
+    // Preserve synchronous user activation in Chrome by not awaiting setPersistence before signInWithPopup
     void setPersistence(auth, indexedDBLocalPersistence)
       .catch(() => setPersistence(auth, browserLocalPersistence))
       .catch(() => {});
@@ -293,20 +321,29 @@ export const ApkGoogleAuthBridgeView: React.FC = () => {
       if (idToken || accessToken) {
         returnToApk({ idToken, accessToken });
       } else {
-        returnToApk({
-          error: 'Could not verify Google credentials. Please try again.',
+        setStatus({
+          phase: 'error',
+          message: 'Could not verify Google credentials. Tap below to try again.',
         });
       }
     } catch (err: any) {
       const code = String(err?.code || '');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        clearPersistedBridgeState();
+        setStatus({
+          phase: 'ready',
+          message: 'Google picker closed. Tap "Choose Google Account" to try again.',
+        });
+        return;
+      }
       if (
         code === 'auth/popup-blocked' ||
-        code === 'auth/popup-closed-by-user' ||
         code === 'auth/operation-not-supported-in-this-environment'
       ) {
         await launchGoogleRedirect();
         return;
       }
+      clearPersistedBridgeState();
       setStatus({
         phase: 'error',
         message: mapFirebaseAuthError(err),

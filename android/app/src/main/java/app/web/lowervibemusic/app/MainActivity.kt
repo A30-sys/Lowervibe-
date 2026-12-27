@@ -221,18 +221,17 @@ class MainActivity : Activity() {
             append(cleanOrigin)
             append("/auth/apk-google?nonce=")
             append(Uri.encode(nonce))
-            append("&autostart=1")
+            append("&pkg=")
+            append(Uri.encode(packageName))
             if (isAdminHint) {
                 append("&admin=1")
             }
         }
         runOnUiThread {
-            val sessionExtras = Bundle().apply {
-                putBinder("android.support.customtabs.extra.SESSION", null)
-            }
             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
-                putExtras(sessionExtras)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra("com.android.browser.application_id", packageName)
                 putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", Color.parseColor("#0A0B0A"))
                 putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
                 putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", false)

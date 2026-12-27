@@ -16,7 +16,6 @@ import { OfflineBlurGate } from './components/common/OfflineBlurGate';
 import { PullToRefresh } from './components/common/PullToRefresh';
 import { StickyMobileCta } from './components/common/StickyMobileCta';
 import { TapFeedbackLayer } from './components/common/TapFeedbackLayer';
-import { LockScreenPlayerOverlay } from './components/player/LockScreenPlayerOverlay';
 import { CrashRecoveryHandler } from './components/CrashRecoveryHandler';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirstTimeTourModal } from './components/FirstTimeTourModal';
@@ -192,20 +191,8 @@ function AppContent() {
   const [standaloneGateBypassed, setStandaloneGateBypassed] = useState(false);
   const [creatorAuthRequested, setCreatorAuthRequested] = useState(false);
   const [isScrolledPastBannerSlot, setIsScrolledPastBannerSlot] = useState(false);
-  const [isLockScreenPlayerOpen, setIsLockScreenPlayerOpen] = useState(false);
   const [activeSharePromo, setActiveSharePromo] = useState<PromoSharePayload | null>(null);
   const standaloneInitialRoutedRef = useRef(false);
-
-  useEffect(() => {
-    const handleOpenLockScreen = () => {
-      if (!isRunningInsideNativeAndroidApk()) return;
-      setIsLockScreenPlayerOpen(true);
-    };
-    window.addEventListener('lowervibe:open-lock-screen-player', handleOpenLockScreen);
-    return () => {
-      window.removeEventListener('lowervibe:open-lock-screen-player', handleOpenLockScreen);
-    };
-  }, []);
 
   // Continuous listening break timer (soft prompt after 2 hours = 7200s of active playback)
   const CONTINUOUS_BREAK_INTERVAL_SECONDS = 7200;
@@ -1661,11 +1648,6 @@ function AppContent() {
       <Suspense fallback={null}>
         <FullscreenPlayerModal />
       </Suspense>
-
-      <LockScreenPlayerOverlay
-        isOpen={isLockScreenPlayerOpen}
-        onClose={() => setIsLockScreenPlayerOpen(false)}
-      />
 
       <FirstTimeTourModal
         isOpen={Boolean(

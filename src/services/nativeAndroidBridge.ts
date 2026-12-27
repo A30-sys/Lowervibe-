@@ -62,7 +62,6 @@ export interface LowervibeAndroidNativeInterface {
   getLastKnownLocation?: () => string;
   requestDeviceLocation?: () => void;
   getPermissionStatus?: () => string;
-  openLockScreenPlayer?: () => void;
   requestLockScreenPermissions?: () => void;
   requestOverlayPermission?: () => void;
   requestFullScreenIntentPermission?: () => void;
@@ -623,18 +622,6 @@ export function getNativePermissionStatus(): NativePermissionStatus | null {
     };
   } catch {
     return null;
-  }
-}
-
-export function openNativeLockScreenPlayer(): boolean {
-  if (typeof window === 'undefined') return false;
-  const fn = window.LowervibeAndroid?.openLockScreenPlayer;
-  if (typeof fn !== 'function') return false;
-  try {
-    fn.call(window.LowervibeAndroid);
-    return true;
-  } catch {
-    return false;
   }
 }
 

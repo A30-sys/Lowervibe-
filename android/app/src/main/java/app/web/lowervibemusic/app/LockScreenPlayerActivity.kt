@@ -1,6 +1,7 @@
 package app.web.lowervibemusic.app
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -105,8 +106,10 @@ class LockScreenPlayerActivity : Activity() {
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == LowervibeMediaService.ACTION_LOCK_SCREEN_STATE_BROADCAST) {
-                refreshFromPrefs()
+            when (intent?.action) {
+                LowervibeMediaService.ACTION_LOCK_SCREEN_STATE_BROADCAST -> refreshFromPrefs()
+                LowervibeMediaService.ACTION_CLOSE_LOCK_SCREEN_BROADCAST,
+                Intent.ACTION_USER_PRESENT -> finish()
             }
         }
     }
@@ -135,12 +138,22 @@ class LockScreenPlayerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        val filter = IntentFilter(LowervibeMediaService.ACTION_LOCK_SCREEN_STATE_BROADCAST)
+        val filter = IntentFilter().apply {
+            addAction(LowervibeMediaService.ACTION_LOCK_SCREEN_STATE_BROADCAST)
+            addAction(LowervibeMediaService.ACTION_CLOSE_LOCK_SCREEN_BROADCAST)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(stateReceiver, filter)
+        }
+        // Only remain open while locked or right as screen wakes; finish cleanly if already unlocked
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km != null && !km.isKeyguardLocked) {
+            finish()
+            return
         }
         updateLockPermissionBanner()
         refreshFromPrefs()
@@ -190,6 +203,27 @@ class LockScreenPlayerActivity : Activity() {
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+    }
+
+    private fun requestUnlockAndClose() {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && km != null && km.isKeyguardLocked) {
+            km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    finish()
+                }
+
+                override fun onDismissCancelled() {
+                    // Keep lock-screen player active if unlock was cancelled
+                }
+
+                override fun onDismissError() {
+                    finish()
+                }
+            })
+        } else {
+            finish()
+        }
     }
 
     private fun dp(value: Int): Int =
@@ -282,7 +316,7 @@ class LockScreenPlayerActivity : Activity() {
             contentDescription = "Unlock and close lock-screen player"
             setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
-            setOnClickListener { finish() }
+            setOnClickListener { requestUnlockAndClose() }
         }
         topBar.addView(unlockBtn)
         mainCol.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

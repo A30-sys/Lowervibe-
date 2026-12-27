@@ -62,6 +62,7 @@ class LowervibeMediaService : Service() {
         const val CUSTOM_ACTION_REPEAT = "app.web.lowervibemusic.custom.REPEAT"
         const val ACTION_NATIVE_COMMAND_BROADCAST = "app.web.lowervibemusic.NATIVE_MEDIA_CMD"
         const val ACTION_LOCK_SCREEN_STATE_BROADCAST = "app.web.lowervibemusic.LOCK_SCREEN_STATE"
+        const val ACTION_CLOSE_LOCK_SCREEN_BROADCAST = "app.web.lowervibemusic.CLOSE_LOCK_SCREEN"
 
         const val EXTRA_PAYLOAD_JSON = "payload_json"
         const val EXTRA_TITLE = "title"
@@ -105,10 +106,23 @@ class LowervibeMediaService : Service() {
     private var cachedArtworkUrl: String = ""
     private var cachedArtworkBitmap: Bitmap? = null
 
-    private val screenOffReceiver = object : BroadcastReceiver() {
+    private val lockStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF && isPlaying) {
-                launchFullScreenLockPlayer()
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    if (isPlaying) {
+                        launchFullScreenLockPlayer()
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    if (isPlaying && km?.isKeyguardLocked == true) {
+                        launchFullScreenLockPlayer()
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    cancelLockScreenNotificationAndClose()
+                }
             }
         }
     }
@@ -144,7 +158,12 @@ class LowervibeMediaService : Service() {
         ensureNotificationChannel()
         restoreRecentTrackFromPrefs()
         runCatching {
-            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            val lockFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            registerReceiver(lockStateReceiver, lockFilter)
         }
 
         mediaSession = MediaSession(this, "LowervibeMediaSession").apply {
@@ -284,7 +303,8 @@ class LowervibeMediaService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(screenOffReceiver) }
+        runCatching { unregisterReceiver(lockStateReceiver) }
+        cancelLockScreenNotificationAndClose()
         mainHandler.removeCallbacks(lyricTickerRunnable)
         mainHandler.removeCallbacks(positionSyncRunnable)
         stopNativeAudio()
@@ -344,6 +364,20 @@ class LowervibeMediaService : Service() {
         val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
         if (canOverlay || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             runCatching { startActivity(lockIntent) }
+        }
+    }
+
+    private fun cancelLockScreenNotificationAndClose() {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(LOCK_SCREEN_NOTIFICATION_ID)
+        }
+        runCatching {
+            sendBroadcast(
+                Intent(ACTION_CLOSE_LOCK_SCREEN_BROADCAST).apply {
+                    setPackage(packageName)
+                }
+            )
         }
     }
 

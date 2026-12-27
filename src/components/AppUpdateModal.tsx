@@ -43,10 +43,12 @@ import {
   CURRENT_WEB_RELEASE_VERSION_CODE,
   CURRENT_WEB_RELEASE_VERSION_NAME,
   getKnownInstalledAppInfo,
+  hasHandledUpdatePrompt,
   hasNotifiedUpdateForVersion,
   hasUsedUpdateTrial,
   isUpdateMandatoryForVersion,
   markUpdateNotifiedForVersion,
+  markUpdatePromptHandled,
   markUpdateTrialUsed,
   recordAppInstalledOrDownloaded,
   shouldShowPostUpdateGuide,
@@ -370,19 +372,19 @@ export const AppUpdateModal: React.FC = () => {
           }
         }
 
-        if (hasNewerVersion || forceOpen || isMandatoryNow) {
+        if (hasNewerVersion || forceOpen) {
           let snoozedVersion = '';
           try {
             snoozedVersion = sessionStorage.getItem(SESSION_UPDATE_SNOOZE_KEY) || '';
           } catch {}
-          if (manualTrigger || forceOpen || isMandatoryNow || snoozedVersion !== String(remoteCode)) {
+          const alreadyHandledOnce = hasHandledUpdatePrompt(remoteCode);
+          if (manualTrigger || forceOpen || (!alreadyHandledOnce && snoozedVersion !== String(remoteCode))) {
+            // Mark as shown once on automatic open so the user is only asked once per release
+            if (!manualTrigger && !forceOpen && hasNewerVersion) {
+              markUpdatePromptHandled(remoteCode);
+            }
             setPreviewActive(false);
             setIsOpen(true);
-          } else if (hasNewerVersion) {
-            showToast(
-              `LOWERVIBE v${resolvedManifest.versionName || CURRENT_WEB_RELEASE_VERSION_NAME} update is ready.`,
-              'info'
-            );
           }
         } else {
           // Ensure stale modal closes automatically once the update is actually done
@@ -500,13 +502,15 @@ export const AppUpdateModal: React.FC = () => {
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !mandatoryLocked) {
+      if (e.key === 'Escape') {
+        if (remoteVersionCode > 0) {
+          markUpdatePromptHandled(remoteVersionCode);
+        }
         if (previewActive && interactionCount > 0) {
           markUpdateTrialUsed(remoteVersionCode);
           setTrialUsed(true);
-          setMandatoryLocked(true);
+          setMandatoryLocked(false);
           setPreviewActive(false);
-          return;
         }
         setIsOpen(false);
       }
@@ -543,11 +547,13 @@ export const AppUpdateModal: React.FC = () => {
   const handleFinishPreviewAndLock = () => {
     triggerHaptic('confirm');
     markUpdateTrialUsed(remoteVersionCode);
+    markUpdatePromptHandled(remoteVersionCode);
     setTrialUsed(true);
-    setMandatoryLocked(true);
+    setMandatoryLocked(false);
     setPreviewActive(false);
+    setIsOpen(false);
     showToast(
-      `Preview complete — install LOWERVIBE v${remoteVersionName} to unlock the new update.`,
+      `Preview complete — install LOWERVIBE v${remoteVersionName} whenever you're ready.`,
       'info'
     );
   };
@@ -638,6 +644,9 @@ export const AppUpdateModal: React.FC = () => {
 
   const handleOneTapInstall = () => {
     userInitiatedInstallRef.current = true;
+    if (remoteVersionCode > 0) {
+      markUpdatePromptHandled(remoteVersionCode);
+    }
     triggerHaptic('confirm');
     const origin =
       typeof window !== 'undefined' ? window.location.origin : 'https://lowervibemusic.web.app';
@@ -668,13 +677,8 @@ export const AppUpdateModal: React.FC = () => {
   };
 
   const handleDismiss = () => {
-    if (mandatoryLocked) {
-      triggerHaptic('tap');
-      showToast(
-        `Install LOWERVIBE v${remoteVersionName} to continue enjoying the new update.`,
-        'info'
-      );
-      return;
+    if (remoteVersionCode > 0) {
+      markUpdatePromptHandled(remoteVersionCode);
     }
 
     if (previewActive && interactionCount > 0) {
@@ -696,6 +700,7 @@ export const AppUpdateModal: React.FC = () => {
         sessionStorage.setItem(SESSION_UPDATE_SNOOZE_KEY, String(remoteInfo.versionCode));
       }
     } catch {}
+    setMandatoryLocked(false);
     setIsOpen(false);
   };
 

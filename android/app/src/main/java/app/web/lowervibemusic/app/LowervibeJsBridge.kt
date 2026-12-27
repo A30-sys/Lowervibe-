@@ -55,16 +55,6 @@ class LowervibeJsBridge(private val context: Context) {
     }
 
     @JavascriptInterface
-    fun openLockScreenPlayer() {
-        runCatching {
-            val intent = Intent(context, LockScreenPlayerActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            context.startActivity(intent)
-        }
-    }
-
-    @JavascriptInterface
     fun requestLockScreenPermissions() {
         (context as? MainActivity)?.requestLockScreenPermissions()
     }

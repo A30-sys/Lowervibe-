@@ -15,6 +15,7 @@ const APK_KNOWN_VERSION_CODE_KEY = 'lowervibe_apk_known_version_code_v1';
 const APK_KNOWN_VERSION_NAME_KEY = 'lowervibe_apk_known_version_name_v1';
 const UPDATE_TRIAL_USED_PREFIX = 'lowervibe_update_trial_used_v1_';
 const UPDATE_MANDATORY_PREFIX = 'lowervibe_update_mandatory_v1_';
+const UPDATE_PROMPT_HANDLED_PREFIX = 'lowervibe_update_prompt_handled_v1_';
 const UPDATE_NOTIFIED_VERSION_KEY = 'lowervibe_update_notified_version_code_v1';
 const POST_UPDATE_GUIDE_SEEN_KEY = 'lowervibe_post_update_guide_seen_code_v1';
 
@@ -53,12 +54,16 @@ export function clearUpdateLocksUpToVersion(installedVersionCode: number): void 
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
       if (!k) continue;
-      if (k.startsWith(UPDATE_MANDATORY_PREFIX) || k.startsWith(UPDATE_TRIAL_USED_PREFIX)) {
-        const suffix = Number(
-          k.startsWith(UPDATE_MANDATORY_PREFIX)
-            ? k.slice(UPDATE_MANDATORY_PREFIX.length)
-            : k.slice(UPDATE_TRIAL_USED_PREFIX.length)
-        );
+      if (k.startsWith(UPDATE_MANDATORY_PREFIX)) {
+        // Always clear legacy mandatory lockout keys so users are never stuck in an update loop
+        keysToRemove.push(k);
+        continue;
+      }
+      if (k.startsWith(UPDATE_TRIAL_USED_PREFIX) || k.startsWith(UPDATE_PROMPT_HANDLED_PREFIX)) {
+        const prefixLen = k.startsWith(UPDATE_TRIAL_USED_PREFIX)
+          ? UPDATE_TRIAL_USED_PREFIX.length
+          : UPDATE_PROMPT_HANDLED_PREFIX.length;
+        const suffix = Number(k.slice(prefixLen));
         if (Number.isFinite(suffix) && suffix > 0 && suffix <= installedVersionCode) {
           keysToRemove.push(k);
         }
@@ -155,10 +160,23 @@ export function hasUsedUpdateTrial(versionCode: number): boolean {
   return safeGet(`${UPDATE_TRIAL_USED_PREFIX}${versionCode}`) === 'true';
 }
 
+export function hasHandledUpdatePrompt(versionCode: number): boolean {
+  if (!versionCode || versionCode <= 0) return false;
+  return safeGet(`${UPDATE_PROMPT_HANDLED_PREFIX}${versionCode}`) === 'true';
+}
+
+export function markUpdatePromptHandled(versionCode: number): void {
+  if (!versionCode || versionCode <= 0) return;
+  safeSet(`${UPDATE_PROMPT_HANDLED_PREFIX}${versionCode}`, 'true');
+  safeRemove(`${UPDATE_MANDATORY_PREFIX}${versionCode}`);
+  emitUpdateStateChanged();
+}
+
 export function markUpdateTrialUsed(versionCode: number): void {
   if (!versionCode || versionCode <= 0) return;
   safeSet(`${UPDATE_TRIAL_USED_PREFIX}${versionCode}`, 'true');
-  safeSet(`${UPDATE_MANDATORY_PREFIX}${versionCode}`, 'true');
+  safeSet(`${UPDATE_PROMPT_HANDLED_PREFIX}${versionCode}`, 'true');
+  safeRemove(`${UPDATE_MANDATORY_PREFIX}${versionCode}`);
   emitUpdateStateChanged();
 }
 
@@ -166,16 +184,14 @@ export function isUpdateMandatoryForVersion(
   versionCode: number,
   installedVersionCode?: number
 ): boolean {
-  if (!versionCode || versionCode <= 0) return false;
-  if (
-    typeof installedVersionCode === 'number' &&
-    installedVersionCode > 0 &&
-    installedVersionCode >= versionCode
-  ) {
+  if (typeof installedVersionCode === 'number' && installedVersionCode > 0) {
     clearUpdateLocksUpToVersion(installedVersionCode);
-    return false;
   }
-  return safeGet(`${UPDATE_MANDATORY_PREFIX}${versionCode}`) === 'true';
+  if (versionCode > 0) {
+    safeRemove(`${UPDATE_MANDATORY_PREFIX}${versionCode}`);
+  }
+  // Never lock users out with an endless mandatory popup
+  return false;
 }
 
 export function shouldShowPostUpdateGuide(currentVersionCode: number): boolean {
