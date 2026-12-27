@@ -205,6 +205,24 @@ object LowervibeUpdateManager {
 
             @Suppress("DEPRECATION")
             val installedInfo = pm.getPackageInfo(appCtx.packageName, archiveFlags)
+            val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archiveInfo.versionCode.toLong()
+            }
+            val installedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                installedInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                installedInfo.versionCode.toLong()
+            }
+            if (archiveCode <= installedCode) {
+                return Pair(
+                    false,
+                    "This APK file (v${archiveInfo.versionName}) is not newer than your installed app (v${installedInfo.versionName}). Rebuild the new v2.4.1 APK first."
+                )
+            }
             val archiveCerts = extractSignatureSha256Set(archiveInfo)
             val installedCerts = extractSignatureSha256Set(installedInfo)
             if (archiveCerts.isNotEmpty() && installedCerts.isNotEmpty()) {

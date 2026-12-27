@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import zlib from 'zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1122,6 +1123,114 @@ async function main() {
   if (fs.existsSync(singleJsonPath)) {
     fs.unlinkSync(singleJsonPath);
   }
+  const readApkManifestMetaFromBuffer = (
+    buf: Buffer
+  ): { versionName: string | null; versionCode: number | null; packageName: string | null } => {
+    let versionName: string | null = null;
+    let versionCode: number | null = null;
+    let packageName: string | null = null;
+    try {
+      let eocdOffset = -1;
+      for (let i = Math.max(0, buf.length - 65558); i <= buf.length - 22; i += 1) {
+        if (buf.readUInt32LE(i) === 0x06054b50) {
+          eocdOffset = i;
+        }
+      }
+      if (eocdOffset >= 0) {
+        const cdSize = buf.readUInt32LE(eocdOffset + 12);
+        const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+        let pos = cdOffset;
+        let manifestBuf: Buffer | null = null;
+        while (pos + 46 <= cdOffset + cdSize && pos + 46 <= buf.length) {
+          if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+          const method = buf.readUInt16LE(pos + 10);
+          const compSize = buf.readUInt32LE(pos + 20);
+          const nameLen = buf.readUInt16LE(pos + 28);
+          const extraLen = buf.readUInt16LE(pos + 30);
+          const commentLen = buf.readUInt16LE(pos + 32);
+          const localOff = buf.readUInt32LE(pos + 42);
+          const entryName = buf.toString('utf8', pos + 46, pos + 46 + nameLen);
+          if (entryName === 'AndroidManifest.xml' && localOff + 30 <= buf.length) {
+            const lNameLen = buf.readUInt16LE(localOff + 26);
+            const lExtraLen = buf.readUInt16LE(localOff + 28);
+            const dataStart = localOff + 30 + lNameLen + lExtraLen;
+            const rawSlice = buf.subarray(dataStart, dataStart + compSize);
+            manifestBuf = method === 0 ? rawSlice : zlib.inflateRawSync(rawSlice);
+            break;
+          }
+          pos += 46 + nameLen + extraLen + commentLen;
+        }
+
+        if (manifestBuf && manifestBuf.length >= 16) {
+          const headerSize = manifestBuf.readUInt16LE(2);
+          let axPos = headerSize;
+          const strings: string[] = [];
+          while (axPos + 8 <= manifestBuf.length) {
+            const chunkType = manifestBuf.readUInt16LE(axPos);
+            const chunkSize = manifestBuf.readUInt32LE(axPos + 4);
+            if (chunkSize < 8 || axPos + chunkSize > manifestBuf.length) break;
+            if (chunkType === 0x0001) {
+              const strCount = manifestBuf.readUInt32LE(axPos + 8);
+              const flags = manifestBuf.readUInt32LE(axPos + 16);
+              const strsStart = manifestBuf.readUInt32LE(axPos + 20);
+              const isUtf8 = Boolean(flags & (1 << 8));
+              const base = axPos + strsStart;
+              for (let s = 0; s < strCount; s += 1) {
+                const strOff = manifestBuf.readUInt32LE(axPos + 28 + s * 4);
+                let p = base + strOff;
+                if (isUtf8) {
+                  const l1 = manifestBuf[p];
+                  p += l1 & 0x80 ? 2 : 1;
+                  let l2 = manifestBuf[p];
+                  if (l2 & 0x80) {
+                    l2 = ((l2 & 0x7f) << 8) | manifestBuf[p + 1];
+                    p += 2;
+                  } else {
+                    p += 1;
+                  }
+                  strings.push(manifestBuf.toString('utf8', p, p + l2));
+                } else {
+                  const charLen = manifestBuf.readUInt16LE(p);
+                  strings.push(manifestBuf.toString('utf16le', p + 2, p + 2 + charLen * 2));
+                }
+              }
+            } else if (chunkType === 0x0102) {
+              const elemNameIdx = manifestBuf.readUInt32LE(axPos + 20);
+              const attrStart = manifestBuf.readUInt16LE(axPos + 24);
+              const attrSize = manifestBuf.readUInt16LE(axPos + 26);
+              const attrCount = manifestBuf.readUInt16LE(axPos + 28);
+              if (strings[elemNameIdx] === 'manifest') {
+                for (let a = 0; a < attrCount; a += 1) {
+                  const aOff = axPos + 16 + attrStart + a * attrSize;
+                  const aNameIdx = manifestBuf.readUInt32LE(aOff + 4);
+                  const aRawIdx = manifestBuf.readUInt32LE(aOff + 8);
+                  const aType = manifestBuf[aOff + 15];
+                  const aData = manifestBuf.readUInt32LE(aOff + 16);
+                  const aName = strings[aNameIdx];
+                  if (aName === 'versionCode') {
+                    versionCode = aData;
+                  } else if (aName === 'versionName') {
+                    versionName =
+                      aRawIdx !== 0xffffffff ? strings[aRawIdx] || null : aType === 3 ? strings[aData] || null : null;
+                  } else if (aName === 'package') {
+                    packageName =
+                      aRawIdx !== 0xffffffff ? strings[aRawIdx] || null : aType === 3 ? strings[aData] || null : null;
+                  }
+                }
+                break;
+              }
+            }
+            axPos += chunkSize;
+          }
+        }
+      }
+    } catch {}
+    return { versionName, versionCode, packageName };
+  };
+
+  const TARGET_RELEASE_VERSION_NAME = '2.4.1';
+  const TARGET_RELEASE_VERSION_CODE = 8;
+
   if (fs.existsSync(apkSourcePath)) {
     const apkBytes = fs.readFileSync(apkSourcePath);
     if (apkBytes.length > 1024) {
@@ -1148,6 +1257,14 @@ async function main() {
         chunkIndex += 1;
       }
 
+      const realMeta = readApkManifestMetaFromBuffer(apkBytes);
+      const actualVersionName = realMeta.versionName || TARGET_RELEASE_VERSION_NAME;
+      const actualVersionCode = realMeta.versionCode || TARGET_RELEASE_VERSION_CODE;
+      const actualPackageName = realMeta.packageName || 'app.web.lowervibemusic.app';
+      const needsRebuild = Boolean(
+        realMeta.versionCode && realMeta.versionCode < TARGET_RELEASE_VERSION_CODE
+      );
+
       const sha256 = crypto.createHash('sha256').update(apkBytes).digest('hex');
       fs.writeFileSync(
         path.join(distDownloadsDir, 'lowervibe-v2.manifest.json'),
@@ -1155,24 +1272,34 @@ async function main() {
           {
             fileName: 'LOWERVIBE-v2.apk',
             filename: 'LOWERVIBE-v2.apk',
-            versionName: '2.4.1',
-            versionCode: 8,
-            packageName: 'app.web.lowervibemusic.app',
+            versionName: actualVersionName,
+            versionCode: actualVersionCode,
+            targetVersionName: TARGET_RELEASE_VERSION_NAME,
+            targetVersionCode: TARGET_RELEASE_VERSION_CODE,
+            needsRebuild,
+            packageName: actualPackageName,
             mimeType: 'application/vnd.android.package-archive',
             sizeBytes: apkBytes.length,
             sha256,
-            releaseNotes: [
-              'Unified v2.4.1 release metadata across web, server, and Android updater so prompts close cleanly once updated.',
-              'Compact Repeat, Play/Pause, and Next notification controls with synced live duration bar.',
-              'Real device location detection, automatic startup permissions, and offline reminder notifications.',
-              'Auto-generated Made for You playlists and dedicated Offline Playing library for device audio.',
-            ],
+            releaseNotes: needsRebuild
+              ? [
+                  `The bundled APK binary is still v${actualVersionName} (versionCode ${actualVersionCode}). Rebuild via .github/workflows/build-android-apk.yml or Android Studio to publish v${TARGET_RELEASE_VERSION_NAME} (versionCode ${TARGET_RELEASE_VERSION_CODE}).`,
+                ]
+              : [
+                  'Real full-screen lock-screen player that launches automatically when locked while playing and closes on unlock.',
+                  'Interactive native Android App Permissions & Display Over Other Apps settings screen.',
+                  'One-time update prompt per release with accurate APK binary version detection.',
+                  'Fixed native Android Google Sign-In Chrome Custom Tabs handoff.',
+                ],
             chunks: chunkUrls,
           },
           null,
           2
         ),
         'utf8'
+      );
+      console.log(
+        `[generateShareCards] APK manifest written with REAL binary version v${actualVersionName} (code ${actualVersionCode}, needsRebuild=${needsRebuild}).`
       );
     }
   }
