@@ -65,6 +65,8 @@ export interface LowervibeAndroidNativeInterface {
   requestLockScreenPermissions?: () => void;
   requestOverlayPermission?: () => void;
   requestFullScreenIntentPermission?: () => void;
+  openPermissionsSettings?: () => void;
+  openSystemAppInfo?: () => void;
   isCreatorApp?: () => boolean;
   recordPlaybackActivity?: () => void;
   scheduleOfflineReminder?: (delayHours: number) => void;
@@ -82,6 +84,7 @@ declare global {
     __lvOnNativeGoogleAuthResult?: (payloadJson: string) => void;
     __lvOnNativeNetworkOnline?: () => void;
     __lvOnNativeLocation?: (payloadJson: string) => void;
+    __lvOnNativePermissionsChanged?: (payloadJson: string) => void;
   }
 }
 
@@ -635,6 +638,57 @@ export function requestNativeLockScreenPermissions(): boolean {
   } catch {
     return false;
   }
+}
+
+export function openNativePermissionsSettings(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.openPermissionsSettings;
+  if (typeof fn === 'function') {
+    try {
+      fn.call(window.LowervibeAndroid);
+      return true;
+    } catch {}
+  }
+  return requestNativeLockScreenPermissions();
+}
+
+export function openNativeSystemAppInfo(): boolean {
+  if (typeof window === 'undefined') return false;
+  const fn = window.LowervibeAndroid?.openSystemAppInfo;
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(window.LowervibeAndroid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeNativePermissionsChanged(
+  handler: (status: NativePermissionStatus) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const prev = window.__lvOnNativePermissionsChanged;
+  window.__lvOnNativePermissionsChanged = (payloadJson: string) => {
+    try {
+      const parsed = JSON.parse(payloadJson) as Partial<NativePermissionStatus>;
+      handler({
+        notifications: Boolean(parsed.notifications),
+        location: Boolean(parsed.location),
+        audio: Boolean(parsed.audio),
+        images: Boolean(parsed.images),
+        video: Boolean(parsed.video),
+        overlay: Boolean(parsed.overlay),
+        fullScreenIntent: Boolean(parsed.fullScreenIntent),
+        lockScreenReady: Boolean(parsed.lockScreenReady),
+        isCreatorApp: Boolean(parsed.isCreatorApp),
+      });
+    } catch {}
+    prev?.(payloadJson);
+  };
+  return () => {
+    window.__lvOnNativePermissionsChanged = prev;
+  };
 }
 
 export function isRunningInsideCreatorApk(): boolean {

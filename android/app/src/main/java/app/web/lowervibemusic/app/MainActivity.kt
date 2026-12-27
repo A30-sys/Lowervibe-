@@ -359,6 +359,50 @@ class MainActivity : Activity() {
         }.toString()
     }
 
+    fun dispatchPermissionStatusToJs() {
+        val statusJson = getPermissionStatusJson()
+        safeEvalJs("window.__lvOnNativePermissionsChanged && window.__lvOnNativePermissionsChanged(${JSONObject.quote(statusJson)});")
+    }
+
+    fun openPermissionsSettings() {
+        runOnUiThread {
+            val intent = Intent(this, LowervibePermissionsActivity::class.java)
+            runCatching { startActivity(intent) }.onFailure { openSystemAppInfo() }
+        }
+    }
+
+    fun openSystemAppInfo() {
+        runOnUiThread {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { startActivity(intent) }
+        }
+    }
+
+    private fun promptOverlayOnceAfterInstall() {
+        val prefs = getSharedPreferences("lowervibe_perms_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("overlay_onboarding_shown_v1", false)) return
+        val needsOverlay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)
+        val needsFsi = if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm != null && !nm.canUseFullScreenIntent()
+        } else {
+            false
+        }
+        if (needsOverlay || needsFsi) {
+            prefs.edit().putBoolean("overlay_onboarding_shown_v1", true).apply()
+            mainHandler.postDelayed({
+                if (isUiAlive && !isFinishing && !isDestroyed) {
+                    openPermissionsSettings()
+                }
+            }, 600L)
+        }
+    }
+
     fun requestLockScreenPermissions() {
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -366,15 +410,16 @@ class MainActivity : Activity() {
             ) {
                 runCatching { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM) }
             }
-            if (Build.VERSION.SDK_INT >= 34) {
+            val needsOverlay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)
+            val needsFsi = if (Build.VERSION.SDK_INT >= 34) {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                if (nm != null && !nm.canUseFullScreenIntent()) {
-                    requestFullScreenIntentPermission()
-                    return@runOnUiThread
-                }
+                nm != null && !nm.canUseFullScreenIntent()
+            } else {
+                false
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                requestOverlayPermission()
+            if (needsOverlay || needsFsi) {
+                // Open interactive native APK permissions screen so user can toggle BOTH Display Over Other Apps and Full-Screen Alerts
+                openPermissionsSettings()
             }
         }
     }
@@ -440,6 +485,8 @@ class MainActivity : Activity() {
             if (missing.isNotEmpty()) {
                 startupPermsRequestedThisLaunch = true
                 runCatching { requestPermissions(missing.distinct().toTypedArray(), REQ_STARTUP_ALL_PERMS) }
+            } else {
+                promptOverlayOnceAfterInstall()
             }
         }
     }
@@ -638,8 +685,10 @@ class MainActivity : Activity() {
                 if (hasLocationPermission()) {
                     requestDeviceLocation()
                 }
+                promptOverlayOnceAfterInstall()
             }
         }
+        dispatchPermissionStatusToJs()
     }
 
     @Suppress("DEPRECATION")
@@ -1537,6 +1586,7 @@ class MainActivity : Activity() {
         LowervibeUpdateManager.resumePendingInstallIfReady(this)
         LowervibeNotificationHelper.cancelObsoleteUpdateNotifications(applicationContext)
         dispatchPendingGoogleAuthToJs()
+        dispatchPermissionStatusToJs()
     }
 
     @SuppressLint("SetJavaScriptEnabled", "UnspecifiedRegisterReceiverFlag")

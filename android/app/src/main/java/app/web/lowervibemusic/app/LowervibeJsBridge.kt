@@ -70,6 +70,16 @@ class LowervibeJsBridge(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun openPermissionsSettings() {
+        (context as? MainActivity)?.openPermissionsSettings()
+    }
+
+    @JavascriptInterface
+    fun openSystemAppInfo() {
+        (context as? MainActivity)?.openSystemAppInfo()
+    }
+
+    @JavascriptInterface
     fun isCreatorApp(): Boolean = BuildConfig.IS_CREATOR_APP
 
     @JavascriptInterface
