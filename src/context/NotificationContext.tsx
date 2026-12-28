@@ -33,7 +33,6 @@ import {
 } from '../services/firebase';
 import {
   isRunningInsideNativeAndroidApk,
-  requestNativeAndroidNotificationPermission,
   subscribeNativeAndroidNetworkOnline,
   syncNativeAndroidNotifConfig,
   triggerNativeAndroidNotifSyncNow,
@@ -767,15 +766,14 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => window.clearInterval(timer);
   }, [authReady, firebaseAuthUid, currentUser?.id, currentUser?.email, userSettings.notifications]);
 
-  // Prompt Android 13+ notification permission automatically inside the APK once ready
+  // Sync background alerts automatically inside the APK once ready (App.tsx triggers the unified permission batch)
   const nativePermPromptedRef = useRef(false);
   useEffect(() => {
     if (!isRunningInsideNativeAndroidApk() || nativePermPromptedRef.current) return;
     nativePermPromptedRef.current = true;
     const t = window.setTimeout(() => {
-      requestNativeAndroidNotificationPermission();
       triggerNativeAndroidNotifSyncNow();
-    }, 1600);
+    }, 1800);
     return () => window.clearTimeout(t);
   }, []);
 

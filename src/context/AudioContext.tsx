@@ -98,7 +98,7 @@ import { getActiveLrcIndex, isInstrumentalLyricText, parseLrc } from '../utils/l
 import {
   keepNativeAndroidStickyNotification,
   NativeScannedAudioItem,
-  requestNativeAndroidNotificationPermission,
+  requestAllStartupPermissions,
   sendNativeAndroidLockScreenLyrics,
   subscribeNativeAndroidCommands,
   syncNativeAndroidTrackState,
@@ -2668,9 +2668,9 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    // Initialize / unlock audio context & request Android notification permission inside user play gesture
+    // Initialize / unlock audio context & request Android permissions via unified batch
     audioEngine.init();
-    requestNativeAndroidNotificationPermission();
+    requestAllStartupPermissions();
 
     const mySessionId = ++playSessionIdRef.current;
     autoCrossfadedSessionRef.current = null;
@@ -2948,7 +2948,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isPlaying: false,
       });
     } else {
-      requestNativeAndroidNotificationPermission();
+      requestAllStartupPermissions();
       setHasPlayedInSession(true);
       if (!audioEngine.getIsActive()) {
         const mySessionId = playSessionIdRef.current;

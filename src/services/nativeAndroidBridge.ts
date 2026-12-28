@@ -190,6 +190,10 @@ export function subscribeNativeUpdateState(
 export function requestNativeAndroidNotificationPermission(): void {
   if (typeof window === 'undefined') return;
   try {
+    if (typeof window.LowervibeAndroid?.requestAllStartupPermissions === 'function') {
+      window.LowervibeAndroid.requestAllStartupPermissions();
+      return;
+    }
     window.LowervibeAndroid?.requestNotificationPermission?.();
   } catch {}
 }

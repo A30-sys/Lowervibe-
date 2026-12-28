@@ -80,6 +80,8 @@ class MainActivity : Activity() {
     private var splashAnimSet: AnimatorSet? = null
     private var splashDismissed = false
     private var startupPermsRequestedThisLaunch = false
+    @Volatile
+    private var permissionRequestInFlight = false
     private var pendingFileAcceptTypes: Array<String> = emptyArray()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var authPopupDialog: Dialog? = null
@@ -299,15 +301,23 @@ class MainActivity : Activity() {
     }
 
     fun requestNotificationPermissionIfNeeded() {
+        if (!startupPermsRequestedThisLaunch) {
+            requestAllStartupPermissions()
+            return
+        }
         runOnUiThread {
+            if (permissionRequestInFlight) return@runOnUiThread
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 runCatching {
                     if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED
                     ) {
+                        permissionRequestInFlight = true
                         LowervibePermissionsActivity.markPermissionRequested(this, Manifest.permission.POST_NOTIFICATIONS)
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
                     }
+                }.onFailure {
+                    permissionRequestInFlight = false
                 }
             }
         }
@@ -473,7 +483,7 @@ class MainActivity : Activity() {
 
     fun requestAllStartupPermissions() {
         runOnUiThread {
-            if (startupPermsRequestedThisLaunch) return@runOnUiThread
+            if (startupPermsRequestedThisLaunch || permissionRequestInFlight) return@runOnUiThread
             val missing = ArrayList<String>()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -499,10 +509,13 @@ class MainActivity : Activity() {
             }
             if (missing.isNotEmpty()) {
                 startupPermsRequestedThisLaunch = true
+                permissionRequestInFlight = true
                 val distinctMissing = missing.distinct()
                 distinctMissing.forEach { LowervibePermissionsActivity.markPermissionRequested(this, it) }
                 runCatching { requestPermissions(distinctMissing.toTypedArray(), REQ_STARTUP_ALL_PERMS) }
+                    .onFailure { permissionRequestInFlight = false }
             } else {
+                startupPermsRequestedThisLaunch = true
                 promptOverlayOnceAfterInstall()
             }
         }
@@ -514,17 +527,21 @@ class MainActivity : Activity() {
                 requestDeviceLocation()
                 return@runOnUiThread
             }
+            if (permissionRequestInFlight) return@runOnUiThread
             val locPerms = arrayOf(
                 Manifest.permission.ACCESS_COARSE_LOCATION,
                 Manifest.permission.ACCESS_FINE_LOCATION
             )
+            permissionRequestInFlight = true
             locPerms.forEach { LowervibePermissionsActivity.markPermissionRequested(this, it) }
             runCatching { requestPermissions(locPerms, REQ_LOCATION_PERM) }
+                .onFailure { permissionRequestInFlight = false }
         }
     }
 
     fun requestMediaUploadPermissions(kind: String = "all") {
         runOnUiThread {
+            if (permissionRequestInFlight) return@runOnUiThread
             val missing = ArrayList<String>()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 when (kind.lowercase()) {
@@ -542,8 +559,10 @@ class MainActivity : Activity() {
             }
             val toRequest = missing.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (toRequest.isNotEmpty()) {
+                permissionRequestInFlight = true
                 toRequest.forEach { LowervibePermissionsActivity.markPermissionRequested(this, it) }
                 runCatching { requestPermissions(toRequest.toTypedArray(), REQ_MEDIA_UPLOAD_PERM) }
+                    .onFailure { permissionRequestInFlight = false }
             }
         }
     }
@@ -654,8 +673,11 @@ class MainActivity : Activity() {
             }
             if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
                 scanDeviceMediaStoreAudio()
-            } else {
+            } else if (!permissionRequestInFlight) {
+                permissionRequestInFlight = true
+                LowervibePermissionsActivity.markPermissionRequested(this, perm)
                 runCatching { requestPermissions(arrayOf(perm), REQ_SCAN_AUDIO_PERM) }
+                    .onFailure { permissionRequestInFlight = false }
             }
         }
     }
@@ -666,6 +688,7 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        permissionRequestInFlight = false
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
             REQ_PICK_AUDIO_PERM -> launchSmartFilePicker(pendingFileAcceptTypes)
