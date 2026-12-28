@@ -7,6 +7,11 @@ on:
       - 'android/**'
       - 'public/**'
       - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'index.html'
+      - 'scripts/generateShareCards.ts'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
 
@@ -89,6 +94,7 @@ jobs:
             echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for tagged release builds to preserve Play Protect app identity."
             exit 1
           else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set. Using a temporary keystore for this run — updates will conflict with previously installed APKs (INSTALL_FAILED_UPDATE_INCOMPATIBLE) until you save a permanent ANDROID_KEYSTORE_BASE64 secret."
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_FILE" \
               -storepass "$KS_PASS" \
@@ -148,12 +154,24 @@ jobs:
             fi
           done
 
-      - name: Publish Signed APKs to Hosting Public Downloads
+      - name: Publish Signed APKs & Verify Real Binary Version
         run: |
-          mkdir -p public/downloads
+          mkdir -p public/downloads dist/downloads
           cp android/app/build/outputs/apk/listener/release/app-listener-release.apk public/downloads/lowervibe-v2.apk
           cp android/app/build/outputs/apk/creator/release/app-creator-release.apk public/downloads/lowervibe-creator.apk
-          ls -lh public/downloads/lowervibe-v2.apk public/downloads/lowervibe-creator.apk
+          cp public/downloads/lowervibe-v2.apk dist/downloads/lowervibe-v2.apk
+          cp public/downloads/lowervibe-creator.apk dist/downloads/lowervibe-creator.apk
+          npx tsx scripts/generateShareCards.ts
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("dist/downloads/lowervibe-v2.manifest.json", "utf8"));
+            console.log("Manifest version:", m.versionName, "code:", m.versionCode, "needsRebuild:", m.needsRebuild);
+            if (m.needsRebuild || Number(m.versionCode) < 8) {
+              console.error("::error::Built APK manifest is stale (" + m.versionName + " / code " + m.versionCode + "). Expected v2.4.1 / code 8.");
+              process.exit(1);
+            }
+          '
+          ls -lh public/downloads/lowervibe-v2.apk public/downloads/lowervibe-creator.apk dist/downloads/lowervibe-v2.manifest.json
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
@@ -162,6 +180,7 @@ jobs:
           path: |
             public/downloads/lowervibe-v2.apk
             public/downloads/lowervibe-creator.apk
+            dist/downloads/lowervibe-v2.manifest.json
 
       - name: Attach APKs to GitHub Release latest
         uses: softprops/action-gh-release@v2
@@ -171,3 +190,4 @@ jobs:
           files: |
             public/downloads/lowervibe-v2.apk
             public/downloads/lowervibe-creator.apk
+            dist/downloads/lowervibe-v2.manifest.json
