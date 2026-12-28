@@ -15,31 +15,53 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * Native Android interactive App Permissions & Display Over Other Apps screen.
  * Allows users inside the installed APK to inspect live OS permission status and
  * grant Notifications, Location, Audio, Photos/Videos, Display Over Other Apps,
- * and Full-Screen Lock-Screen Player permissions directly.
+ * and Full-Screen Lock-Screen Player permissions directly from device settings.
+ *
+ * Handles:
+ * - Permanent denial detection (opens Android App Info automatically instead of silently doing nothing)
+ * - Android 14+ (API 34) partial photo/video access (READ_MEDIA_VISUAL_USER_SELECTED)
+ * - OEM-safe fallbacks for Overlay and Full-Screen Intent settings screens
+ * - Real status-bar and navigation-bar inset padding
  */
 class LowervibePermissionsActivity : Activity() {
 
     companion object {
         private const val REQ_SINGLE_PERM = 401
         private const val REQ_ALL_MISSING = 402
+        const val PREFS_NAME = "lowervibe_perms_prefs"
+        private const val KEY_REQUESTED_PREFIX = "perm_requested_"
+
+        fun markPermissionRequested(context: Context, permission: String) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("$KEY_REQUESTED_PREFIX$permission", true)
+                .apply()
+        }
+
+        fun wasPermissionRequested(context: Context, permission: String): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean("$KEY_REQUESTED_PREFIX$permission", false)
+        }
     }
 
     private lateinit var summaryText: TextView
     private lateinit var listContainer: LinearLayout
+    private var lastRequestedSinglePerms: Array<String> = emptyArray()
 
     private data class PermItem(
         val title: String,
         val subtitle: String,
+        val badgeLabel: String,
         val granted: Boolean,
         val isSpecial: Boolean,
         val onAction: () -> Unit
@@ -65,6 +87,27 @@ class LowervibePermissionsActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_SINGLE_PERM || requestCode == REQ_ALL_MISSING) {
+            val anyGranted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            if (requestCode == REQ_SINGLE_PERM && !anyGranted && permissions.isNotEmpty()) {
+                val allPermanentlyDenied = permissions.all { perm ->
+                    wasPermissionRequested(this, perm) && !shouldShowRequestPermissionRationale(perm)
+                }
+                if (allPermanentlyDenied) {
+                    Toast.makeText(
+                        this,
+                        "Permission is turned off in Android settings. Enable it under Permissions.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    openSystemAppInfo()
+                }
+            } else if (anyGranted) {
+                Toast.makeText(this, "Permission updated.", Toast.LENGTH_SHORT).show()
+            }
+            if (LowervibeNotificationHelper.hasNotificationPermission(applicationContext)) {
+                LowervibeNotificationHelper.ensureAlertsChannel(applicationContext)
+                LowervibeNotificationHelper.scheduleBackgroundSync(applicationContext, immediateOnNetwork = true)
+            }
+            lastRequestedSinglePerms = emptyArray()
             renderPermissions()
         }
     }
@@ -90,11 +133,13 @@ class LowervibePermissionsActivity : Activity() {
     private fun buildUi() {
         val statusResId = resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusBarPx = if (statusResId > 0) resources.getDimensionPixelSize(statusResId) else dp(24)
+        val navResId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val navBarPx = if (navResId > 0) resources.getDimensionPixelSize(navResId) else dp(12)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0A0B0A"))
-            setPadding(dp(18), statusBarPx + dp(12), dp(18), dp(20))
+            setPadding(dp(18), statusBarPx + dp(12), dp(18), navBarPx + dp(16))
         }
 
         // Header bar
@@ -206,6 +251,33 @@ class LowervibePermissionsActivity : Activity() {
         return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun requestRuntimePermissionsSmart(perms: Array<String>, reqCode: Int) {
+        val needed = perms.filter { !hasPerm(it) }.distinct()
+        if (needed.isEmpty()) {
+            openSystemAppInfo()
+            return
+        }
+        val permanentlyDenied = needed.all { perm ->
+            wasPermissionRequested(this, perm) && !shouldShowRequestPermissionRationale(perm)
+        }
+        if (permanentlyDenied) {
+            Toast.makeText(
+                this,
+                "Open Permissions in Android App Info to turn this on.",
+                Toast.LENGTH_LONG
+            ).show()
+            openSystemAppInfo()
+            return
+        }
+        needed.forEach { markPermissionRequested(this, it) }
+        if (reqCode == REQ_SINGLE_PERM) {
+            lastRequestedSinglePerms = needed.toTypedArray()
+        }
+        runCatching { requestPermissions(needed.toTypedArray(), reqCode) }.onFailure {
+            openSystemAppInfo()
+        }
+    }
+
     private fun buildItems(): List<PermItem> {
         val notifGranted = LowervibeNotificationHelper.hasNotificationPermission(applicationContext)
         val locGranted = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) ||
@@ -215,11 +287,16 @@ class LowervibePermissionsActivity : Activity() {
         } else {
             hasPerm(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        val mediaGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val mediaFullGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             hasPerm(Manifest.permission.READ_MEDIA_IMAGES) && hasPerm(Manifest.permission.READ_MEDIA_VIDEO)
         } else {
             hasPerm(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+        val mediaPartialGranted = !mediaFullGranted &&
+            Build.VERSION.SDK_INT >= 34 &&
+            hasPerm(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        val mediaGranted = mediaFullGranted || mediaPartialGranted
+
         val overlayGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(this)
         } else {
@@ -232,10 +309,11 @@ class LowervibePermissionsActivity : Activity() {
             true
         }
 
-        val items = mutableListOf(
+        return listOf(
             PermItem(
                 title = "Display Over Other Apps",
                 subtitle = "Required to show the big full-screen player over your lock screen while playing.",
+                badgeLabel = if (overlayGranted) "Granted" else "Settings",
                 granted = overlayGranted,
                 isSpecial = true,
                 onAction = { openOverlaySettings() }
@@ -243,6 +321,7 @@ class LowervibePermissionsActivity : Activity() {
             PermItem(
                 title = "Full-Screen Lock-Screen Alerts",
                 subtitle = "Wakes the full-screen LOWERVIBE player automatically when the screen locks.",
+                badgeLabel = if (fullScreenGranted) "Granted" else "Settings",
                 granted = fullScreenGranted,
                 isSpecial = true,
                 onAction = { openFullScreenIntentSettings() }
@@ -250,13 +329,15 @@ class LowervibePermissionsActivity : Activity() {
             PermItem(
                 title = "Notifications",
                 subtitle = "Shows live media controls, release alerts, and offline reminders.",
+                badgeLabel = if (notifGranted) "Granted" else "Allow",
                 granted = notifGranted,
                 isSpecial = false,
                 onAction = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
-                        runCatching {
-                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_SINGLE_PERM)
-                        }
+                        requestRuntimePermissionsSmart(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQ_SINGLE_PERM
+                        )
                     } else {
                         openNotificationSettings()
                     }
@@ -265,19 +346,18 @@ class LowervibePermissionsActivity : Activity() {
             PermItem(
                 title = "Location",
                 subtitle = "Detects your real city and country for charts and regional music.",
+                badgeLabel = if (locGranted) "Granted" else "Allow",
                 granted = locGranted,
                 isSpecial = false,
                 onAction = {
                     if (!locGranted) {
-                        runCatching {
-                            requestPermissions(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    Manifest.permission.ACCESS_FINE_LOCATION
-                                ),
-                                REQ_SINGLE_PERM
-                            )
-                        }
+                        requestRuntimePermissionsSmart(
+                            arrayOf(
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            ),
+                            REQ_SINGLE_PERM
+                        )
                     } else {
                         openSystemAppInfo()
                     }
@@ -286,6 +366,7 @@ class LowervibePermissionsActivity : Activity() {
             PermItem(
                 title = "Music & Device Audio",
                 subtitle = "Lets you play offline songs saved on your phone inside Offline Playing.",
+                badgeLabel = if (audioGranted) "Granted" else "Allow",
                 granted = audioGranted,
                 isSpecial = false,
                 onAction = {
@@ -295,7 +376,7 @@ class LowervibePermissionsActivity : Activity() {
                         } else {
                             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                         }
-                        runCatching { requestPermissions(perms, REQ_SINGLE_PERM) }
+                        requestRuntimePermissionsSmart(perms, REQ_SINGLE_PERM)
                     } else {
                         openSystemAppInfo()
                     }
@@ -303,11 +384,16 @@ class LowervibePermissionsActivity : Activity() {
             ),
             PermItem(
                 title = "Photos & Videos",
-                subtitle = "Used for uploading cover artwork, profile photos, and canvas clips.",
+                subtitle = if (mediaPartialGranted) {
+                    "Limited access enabled. Tap to allow all photos & videos for cover art and uploads."
+                } else {
+                    "Used for uploading cover artwork, profile photos, and canvas clips."
+                },
+                badgeLabel = if (mediaFullGranted) "Granted" else if (mediaPartialGranted) "Limited" else "Allow",
                 granted = mediaGranted,
                 isSpecial = false,
                 onAction = {
-                    if (!mediaGranted) {
+                    if (!mediaFullGranted) {
                         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             arrayOf(
                                 Manifest.permission.READ_MEDIA_IMAGES,
@@ -316,14 +402,13 @@ class LowervibePermissionsActivity : Activity() {
                         } else {
                             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                         }
-                        runCatching { requestPermissions(perms, REQ_SINGLE_PERM) }
+                        requestRuntimePermissionsSmart(perms, REQ_SINGLE_PERM)
                     } else {
                         openSystemAppInfo()
                     }
                 }
             )
         )
-        return items
     }
 
     private fun renderPermissions() {
@@ -332,7 +417,7 @@ class LowervibePermissionsActivity : Activity() {
         summaryText.text = if (grantedCount == items.size) {
             "All $grantedCount/${items.size} permissions are active — full background & lock-screen features enabled."
         } else {
-            "$grantedCount/${items.size} permissions active · Tap any item marked Allow to turn it on."
+            "$grantedCount/${items.size} permissions active · Tap any item marked Allow or Settings to turn it on."
         }
 
         listContainer.removeAllViews()
@@ -376,7 +461,7 @@ class LowervibePermissionsActivity : Activity() {
             card.addView(textCol)
 
             val pill = TextView(this).apply {
-                text = if (item.granted) "Granted" else if (item.isSpecial) "Settings" else "Allow"
+                text = item.badgeLabel
                 setTextColor(if (item.granted) Color.parseColor("#C6FF3D") else Color.parseColor("#0A0B0A"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -410,8 +495,25 @@ class LowervibePermissionsActivity : Activity() {
         }
 
         if (missing.isNotEmpty()) {
-            runCatching { requestPermissions(missing.distinct().toTypedArray(), REQ_ALL_MISSING) }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            val requestable = missing.distinct().filter { perm ->
+                !wasPermissionRequested(this, perm) || shouldShowRequestPermissionRationale(perm)
+            }
+            if (requestable.isNotEmpty()) {
+                requestable.forEach { markPermissionRequested(this, it) }
+                runCatching { requestPermissions(requestable.toTypedArray(), REQ_ALL_MISSING) }
+                    .onFailure { openSystemAppInfo() }
+                return
+            }
+            Toast.makeText(
+                this,
+                "Enable remaining permissions inside Android App Info.",
+                Toast.LENGTH_LONG
+            ).show()
+            openSystemAppInfo()
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             openOverlaySettings()
         } else if (Build.VERSION.SDK_INT >= 34) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -427,25 +529,37 @@ class LowervibePermissionsActivity : Activity() {
 
     private fun openOverlaySettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val intent = Intent(
+            val withPkg = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            val launched = runCatching {
+                startActivity(withPkg)
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                val generic = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                    .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                runCatching { startActivity(generic) }.onFailure { openSystemAppInfo() }
             }
-            runCatching { startActivity(intent) }.onFailure { openSystemAppInfo() }
         }
     }
 
     private fun openFullScreenIntentSettings() {
         if (Build.VERSION.SDK_INT >= 34) {
-            val intent = Intent(
+            val withPkg = Intent(
                 Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
                 Uri.parse("package:$packageName")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            val launched = runCatching {
+                startActivity(withPkg)
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                val generic = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+                    .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                runCatching { startActivity(generic) }.onFailure { openOverlaySettings() }
             }
-            runCatching { startActivity(intent) }.onFailure { openOverlaySettings() }
         } else {
             openOverlaySettings()
         }

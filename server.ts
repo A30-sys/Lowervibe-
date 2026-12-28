@@ -41,8 +41,22 @@ function getGeminiClient(): GoogleGenAI | null {
   return sharedGeminiClient;
 }
 
+function readCliArg(flagNames: string[]): string | undefined {
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    for (const flag of flagNames) {
+      if (token === flag && i + 1 < argv.length) return argv[i + 1];
+      if (token.startsWith(`${flag}=`)) return token.slice(flag.length + 1);
+    }
+  }
+  return undefined;
+}
+
 const isProduction = process.env.NODE_ENV === 'production';
-const PORT = parseInt(process.env.PORT || '3000', 10);
+const parsedPort = parseInt(readCliArg(['--port', '-p']) || process.env.PORT || '3000', 10);
+const PORT = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3000;
+const HOST = readCliArg(['--host']) || '0.0.0.0';
 
 const MEDIA_DIR = path.resolve(__dirname, '.lowervibe_media');
 const MEDIA_PARTS_DIR = path.resolve(MEDIA_DIR, '.parts');
@@ -7622,9 +7636,9 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.status(200).json({
       filename: 'LOWERVIBE-v2.apk',
-      version: '2.4.1',
-      versionCode: 8,
-      packageName: 'app.web.lowervibemusic.app',
+      version: builtApk.versionName || '2.4.1',
+      versionCode: builtApk.versionCode || 8,
+      packageName: builtApk.packageName || 'app.web.lowervibemusic.app',
       mimeType: 'application/vnd.android.package-archive',
       sizeBytes: apkBytes.length,
       base64: apkBytes.toString('base64'),
@@ -7637,6 +7651,25 @@ async function startServer() {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(manifestPath);
+      return;
+    }
+    const builtApk = resolveBuiltAndroidApk();
+    if (builtApk) {
+      const targetVersionCode = 8;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.status(200).json({
+        fileName: 'LOWERVIBE-v2.apk',
+        filename: 'LOWERVIBE-v2.apk',
+        versionName: builtApk.versionName || '2.4.1',
+        versionCode: builtApk.versionCode || targetVersionCode,
+        targetVersionName: '2.4.1',
+        targetVersionCode,
+        needsRebuild: Boolean(builtApk.versionCode && builtApk.versionCode < targetVersionCode),
+        packageName: builtApk.packageName || 'app.web.lowervibemusic.app',
+        sizeBytes: builtApk.sizeBytes,
+        chunks: [],
+      });
       return;
     }
     res.status(404).json({ ok: false, available: false });
@@ -8074,10 +8107,10 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[LOWERVIBE] Audio platform server running on http://0.0.0.0:${PORT}`);
-    console.log(`[LOWERVIBE] Health check available at http://0.0.0.0:${PORT}/health`);
-    console.log(`[LOWERVIBE] System status available at http://0.0.0.0:${PORT}/api/status`);
+  app.listen(PORT, HOST, () => {
+    console.log(`[LOWERVIBE] Audio platform server running on http://${HOST}:${PORT}`);
+    console.log(`[LOWERVIBE] Health check available at http://${HOST}:${PORT}/health`);
+    console.log(`[LOWERVIBE] System status available at http://${HOST}:${PORT}/api/status`);
   });
 }
 

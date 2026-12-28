@@ -163,7 +163,11 @@ class LowervibeMediaService : Service() {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-            registerReceiver(lockStateReceiver, lockFilter)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(lockStateReceiver, lockFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(lockStateReceiver, lockFilter)
+            }
         }
 
         mediaSession = MediaSession(this, "LowervibeMediaSession").apply {
@@ -322,6 +326,7 @@ class LowervibeMediaService : Service() {
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_NO_ANIMATION or
                 Intent.FLAG_ACTIVITY_NO_USER_ACTION
+            putExtra(LockScreenPlayerActivity.EXTRA_WAKE_SCREEN, false)
         }
 
         // 1. Official Android 10–15 lock-screen wake path: high-priority full-screen intent notification
@@ -1040,6 +1045,22 @@ class LowervibeMediaService : Service() {
             currentDurationMs = prefs.getLong("durationMs", 0L)
             isLiked = prefs.getBoolean("isLiked", false)
             repeatMode = prefs.getString("repeatMode", "off").orEmpty().ifBlank { "off" }
+            lyricsJson = prefs.getString("lyricsJson", "[]").orEmpty().ifBlank { "[]" }
+            queueJson = prefs.getString("queueJson", "[]").orEmpty().ifBlank { "[]" }
+            playlistsJson = prefs.getString("playlistsJson", "[]").orEmpty().ifBlank { "[]" }
+            runCatching {
+                val arr = org.json.JSONArray(lyricsJson)
+                val parsedLines = ArrayList<NativeLyricLine>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val tMs = obj.optLong("t", -1L)
+                    val text = obj.optString("l", "").trim()
+                    if (tMs >= 0L && text.isNotEmpty()) {
+                        parsedLines.add(NativeLyricLine(tMs, text))
+                    }
+                }
+                lyricsTimeline = parsedLines.sortedBy { it.timeMs }
+            }
         }
     }
 }

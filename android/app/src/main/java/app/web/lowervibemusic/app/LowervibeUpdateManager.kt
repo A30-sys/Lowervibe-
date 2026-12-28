@@ -220,7 +220,7 @@ object LowervibeUpdateManager {
             if (archiveCode <= installedCode) {
                 return Pair(
                     false,
-                    "This APK file (v${archiveInfo.versionName}) is not newer than your installed app (v${installedInfo.versionName}). Rebuild the new v2.4.1 APK first."
+                    "This APK file (v${archiveInfo.versionName}) is not newer than your installed app (v${installedInfo.versionName}). Rebuild the new APK (v${BuildConfig.VERSION_NAME}) first."
                 )
             }
             val archiveCerts = extractSignatureSha256Set(archiveInfo)

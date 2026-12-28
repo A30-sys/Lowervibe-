@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -54,6 +55,10 @@ import java.util.concurrent.Executors
  * - Full playback transport controls (Prev, Play/Pause, Next, Repeat, Like, Unlock)
  */
 class LockScreenPlayerActivity : Activity() {
+
+    companion object {
+        const val EXTRA_WAKE_SCREEN = "wake_screen"
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -108,8 +113,15 @@ class LockScreenPlayerActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 LowervibeMediaService.ACTION_LOCK_SCREEN_STATE_BROADCAST -> refreshFromPrefs()
-                LowervibeMediaService.ACTION_CLOSE_LOCK_SCREEN_BROADCAST,
-                Intent.ACTION_USER_PRESENT -> finish()
+                LowervibeMediaService.ACTION_CLOSE_LOCK_SCREEN_BROADCAST -> finish()
+            }
+        }
+    }
+
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_USER_PRESENT) {
+                finish()
             }
         }
     }
@@ -138,20 +150,25 @@ class LockScreenPlayerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        val filter = IntentFilter().apply {
+        val internalFilter = IntentFilter().apply {
             addAction(LowervibeMediaService.ACTION_LOCK_SCREEN_STATE_BROADCAST)
             addAction(LowervibeMediaService.ACTION_CLOSE_LOCK_SCREEN_BROADCAST)
-            addAction(Intent.ACTION_USER_PRESENT)
         }
+        val unlockFilter = IntentFilter(Intent.ACTION_USER_PRESENT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(stateReceiver, internalFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(unlockReceiver, unlockFilter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
-            registerReceiver(stateReceiver, filter)
+            registerReceiver(stateReceiver, internalFilter)
+            @Suppress("DEPRECATION")
+            registerReceiver(unlockReceiver, unlockFilter)
         }
-        // Only remain open while locked or right as screen wakes; finish cleanly if already unlocked
+        // Only close if the screen is actively ON and already unlocked (avoids racing ACTION_SCREEN_OFF)
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val isInteractive = pm?.isInteractive ?: true
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        if (km != null && !km.isKeyguardLocked) {
+        if (isInteractive && km != null && !km.isKeyguardLocked) {
             finish()
             return
         }
@@ -165,6 +182,7 @@ class LockScreenPlayerActivity : Activity() {
         mainHandler.removeCallbacks(uiTicker)
         mainHandler.removeCallbacks(resumeAutoScrollRunnable)
         runCatching { unregisterReceiver(stateReceiver) }
+        runCatching { unregisterReceiver(unlockReceiver) }
         super.onPause()
     }
 
@@ -186,16 +204,15 @@ class LockScreenPlayerActivity : Activity() {
     }
 
     private fun configureLockScreenWindow() {
+        val shouldWake = intent?.getBooleanExtra(EXTRA_WAKE_SCREEN, false) == true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
-            setTurnScreenOn(true)
+            setTurnScreenOn(shouldWake)
         } else {
             @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            )
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                if (shouldWake) WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON else 0
+            window.addFlags(flags)
         }
         window.statusBarColor = Color.parseColor("#070807")
         window.navigationBarColor = Color.parseColor("#070807")
@@ -265,10 +282,12 @@ class LockScreenPlayerActivity : Activity() {
 
         val statusResId = resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusBarPx = if (statusResId > 0) resources.getDimensionPixelSize(statusResId) else dp(24)
+        val navResId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val navBarPx = if (navResId > 0) resources.getDimensionPixelSize(navResId) else dp(12)
 
         val mainCol = LinearLayout(this).apply {
             this.orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), statusBarPx + dp(12), dp(18), dp(20))
+            setPadding(dp(18), statusBarPx + dp(12), dp(18), navBarPx + dp(18))
         }
 
         // Top Bar: Clock + LOWERVIBE badge + Playlist Explorer icon + Unlock icon
@@ -851,6 +870,10 @@ class LockScreenPlayerActivity : Activity() {
     }
 
     private fun openLockScreenPermissionSettings() {
+        val permsIntent = Intent(this, LowervibePermissionsActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        if (runCatching { startActivity(permsIntent) }.isSuccess) return
         if (Build.VERSION.SDK_INT >= 34) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             if (nm != null && !nm.canUseFullScreenIntent()) {

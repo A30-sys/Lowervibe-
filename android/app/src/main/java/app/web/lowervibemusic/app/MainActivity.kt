@@ -174,7 +174,7 @@ class MainActivity : Activity() {
             .replace(Regex("\\bVersion/\\d+\\.\\d+\\s*"), "")
             .replace(Regex("\\s{2,}"), " ")
             .trim()
-        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/2.4.1" else stripped
+        return if (includeAppSuffix) "$stripped LowervibeAndroidAPK/${BuildConfig.VERSION_NAME}" else stripped
     }
 
     private fun resolveExternalBrowserPackage(): String? {
@@ -305,6 +305,7 @@ class MainActivity : Activity() {
                     if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED
                     ) {
+                        LowervibePermissionsActivity.markPermissionRequested(this, Manifest.permission.POST_NOTIFICATIONS)
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
                     }
                 }
@@ -325,13 +326,15 @@ class MainActivity : Activity() {
         } else {
             checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
+        val visualSelectedOk = Build.VERSION.SDK_INT >= 34 &&
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
         val imagesOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED || visualSelectedOk
         } else {
             checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
         val videoOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED || visualSelectedOk
         } else {
             checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
@@ -366,7 +369,9 @@ class MainActivity : Activity() {
 
     fun openPermissionsSettings() {
         runOnUiThread {
-            val intent = Intent(this, LowervibePermissionsActivity::class.java)
+            val intent = Intent(this, LowervibePermissionsActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
             runCatching { startActivity(intent) }.onFailure { openSystemAppInfo() }
         }
     }
@@ -427,14 +432,18 @@ class MainActivity : Activity() {
     fun requestFullScreenIntentPermission() {
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= 34) {
-                val intent = Intent(
+                val withPkg = Intent(
                     Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
                     Uri.parse("package:$packageName")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { startActivity(intent) }.onFailure {
-                    requestOverlayPermission()
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                val launched = runCatching {
+                    startActivity(withPkg)
+                    true
+                }.getOrDefault(false)
+                if (!launched) {
+                    val generic = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+                        .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    runCatching { startActivity(generic) }.onFailure { requestOverlayPermission() }
                 }
             } else {
                 requestOverlayPermission()
@@ -445,13 +454,19 @@ class MainActivity : Activity() {
     fun requestOverlayPermission() {
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                val intent = Intent(
+                val withPkg = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                val launched = runCatching {
+                    startActivity(withPkg)
+                    true
+                }.getOrDefault(false)
+                if (!launched) {
+                    val generic = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                        .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    runCatching { startActivity(generic) }.onFailure { openSystemAppInfo() }
                 }
-                runCatching { startActivity(intent) }
             }
         }
     }
@@ -484,7 +499,9 @@ class MainActivity : Activity() {
             }
             if (missing.isNotEmpty()) {
                 startupPermsRequestedThisLaunch = true
-                runCatching { requestPermissions(missing.distinct().toTypedArray(), REQ_STARTUP_ALL_PERMS) }
+                val distinctMissing = missing.distinct()
+                distinctMissing.forEach { LowervibePermissionsActivity.markPermissionRequested(this, it) }
+                runCatching { requestPermissions(distinctMissing.toTypedArray(), REQ_STARTUP_ALL_PERMS) }
             } else {
                 promptOverlayOnceAfterInstall()
             }
@@ -497,15 +514,12 @@ class MainActivity : Activity() {
                 requestDeviceLocation()
                 return@runOnUiThread
             }
-            runCatching {
-                requestPermissions(
-                    arrayOf(
-                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                        Manifest.permission.ACCESS_FINE_LOCATION
-                    ),
-                    REQ_LOCATION_PERM
-                )
-            }
+            val locPerms = arrayOf(
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+            locPerms.forEach { LowervibePermissionsActivity.markPermissionRequested(this, it) }
+            runCatching { requestPermissions(locPerms, REQ_LOCATION_PERM) }
         }
     }
 
@@ -528,6 +542,7 @@ class MainActivity : Activity() {
             }
             val toRequest = missing.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (toRequest.isNotEmpty()) {
+                toRequest.forEach { LowervibePermissionsActivity.markPermissionRequested(this, it) }
                 runCatching { requestPermissions(toRequest.toTypedArray(), REQ_MEDIA_UPLOAD_PERM) }
             }
         }

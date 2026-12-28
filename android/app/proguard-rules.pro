@@ -2,6 +2,8 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep public class app.web.lowervibemusic.app.MainActivity
+-keep public class app.web.lowervibemusic.app.LockScreenPlayerActivity
+-keep public class app.web.lowervibemusic.app.LowervibePermissionsActivity
 -keep public class app.web.lowervibemusic.app.LowervibeMediaService
 -keep public class app.web.lowervibemusic.app.LowervibeNotifSyncJobService
 -keep public class app.web.lowervibemusic.app.LowervibeUpdateProvider
