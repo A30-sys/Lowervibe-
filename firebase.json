@@ -9,8 +9,7 @@
       "**/node_modules/**",
       "assets/aistudio/Screenshot_*",
       "**/Screenshot_*",
-      "**/*.apk",
-      "downloads/*.apk"
+      "**/*.idsig"
     ],
     "rewrites": [
       {
