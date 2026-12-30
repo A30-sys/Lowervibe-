@@ -160,30 +160,31 @@ function AppContent() {
     return () => window.clearTimeout(timer);
   }, [navigationKey]);
 
-  // Idle preload common public pages (skipped on Data Saver / slow 2G connections)
+  // Idle preload only top two public browse tabs (skipped on Data Saver / slower cellular connections)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const navConn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (navConn?.saveData || navConn?.effectiveType === '2g' || navConn?.effectiveType === 'slow-2g') {
+    if (
+      navConn?.saveData ||
+      navConn?.effectiveType === '2g' ||
+      navConn?.effectiveType === 'slow-2g' ||
+      navConn?.effectiveType === '3g'
+    ) {
       return;
     }
     const prefetchCore = () => {
       void import('./components/views/DiscoverView');
-      void import('./components/views/ArtistsRosterView');
       void import('./components/views/ChartsPromoView');
-      void import('./components/views/TrackPublicPageView');
-      void import('./components/views/ArtistPublicPageView');
-      void import('./components/views/AlbumPublicPageView');
     };
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === 'function') {
-      const id = w.requestIdleCallback(prefetchCore, { timeout: 2600 });
+      const id = w.requestIdleCallback(prefetchCore, { timeout: 3500 });
       return () => w.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(prefetchCore, 1800);
+    const timer = window.setTimeout(prefetchCore, 2800);
     return () => window.clearTimeout(timer);
   }, []);
   const [tourDismissedInSession, setTourDismissedInSession] = useState(false);
@@ -197,9 +198,11 @@ function AppContent() {
   // Continuous listening break timer (soft prompt after 2 hours = 7200s of active playback)
   const CONTINUOUS_BREAK_INTERVAL_SECONDS = 7200;
   const PAUSE_RESET_THRESHOLD_MS = 10 * 60 * 1000;
-  const [continuousPlaySeconds, setContinuousPlaySeconds] = useState(0);
-  const [nextBreakPromptAt, setNextBreakPromptAt] = useState(CONTINUOUS_BREAK_INTERVAL_SECONDS);
+  const [breakPromptElapsedSeconds, setBreakPromptElapsedSeconds] = useState(0);
   const [isBreakPromptOpen, setIsBreakPromptOpen] = useState(false);
+  const continuousPlaySecondsRef = useRef(0);
+  const nextBreakPromptAtRef = useRef(CONTINUOUS_BREAK_INTERVAL_SECONDS);
+  const playStreakStartedAtRef = useRef<number | null>(null);
   const lastPausedAtRef = useRef<number | null>(null);
 
   const {
@@ -302,12 +305,19 @@ function AppContent() {
     setIsFullscreenPlayerOpen(true);
   }, [setIsFullscreenPlayerOpen]);
 
-  const continuousPlaySecondsRef = useRef(0);
-  continuousPlaySecondsRef.current = continuousPlaySeconds;
-
-  // Track continuous listening duration and show soft break prompt at 2 hours (7,200 seconds)
+  // Track continuous listening duration via refs so <App> never re-renders every second during playback
   useEffect(() => {
+    const flushElapsed = () => {
+      if (playStreakStartedAtRef.current !== null) {
+        const deltaSec = Math.max(0, Math.floor((Date.now() - playStreakStartedAtRef.current) / 1000));
+        continuousPlaySecondsRef.current += deltaSec;
+        playStreakStartedAtRef.current = Date.now();
+      }
+    };
+
     if (!isPlaying) {
+      flushElapsed();
+      playStreakStartedAtRef.current = null;
       if (lastPausedAtRef.current === null && continuousPlaySecondsRef.current > 0) {
         lastPausedAtRef.current = Date.now();
       }
@@ -319,16 +329,27 @@ function AppContent() {
       lastPausedAtRef.current !== null &&
       Date.now() - lastPausedAtRef.current >= PAUSE_RESET_THRESHOLD_MS
     ) {
-      setContinuousPlaySeconds(0);
-      setNextBreakPromptAt(CONTINUOUS_BREAK_INTERVAL_SECONDS);
+      continuousPlaySecondsRef.current = 0;
+      nextBreakPromptAtRef.current = CONTINUOUS_BREAK_INTERVAL_SECONDS;
+      setBreakPromptElapsedSeconds(0);
     }
     lastPausedAtRef.current = null;
+    playStreakStartedAtRef.current = Date.now();
 
-    const intervalId = window.setInterval(() => {
-      setContinuousPlaySeconds((prev) => prev + 1);
-    }, 1000);
+    const checkThreshold = () => {
+      flushElapsed();
+      if (continuousPlaySecondsRef.current >= nextBreakPromptAtRef.current) {
+        setBreakPromptElapsedSeconds(continuousPlaySecondsRef.current);
+        setIsBreakPromptOpen(true);
+      }
+    };
 
-    return () => window.clearInterval(intervalId);
+    const intervalId = window.setInterval(checkThreshold, 30_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+      flushElapsed();
+    };
   }, [isPlaying, PAUSE_RESET_THRESHOLD_MS, CONTINUOUS_BREAK_INTERVAL_SECONDS]);
 
   // Reset native APK offline reminder whenever the user plays audio
@@ -361,16 +382,12 @@ function AppContent() {
     };
   }, [setSelectedCountry]);
 
-  useEffect(() => {
-    if (continuousPlaySeconds >= nextBreakPromptAt && !isBreakPromptOpen) {
-      setIsBreakPromptOpen(true);
-    }
-  }, [continuousPlaySeconds, nextBreakPromptAt, isBreakPromptOpen]);
-
   const handleTakeListeningBreak = useCallback(() => {
     setIsBreakPromptOpen(false);
-    setContinuousPlaySeconds(0);
-    setNextBreakPromptAt(CONTINUOUS_BREAK_INTERVAL_SECONDS);
+    continuousPlaySecondsRef.current = 0;
+    nextBreakPromptAtRef.current = CONTINUOUS_BREAK_INTERVAL_SECONDS;
+    playStreakStartedAtRef.current = null;
+    setBreakPromptElapsedSeconds(0);
     lastPausedAtRef.current = null;
     if (isPlaying) {
       togglePlayPause();
@@ -380,8 +397,9 @@ function AppContent() {
 
   const handleContinueListening = useCallback(() => {
     setIsBreakPromptOpen(false);
-    setNextBreakPromptAt(continuousPlaySeconds + CONTINUOUS_BREAK_INTERVAL_SECONDS);
-  }, [continuousPlaySeconds, CONTINUOUS_BREAK_INTERVAL_SECONDS]);
+    nextBreakPromptAtRef.current =
+      continuousPlaySecondsRef.current + CONTINUOUS_BREAK_INTERVAL_SECONDS;
+  }, [CONTINUOUS_BREAK_INTERVAL_SECONDS]);
 
   // Track scroll position so newly arrived or essential banners remain reachable in both Browser and installed WebApp
   useEffect(() => {
@@ -1510,7 +1528,7 @@ function AppContent() {
 
       <ListeningBreakPrompt
         isOpen={isBreakPromptOpen}
-        elapsedSeconds={continuousPlaySeconds}
+        elapsedSeconds={breakPromptElapsedSeconds}
         hasPlayerOffset={isPlayerMounted && !isPlayerExiting}
         onTakeBreak={handleTakeListeningBreak}
         onContinueListening={handleContinueListening}

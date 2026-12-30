@@ -159,11 +159,38 @@ if (typeof firebase !== 'undefined' && firebase.initializeApp) {
 
   <script src="firebase-config.js"></script>
   <script>
-    const INITIAL_TRACKS = ${JSON.stringify(tracks, null, 2)};
+    const INITIAL_TRACKS = ${JSON.stringify(tracks, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')};
     let activeTrack = INITIAL_TRACKS[0];
     let isPlaying = false;
     let audioCtx = null;
     let timerId = null;
+
+    function escHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeUrl(value) {
+      const s = String(value ?? '').trim();
+      if (/^(https?:\\/\\/|data:image\\/)/i.test(s)) return escHtml(s);
+      return '';
+    }
+
+    function bindTrackActions(container) {
+      container.querySelectorAll('[data-play-id]').forEach(el => {
+        el.addEventListener('click', () => playSong(el.getAttribute('data-play-id')));
+      });
+      container.querySelectorAll('[data-dl-id]').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          downloadTrackItem(el.getAttribute('data-dl-id'));
+        });
+      });
+    }
 
     function initAudio() {
       if (!audioCtx) {
@@ -179,52 +206,62 @@ if (typeof firebase !== 'undefined' && firebase.initializeApp) {
       const chartTracks = INITIAL_TRACKS.slice(0, 5);
       container.innerHTML = chartTracks.map((t, idx) => {
         const badgeColor = idx === 0 ? 'bg-amber-400 text-amber-950' : 'bg-slate-300 text-slate-800';
+        const idAttr = escHtml(t.id);
+        const title = escHtml(t.title);
+        const artist = escHtml(t.artistName);
+        const cover = safeUrl(t.coverArt);
         return \`
-          <div onclick="playSong('\${t.id}')" class="relative bg-white border border-slate-200 rounded-2xl p-3 min-w-[170px] max-w-[170px] sm:min-w-[190px] shadow-sm hover:shadow-md transition cursor-pointer shrink-0 snap-start">
+          <div data-play-id="\${idAttr}" class="relative bg-white border border-slate-200 rounded-2xl p-3 min-w-[170px] max-w-[170px] sm:min-w-[190px] shadow-sm hover:shadow-md transition cursor-pointer shrink-0 snap-start">
             <span class="absolute top-2 left-2 z-10 \${badgeColor} font-black text-xs px-2 py-0.5 rounded-lg shadow-sm">#\${idx + 1}</span>
-            <img src="\${t.coverArt}" alt="\${t.title}" class="w-full h-36 object-cover rounded-xl mb-2.5 shadow-sm">
-            <h4 class="font-bold text-sm text-slate-900 truncate leading-tight">\${t.title}</h4>
-            <p class="text-xs text-slate-500 truncate mb-1">\${t.artistName}</p>
+            <img src="\${cover}" alt="\${title}" loading="lazy" decoding="async" class="w-full h-36 object-cover rounded-xl mb-2.5 shadow-sm">
+            <h4 class="font-bold text-sm text-slate-900 truncate leading-tight">\${title}</h4>
+            <p class="text-xs text-slate-500 truncate mb-1">\${artist}</p>
             <div class="text-[11px] text-emerald-600 font-bold flex items-center gap-1.5">
-              <span>▶ \${t.plays}</span>
+              <span>▶ \${Number(t.plays || 0)}</span>
               <span class="text-slate-300">•</span>
-              <span>↓ \${t.downloads || 0}</span>
+              <span>↓ \${Number(t.downloads || 0)}</span>
             </div>
           </div>
         \`;
       }).join('');
+      bindTrackActions(container);
     }
 
     function renderTrackList(list) {
       const container = document.getElementById('tracks-list-container');
       container.innerHTML = list.map(t => {
         const isCurrent = activeTrack?.id === t.id;
+        const idAttr = escHtml(t.id);
+        const title = escHtml(t.title);
+        const artist = escHtml(t.artistName);
+        const cover = safeUrl(t.coverArt);
         return \`
           <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm hover:shadow-md transition flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3 cursor-pointer" onclick="playSong('\${t.id}')">
-              <img src="\${t.coverArt}" alt="\${t.title}" class="w-14 h-14 object-cover rounded-xl shadow-sm shrink-0">
+            <div class="flex items-center gap-3 cursor-pointer" data-play-id="\${idAttr}">
+              <img src="\${cover}" alt="\${title}" loading="lazy" decoding="async" class="w-14 h-14 object-cover rounded-xl shadow-sm shrink-0">
               <div>
-                <h4 class="font-bold text-sm text-slate-900 leading-tight">\${t.title}</h4>
-                <p class="text-xs text-slate-500">\${t.artistName}</p>
+                <h4 class="font-bold text-sm text-slate-900 leading-tight">\${title}</h4>
+                <p class="text-xs text-slate-500">\${artist}</p>
                 <div class="text-[11px] text-slate-500 font-medium flex items-center gap-1.5 mt-0.5">
-                  <span class="text-emerald-600 font-semibold">▶ \${t.plays} plays</span>
+                  <span class="text-emerald-600 font-semibold">▶ \${Number(t.plays || 0)} plays</span>
                   <span class="text-slate-300">•</span>
-                  <span>\${t.downloads || 0} downloads</span>
+                  <span>\${Number(t.downloads || 0)} downloads</span>
                   \${t.isCertified ? '<span class="ml-1 px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">CERTIFIED</span>' : ''}
                 </div>
               </div>
             </div>
             <div class="flex items-center gap-2">
-              <button onclick="playSong('\${t.id}')" class="w-11 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-md active:scale-95 transition">
+              <button data-play-id="\${idAttr}" class="w-11 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-md active:scale-95 transition">
                 <i class="fa-solid \${isCurrent && isPlaying ? 'fa-pause' : 'fa-play'}"></i>
               </button>
-              <button onclick="downloadTrackItem('\${t.id}')" class="w-10 h-10 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 flex items-center justify-center font-bold active:scale-95 transition" title="Download">
+              <button data-dl-id="\${idAttr}" class="w-10 h-10 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 flex items-center justify-center font-bold active:scale-95 transition" title="Download">
                 <i class="fa-solid fa-arrow-down text-sm"></i>
               </button>
             </div>
           </div>
         \`;
       }).join('');
+      bindTrackActions(container);
     }
 
     function playSong(id) {

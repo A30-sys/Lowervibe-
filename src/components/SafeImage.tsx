@@ -46,6 +46,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   fallbackSrc: rawFallbackSrc = LOWERVIBE_ICON_ARTWORK,
   showMissingSkeleton = true,
   decoding = 'async',
+  loading = 'lazy',
   ...props
 }) => {
   const src = normalizeAppAssetUrl(rawSrc) || undefined;
@@ -190,6 +191,7 @@ export const SafeImage: React.FC<SafeImageProps> = ({
         ref={imgRef}
         {...props}
         decoding={decoding}
+        loading={loading}
         src={imgSrc}
         alt={alt}
         onError={() => {

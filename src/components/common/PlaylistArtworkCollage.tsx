@@ -63,6 +63,8 @@ export const PlaylistArtworkCollage: React.FC<PlaylistArtworkCollageProps> = ({
                 src={artworks[1]}
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover opacity-50 blur-[1px]"
               />
             )}
@@ -76,6 +78,8 @@ export const PlaylistArtworkCollage: React.FC<PlaylistArtworkCollageProps> = ({
                 src={artworks[2]}
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover opacity-65 blur-[0.5px]"
               />
             )}
