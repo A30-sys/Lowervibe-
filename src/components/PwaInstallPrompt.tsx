@@ -142,8 +142,12 @@ export const PwaInstallPrompt: React.FC = () => {
     try {
       const head = await fetch('/downloads/lowervibe-v2.apk', { method: 'HEAD', cache: 'no-store' });
       const ct = (head.headers.get('content-type') || '').toLowerCase();
+      const contentLength = Number(head.headers.get('content-length') || 0);
       const isBinaryApk =
-        head.ok && !ct.includes('text/html') && !ct.includes('application/json');
+        head.ok &&
+        !ct.includes('text/html') &&
+        !ct.includes('application/json') &&
+        (contentLength === 0 || contentLength > 100_000);
       if (isBinaryApk) {
         if (!stillActive()) return;
         setApkInfo({
@@ -151,7 +155,7 @@ export const PwaInstallPrompt: React.FC = () => {
           available: true,
           downloadUrl: '/downloads/lowervibe-v2.apk',
           mode: 'direct',
-          sizeBytes: Number(head.headers.get('content-length') || 0) || null,
+          sizeBytes: contentLength || null,
           versionLabel: `v${CURRENT_WEB_RELEASE_VERSION_NAME}`,
         });
         return;
@@ -249,7 +253,12 @@ export const PwaInstallPrompt: React.FC = () => {
         for (let idx = 0; idx < chunks.length; idx += 1) {
           const chunkUrl = chunks[idx];
           const res = await fetch(chunkUrl, { cache: 'no-store' });
-          if (!res.ok) throw new Error(`Failed loading APK package part ${idx + 1}/${chunks.length}`);
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !ct.includes('application/json')) {
+            throw new Error(
+              'The APK download package is currently unavailable or being updated. Please try again in a moment.'
+            );
+          }
           const payload = (await res.json()) as { base64?: string };
           if (!payload.base64) throw new Error(`Invalid APK part ${idx + 1}`);
           const bin = atob(payload.base64);
@@ -262,7 +271,12 @@ export const PwaInstallPrompt: React.FC = () => {
         }
       } else if (apkInfo.mode === 'json-blob') {
         const res = await fetch(apkInfo.downloadUrl, { cache: 'no-store' });
-        if (!res.ok) throw new Error('Failed loading APK package');
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !ct.includes('application/json')) {
+          throw new Error(
+            'The APK download package is currently unavailable or being updated. Please try again in a moment.'
+          );
+        }
         const payload = (await res.json()) as { base64?: string; sizeBytes?: number };
         if (!payload?.base64) throw new Error('Invalid APK archive');
         const binStr = atob(payload.base64);
