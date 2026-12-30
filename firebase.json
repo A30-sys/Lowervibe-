@@ -9,6 +9,7 @@
       "**/node_modules/**",
       "assets/aistudio/Screenshot_*",
       "**/Screenshot_*",
+      "**/*.apk",
       "**/*.idsig"
     ],
     "rewrites": [
@@ -125,6 +126,19 @@
       },
       {
         "source": "/downloads/chunks/*.json",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=3600"
+          }
+        ]
+      },
+      {
+        "source": "/downloads/creator-chunks/*.json",
         "headers": [
           {
             "key": "Content-Type",

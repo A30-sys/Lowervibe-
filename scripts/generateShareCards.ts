@@ -1107,7 +1107,7 @@ async function main() {
     }
   }
 
-  // 7. Keep direct APKs for Firebase Hosting AND generate Spark-safe chunked update manifest for lowervibe-v2.apk
+  // 7. Generate Spark-safe chunked JSON manifests for Firebase Hosting (Spark plan forbids raw .apk uploads)
   const apkSourcePath = path.join(ROOT_DIR, 'public', 'downloads', 'lowervibe-v2.apk');
   const creatorApkSourcePath = path.join(ROOT_DIR, 'public', 'downloads', 'lowervibe-creator.apk');
   const distDownloadsDir = path.join(DIST_DIR, 'downloads');
@@ -1318,14 +1318,65 @@ async function main() {
       if (!fs.existsSync(distCreatorPath)) {
         fs.copyFileSync(creatorApkSourcePath, distCreatorPath);
       }
+
+      const creatorChunksDir = path.join(distDownloadsDir, 'creator-chunks');
+      fs.rmSync(creatorChunksDir, { recursive: true, force: true });
+      fs.mkdirSync(creatorChunksDir, { recursive: true });
+
+      const CHUNK_BYTES = 393_216;
+      const creatorChunkUrls: string[] = [];
+      let creatorChunkIndex = 0;
+      for (let offset = 0; offset < creatorBytes.length; offset += CHUNK_BYTES) {
+        const slice = creatorBytes.subarray(
+          offset,
+          Math.min(offset + CHUNK_BYTES, creatorBytes.length)
+        );
+        const partName = `part-${String(creatorChunkIndex).padStart(3, '0')}.json`;
+        fs.writeFileSync(
+          path.join(creatorChunksDir, partName),
+          JSON.stringify({
+            index: creatorChunkIndex,
+            base64: slice.toString('base64'),
+          }),
+          'utf8'
+        );
+        creatorChunkUrls.push(`/downloads/creator-chunks/${partName}`);
+        creatorChunkIndex += 1;
+      }
+
       const creatorMeta = readApkManifestMetaFromBuffer(creatorBytes);
+      const creatorVersionName = creatorMeta.versionName || `${TARGET_RELEASE_VERSION_NAME}-creator`;
+      const creatorVersionCode = creatorMeta.versionCode || TARGET_RELEASE_VERSION_CODE;
+      const creatorPackageName = creatorMeta.packageName || 'app.web.lowervibemusic.creator';
+      const creatorSha256 = crypto.createHash('sha256').update(creatorBytes).digest('hex');
+
+      fs.writeFileSync(
+        path.join(distDownloadsDir, 'lowervibe-creator.manifest.json'),
+        JSON.stringify(
+          {
+            fileName: 'LOWERVIBE-Creator.apk',
+            filename: 'LOWERVIBE-Creator.apk',
+            versionName: creatorVersionName,
+            versionCode: creatorVersionCode,
+            packageName: creatorPackageName,
+            mimeType: 'application/vnd.android.package-archive',
+            sizeBytes: creatorBytes.length,
+            sha256: creatorSha256,
+            chunks: creatorChunkUrls,
+          },
+          null,
+          2
+        ),
+        'utf8'
+      );
+
       console.log(
-        `[generateShareCards] Creator APK bundled (v${creatorMeta.versionName || TARGET_RELEASE_VERSION_NAME}, code ${creatorMeta.versionCode || TARGET_RELEASE_VERSION_CODE}).`
+        `[generateShareCards] Creator APK manifest written (v${creatorVersionName}, code ${creatorVersionCode}, ${creatorChunkUrls.length} Spark-safe chunks).`
       );
     }
   } else {
     console.warn(
-      '[generateShareCards] Note: public/downloads/lowervibe-creator.apk is missing. Build it via GitHub Actions or Android Studio before deploying if you want direct Creator APK downloads.'
+      '[generateShareCards] Note: public/downloads/lowervibe-creator.apk is missing. Build it via GitHub Actions or Android Studio before deploying if you want Creator APK downloads.'
     );
   }
 

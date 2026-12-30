@@ -572,7 +572,12 @@ export const AppUpdateModal: React.FC = () => {
         const parts: BlobPart[] = [];
         for (let i = 0; i < remoteInfo.chunks.length; i += 1) {
           const res = await fetch(remoteInfo.chunks[i], { cache: 'no-store' });
-          if (!res.ok) throw new Error(`Part ${i + 1} failed to load`);
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || !ct.includes('application/json')) {
+            throw new Error(
+              'The APK update package is currently unavailable or being updated. Please try again in a moment.'
+            );
+          }
           const data = (await res.json()) as { base64?: string };
           if (!data.base64) throw new Error('Invalid APK update chunk');
           const bin = atob(data.base64);
