@@ -1170,30 +1170,44 @@ export const AppUpdateModal: React.FC = () => {
                     : 'Later'}
                 </button>
               )}
-              <button
-                type="button"
-                disabled={progressState.stage === 'installing'}
-                onClick={handleOneTapInstall}
-                className={`${
-                  mandatoryLocked ? 'w-full' : 'flex-[1.7]'
-                } min-h-[50px] px-5 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] text-sm font-extrabold flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.98] transition cursor-pointer shadow-[0_8px_28px_rgba(198,255,61,0.28)] disabled:opacity-70`}
-              >
-                {progressState.stage === 'installing' ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    <span>{'Installing Update...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>
-                      {progressState.stage === 'error'
-                        ? 'Retry Install'
-                        : `Install Update v${remoteVersionName}`}
-                    </span>
-                  </>
-                )}
-              </button>
+              {progressState.stage === 'signature_conflict' ? (
+                <a
+                  href="https://lowervibemusic.web.app/download"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${
+                    mandatoryLocked ? 'w-full' : 'flex-[1.7]'
+                  } min-h-[50px] px-5 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] text-sm font-extrabold flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.98] transition cursor-pointer shadow-[0_8px_28px_rgba(198,255,61,0.28)]`}
+                >
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                  <span>{'Open Download Page'}</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled={progressState.stage === 'installing'}
+                  onClick={handleOneTapInstall}
+                  className={`${
+                    mandatoryLocked ? 'w-full' : 'flex-[1.7]'
+                  } min-h-[50px] px-5 rounded-2xl bg-[#C6FF3D] text-[#0A0B0A] text-sm font-extrabold flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.98] transition cursor-pointer shadow-[0_8px_28px_rgba(198,255,61,0.28)] disabled:opacity-70`}
+                >
+                  {progressState.stage === 'installing' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>{'Installing Update...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>
+                        {progressState.stage === 'error'
+                          ? 'Retry Install'
+                          : `Install Update v${remoteVersionName}`}
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
             </>
           )}
         </div>
