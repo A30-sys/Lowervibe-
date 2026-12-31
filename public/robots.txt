@@ -4,7 +4,11 @@ Allow: /discover
 Allow: /charts
 Allow: /artists
 Allow: /albums
+Allow: /album/
 Allow: /tracks
+Allow: /song/
+Allow: /artist/
+Allow: /download
 Allow: /s/
 Allow: /a/
 Allow: /search

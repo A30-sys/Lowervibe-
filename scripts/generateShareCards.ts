@@ -294,6 +294,20 @@ interface StaticSeoPageOptions {
   robots?: string;
   extraMeta?: string[];
   structuredData: Record<string, unknown>;
+  noscriptHtml?: string;
+}
+
+function toIsoDuration(secondsVal: unknown): string | undefined {
+  const sec = Number(secondsVal);
+  if (!Number.isFinite(sec) || sec <= 0) return undefined;
+  const rounded = Math.round(sec);
+  const mins = Math.floor(rounded / 60);
+  const rem = rounded % 60;
+  return mins > 0 ? `PT${mins}M${rem}S` : `PT${rem}S`;
+}
+
+function isSafeHttpUrl(url: unknown): url is string {
+  return typeof url === 'string' && /^https?:\/\//i.test(url.trim());
 }
 
 function buildInjectedHtml(templateHtml: string, opts: StaticSeoPageOptions): string {
@@ -331,7 +345,14 @@ function buildInjectedHtml(templateHtml: string, opts: StaticSeoPageOptions): st
     .join('\n');
 
   const stripped = stripExistingSeoTags(templateHtml);
-  return stripped.replace('</head>', `${headTags}\n  </head>`);
+  let out = stripped.replace('</head>', `${headTags}\n  </head>`);
+  if (opts.noscriptHtml) {
+    out = out.replace(
+      '</body>',
+      `    <noscript>\n${opts.noscriptHtml}\n    </noscript>\n  </body>`
+    );
+  }
+  return out;
 }
 
 function writeRouteHtml(relativeRoutePath: string, html: string) {
@@ -407,11 +428,17 @@ async function main() {
   let artistCardsGenerated = 0;
   let albumCardsGenerated = 0;
 
+  const trackImageById = new Map<string, string>();
+  const artistImageById = new Map<string, string>();
+  const albumImageById = new Map<string, string>();
+  const albumById = new Map(validAlbums.map((a) => [String(a.id), a]));
+
   // 1. Track Share Cards (/s/:id, /tracks/:id, /song/:id + /share-meta/track/:id.json)
   for (const track of validTracks) {
     const safeId = sanitizePathSegment(String(track.id));
     if (!safeId) continue;
     const artist = artistById.get(String(track.artistId || ''));
+    const album = track.albumId ? albumById.get(String(track.albumId)) : undefined;
     const safeTitle = String(track.title || 'Track').trim();
     const safeArtist = String(track.artistName || artist?.name || 'Independent Artist').trim();
     const rawShareTitle = `${safeTitle} by ${safeArtist} – LOWERVIBE`;
@@ -428,11 +455,110 @@ async function main() {
     const description = truncateSeoText(rawDesc, 160);
     const imageUrl = await resolveStaticShareImage(
       cfg,
-      [track.coverArt, artist?.avatar, track.artistAvatar, artist?.banner],
+      [track.coverArt, album?.coverArt, artist?.avatar, track.artistAvatar, artist?.banner],
       `track-${safeId}`
     );
+    trackImageById.set(String(track.id), imageUrl);
     const canonicalUrl = `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(safeId)}`;
     const shortUrl = `${PRODUCTION_ORIGIN}/s/${encodeURIComponent(safeId)}`;
+    const artistHandle = String(artist?.slug || track.artistId || '').trim();
+    const artistUrl = artistHandle ? `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(artistHandle)}` : undefined;
+    const albumUrl = album?.id ? `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(album.id))}` : undefined;
+    const isoDuration = toIsoDuration(track.durationSeconds);
+
+    const relatedTracks = validTracks
+      .filter((t) => t.id !== track.id && (t.artistId === track.artistId || t.genre === track.genre))
+      .slice(0, 6);
+
+    const musicRecordingNode: Record<string, unknown> = {
+      '@type': 'MusicRecording',
+      '@id': `${canonicalUrl}#recording`,
+      name: safeTitle,
+      url: canonicalUrl,
+      image: imageUrl,
+      description,
+      genre: genreLabel,
+      ...(isoDuration ? { duration: isoDuration } : {}),
+      ...(track.releaseDate ? { datePublished: String(track.releaseDate) } : {}),
+      byArtist: {
+        '@type': 'MusicGroup',
+        name: safeArtist,
+        ...(artistUrl ? { url: artistUrl } : {}),
+      },
+      ...(album && albumUrl
+        ? {
+            inAlbum: {
+              '@type': 'MusicAlbum',
+              name: String(album.title || 'Album'),
+              url: albumUrl,
+            },
+          }
+        : {}),
+      ...(isSafeHttpUrl(track.audioUrl)
+        ? {
+            audio: {
+              '@type': 'AudioObject',
+              contentUrl: track.audioUrl.trim(),
+              name: `${safeTitle} — ${safeArtist}`,
+              ...(isoDuration ? { duration: isoDuration } : {}),
+            },
+          }
+        : {}),
+      potentialAction: {
+        '@type': 'ListenAction',
+        target: [
+          {
+            '@type': 'EntryPoint',
+            urlTemplate: canonicalUrl,
+            actionPlatform: [
+              'http://schema.org/DesktopWebPlatform',
+              'http://schema.org/MobileWebPlatform',
+              'http://schema.org/AndroidPlatform',
+            ],
+          },
+        ],
+        expectsAcceptanceOf: {
+          '@type': 'Offer',
+          category: 'free',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      },
+    };
+
+    const breadcrumbItems: Array<Record<string, unknown>> = [
+      { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+      { '@type': 'ListItem', position: 2, name: 'Top Charts', item: `${PRODUCTION_ORIGIN}/charts` },
+    ];
+    if (artistUrl) {
+      breadcrumbItems.push({ '@type': 'ListItem', position: 3, name: safeArtist, item: artistUrl });
+    }
+    breadcrumbItems.push({
+      '@type': 'ListItem',
+      position: breadcrumbItems.length + 1,
+      name: safeTitle,
+      item: canonicalUrl,
+    });
+
+    const noscriptHtml = [
+      `      <main>`,
+      `        <h1>${escapeHtmlAttr(safeTitle)} — ${escapeHtmlAttr(safeArtist)}</h1>`,
+      `        <p>${escapeHtmlAttr(description)}</p>`,
+      `        <img src="${escapeHtmlAttr(imageUrl)}" alt="${escapeHtmlAttr(safeTitle)}" />`,
+      artistUrl ? `        <p>Artist: <a href="${escapeHtmlAttr(artistUrl)}">${escapeHtmlAttr(safeArtist)}</a></p>` : '',
+      album && albumUrl ? `        <p>Album: <a href="${escapeHtmlAttr(albumUrl)}">${escapeHtmlAttr(String(album.title || 'Album'))}</a></p>` : '',
+      relatedTracks.length > 0
+        ? `        <nav aria-label="Related songs"><ul>${relatedTracks
+            .map(
+              (rt) =>
+                `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(rt.id))}`)}">${escapeHtmlAttr(String(rt.title || 'Track'))} by ${escapeHtmlAttr(String(rt.artistName || 'Artist'))}</a></li>`
+            )
+            .join('')}</ul></nav>`
+        : '',
+      `      </main>`,
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const html = buildInjectedHtml(templateHtml, {
       title: shareTitle,
@@ -440,30 +566,25 @@ async function main() {
       canonicalUrl,
       imageUrl,
       ogType: 'music.song',
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
       extraMeta: [
-        artist?.slug || artist?.id
-          ? `    <meta property="music:musician" content="${escapeHtmlAttr(
-              `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(String(artist.slug || artist.id))}`
-            )}" />`
-          : '',
+        artistUrl ? `    <meta property="music:musician" content="${escapeHtmlAttr(artistUrl)}" />` : '',
+        albumUrl ? `    <meta property="music:album" content="${escapeHtmlAttr(albumUrl)}" />` : '',
         track.releaseDate
-          ? `    <meta property="music:release_date" content="${escapeHtmlAttr(
-              String(track.releaseDate)
-            )}" />`
+          ? `    <meta property="music:release_date" content="${escapeHtmlAttr(String(track.releaseDate))}" />`
+          : '',
+        Number.isFinite(Number(track.durationSeconds)) && Number(track.durationSeconds) > 0
+          ? `    <meta property="music:duration" content="${Math.round(Number(track.durationSeconds))}" />`
           : '',
       ].filter(Boolean),
       structuredData: {
         '@context': 'https://schema.org',
-        '@type': 'MusicRecording',
-        name: safeTitle,
-        url: canonicalUrl,
-        image: imageUrl,
-        genre: genreLabel,
-        byArtist: {
-          '@type': 'MusicGroup',
-          name: safeArtist,
-        },
+        '@graph': [
+          musicRecordingNode,
+          { '@type': 'BreadcrumbList', itemListElement: breadcrumbItems },
+        ],
       },
+      noscriptHtml,
     });
 
     writeRouteHtml(`s/${safeId}`, html);
@@ -512,9 +633,11 @@ async function main() {
       [artist.avatar, artist.banner, artistTracks[0]?.coverArt],
       `artist-${safeId}`
     );
+    artistImageById.set(String(artist.id), imageUrl);
     const primaryHandle = safeSlug || safeId;
     const canonicalUrl = `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(primaryHandle)}`;
     const shortUrl = `${PRODUCTION_ORIGIN}/a/${encodeURIComponent(primaryHandle)}`;
+    const artistAlbums = validAlbums.filter((a) => a.artistId === artist.id);
 
     const html = buildInjectedHtml(templateHtml, {
       title: shareTitle,
@@ -522,14 +645,66 @@ async function main() {
       canonicalUrl,
       imageUrl,
       ogType: 'profile',
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
       structuredData: {
         '@context': 'https://schema.org',
-        '@type': 'MusicGroup',
-        name: safeName,
-        url: canonicalUrl,
-        image: imageUrl,
-        description,
+        '@graph': [
+          {
+            '@type': 'MusicGroup',
+            '@id': `${canonicalUrl}#artist`,
+            name: safeName,
+            url: canonicalUrl,
+            image: imageUrl,
+            description,
+            ...(artistTracks.length > 0
+              ? {
+                  track: artistTracks.slice(0, 20).map((t) => ({
+                    '@type': 'MusicRecording',
+                    name: String(t.title || 'Track'),
+                    url: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(t.id))}`,
+                    ...(toIsoDuration(t.durationSeconds) ? { duration: toIsoDuration(t.durationSeconds) } : {}),
+                  })),
+                }
+              : {}),
+            ...(artistAlbums.length > 0
+              ? {
+                  album: artistAlbums.slice(0, 12).map((a) => ({
+                    '@type': 'MusicAlbum',
+                    name: String(a.title || 'Album'),
+                    url: `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(a.id))}`,
+                  })),
+                }
+              : {}),
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+              { '@type': 'ListItem', position: 2, name: 'Artists', item: `${PRODUCTION_ORIGIN}/artists` },
+              { '@type': 'ListItem', position: 3, name: safeName, item: canonicalUrl },
+            ],
+          },
+        ],
       },
+      noscriptHtml: [
+        `      <main>`,
+        `        <h1>${escapeHtmlAttr(safeName)} — LOWERVIBE</h1>`,
+        `        <p>${escapeHtmlAttr(description)}</p>`,
+        artistAlbums.length > 0
+          ? `        <section><h2>Albums</h2><ul>${artistAlbums
+              .map((a) => `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(a.id))}`)}">${escapeHtmlAttr(String(a.title || 'Album'))}</a></li>`)
+              .join('')}</ul></section>`
+          : '',
+        artistTracks.length > 0
+          ? `        <section><h2>Songs</h2><ul>${artistTracks
+              .slice(0, 30)
+              .map((t) => `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(t.id))}`)}">${escapeHtmlAttr(String(t.title || 'Track'))}</a></li>`)
+              .join('')}</ul></section>`
+          : '',
+        `      </main>`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
     });
 
     const routeKeys = Array.from(new Set([primaryHandle, safeId].filter(Boolean)));
@@ -604,10 +779,25 @@ async function main() {
       [album.coverArt, orderedTracks[0]?.coverArt, artist?.avatar, artist?.banner],
       `album-${safeId}`
     );
+    albumImageById.set(String(album.id), imageUrl);
     const canonicalUrl = `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(safeId)}`;
     const shortUrl = `${PRODUCTION_ORIGIN}/album/${encodeURIComponent(safeId)}`;
     const artistHandle = String(artist?.slug || album.artistId || '').trim();
     const artistUrl = artistHandle ? `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(artistHandle)}` : undefined;
+
+    const albumBreadcrumbs: Array<Record<string, unknown>> = [
+      { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+      { '@type': 'ListItem', position: 2, name: 'Albums', item: `${PRODUCTION_ORIGIN}/albums` },
+    ];
+    if (artistUrl) {
+      albumBreadcrumbs.push({ '@type': 'ListItem', position: 3, name: safeArtist, item: artistUrl });
+    }
+    albumBreadcrumbs.push({
+      '@type': 'ListItem',
+      position: albumBreadcrumbs.length + 1,
+      name: safeTitle,
+      item: canonicalUrl,
+    });
 
     const html = buildInjectedHtml(templateHtml, {
       title: shareTitle,
@@ -615,6 +805,7 @@ async function main() {
       canonicalUrl,
       imageUrl,
       ogType: 'music.album',
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
       extraMeta: [
         artistUrl ? `    <meta property="music:musician" content="${escapeHtmlAttr(artistUrl)}" />` : '',
         album.releaseDate
@@ -623,24 +814,54 @@ async function main() {
       ].filter(Boolean),
       structuredData: {
         '@context': 'https://schema.org',
-        '@type': 'MusicAlbum',
-        name: safeTitle,
-        url: canonicalUrl,
-        image: imageUrl,
-        genre: genreLabel,
-        numTracks: orderedTracks.length || ids.length,
-        byArtist: {
-          '@type': 'MusicGroup',
-          name: safeArtist,
-          ...(artistUrl ? { url: artistUrl } : {}),
-        },
-        track: orderedTracks.slice(0, 30).map((tr, idx) => ({
-          '@type': 'MusicRecording',
-          position: idx + 1,
-          name: String(tr.title || `Track ${idx + 1}`),
-          url: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(tr.id))}`,
-        })),
+        '@graph': [
+          {
+            '@type': 'MusicAlbum',
+            '@id': `${canonicalUrl}#album`,
+            name: safeTitle,
+            url: canonicalUrl,
+            image: imageUrl,
+            description,
+            genre: genreLabel,
+            numTracks: orderedTracks.length || ids.length,
+            ...(album.releaseDate ? { datePublished: String(album.releaseDate) } : {}),
+            byArtist: {
+              '@type': 'MusicGroup',
+              name: safeArtist,
+              ...(artistUrl ? { url: artistUrl } : {}),
+            },
+            track: orderedTracks.slice(0, 30).map((tr, idx) => ({
+              '@type': 'MusicRecording',
+              position: idx + 1,
+              name: String(tr.title || `Track ${idx + 1}`),
+              url: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(tr.id))}`,
+              ...(toIsoDuration(tr.durationSeconds) ? { duration: toIsoDuration(tr.durationSeconds) } : {}),
+            })),
+            potentialAction: {
+              '@type': 'ListenAction',
+              target: canonicalUrl,
+            },
+          },
+          { '@type': 'BreadcrumbList', itemListElement: albumBreadcrumbs },
+        ],
       },
+      noscriptHtml: [
+        `      <main>`,
+        `        <h1>${escapeHtmlAttr(safeTitle)} (${escapeHtmlAttr(typeLabel)}) — ${escapeHtmlAttr(safeArtist)}</h1>`,
+        `        <p>${escapeHtmlAttr(description)}</p>`,
+        `        <img src="${escapeHtmlAttr(imageUrl)}" alt="${escapeHtmlAttr(safeTitle)}" />`,
+        orderedTracks.length > 0
+          ? `        <ol>${orderedTracks
+              .map(
+                (tr) =>
+                  `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(tr.id))}`)}">${escapeHtmlAttr(String(tr.title || 'Track'))}</a></li>`
+              )
+              .join('')}</ol>`
+          : '',
+        `      </main>`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
     });
 
     writeRouteHtml(`albums/${safeId}`, html);
@@ -1055,43 +1276,266 @@ async function main() {
     'utf8'
   );
 
-  // 5. Update sitemap.xml in dist/
-  const urls: Array<{ loc: string; priority: string }> = [
-    { loc: `${PRODUCTION_ORIGIN}/`, priority: '1.0' },
-    { loc: `${PRODUCTION_ORIGIN}/download`, priority: '0.95' },
-    { loc: `${PRODUCTION_ORIGIN}/charts`, priority: '0.9' },
-    { loc: `${PRODUCTION_ORIGIN}/artists`, priority: '0.9' },
-    { loc: `${PRODUCTION_ORIGIN}/discover`, priority: '0.8' },
-    { loc: `${PRODUCTION_ORIGIN}/brownjnr`, priority: '0.85' },
-    { loc: `${PRODUCTION_ORIGIN}/about`, priority: '0.8' },
-    { loc: `${PRODUCTION_ORIGIN}/terms`, priority: '0.5' },
-    { loc: `${PRODUCTION_ORIGIN}/privacy`, priority: '0.5' },
-    { loc: `${PRODUCTION_ORIGIN}/copyright`, priority: '0.5' },
+  // 4b. Static hub pages (/albums, /artists, /discover) and enriched dist/index.html for Google sitelinks & music discovery
+  const albumsHubHtml = buildInjectedHtml(templateHtml, {
+    title: 'Albums & EPs – Stream Full Projects on LOWERVIBE',
+    description: `Browse ${validAlbums.length} independent albums, EPs, and mixtapes on LOWERVIBE. Stream full tracklists free and save music offline.`,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/albums`,
+    imageUrl: logoUrl,
+    ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: 'LOWERVIBE Albums & EPs',
+          url: `${PRODUCTION_ORIGIN}/albums`,
+          mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: validAlbums.slice(0, 50).map((a, idx) => ({
+              '@type': 'ListItem',
+              position: idx + 1,
+              url: `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(a.id))}`,
+              name: `${String(a.title || 'Album')} by ${String(a.artistName || 'Artist')}`,
+            })),
+          },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+            { '@type': 'ListItem', position: 2, name: 'Albums', item: `${PRODUCTION_ORIGIN}/albums` },
+          ],
+        },
+      ],
+    },
+    noscriptHtml: `      <main><h1>Albums &amp; EPs on LOWERVIBE</h1><ul>${validAlbums
+      .map(
+        (a) =>
+          `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(a.id))}`)}">${escapeHtmlAttr(String(a.title || 'Album'))} — ${escapeHtmlAttr(String(a.artistName || 'Independent Artist'))}</a></li>`
+      )
+      .join('')}</ul></main>`,
+  });
+  writeRouteHtml('albums', albumsHubHtml);
+
+  const artistsHubHtml = buildInjectedHtml(templateHtml, {
+    title: 'Independent Artists – Listen on LOWERVIBE',
+    description: `Discover ${validArtists.length} independent artists on LOWERVIBE. Stream singles, EPs, and albums free with synced lyrics.`,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/artists`,
+    imageUrl: logoUrl,
+    ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: 'LOWERVIBE Independent Artists',
+          url: `${PRODUCTION_ORIGIN}/artists`,
+          mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: validArtists.slice(0, 60).map((a, idx) => {
+              const handle = String(a.slug || a.id);
+              return {
+                '@type': 'ListItem',
+                position: idx + 1,
+                url: `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(handle)}`,
+                name: String(a.name || 'Independent Artist'),
+              };
+            }),
+          },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+            { '@type': 'ListItem', position: 2, name: 'Artists', item: `${PRODUCTION_ORIGIN}/artists` },
+          ],
+        },
+      ],
+    },
+    noscriptHtml: `      <main><h1>Artists on LOWERVIBE</h1><ul>${validArtists
+      .slice(0, 120)
+      .map(
+        (a) =>
+          `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(String(a.slug || a.id))}`)}">${escapeHtmlAttr(String(a.name || 'Independent Artist'))}</a></li>`
+      )
+      .join('')}</ul></main>`,
+  });
+  writeRouteHtml('artists', artistsHubHtml);
+
+  const discoverHtml = buildInjectedHtml(templateHtml, {
+    title: 'Discover Music – Songs, Albums & Artists on LOWERVIBE',
+    description: `Explore ${validTracks.length} songs, ${validAlbums.length} albums, and ${validArtists.length} independent artists on LOWERVIBE.`,
+    canonicalUrl: `${PRODUCTION_ORIGIN}/discover`,
+    imageUrl: chartsImg,
+    ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: 'Discover Music on LOWERVIBE',
+      url: `${PRODUCTION_ORIGIN}/discover`,
+      mainEntity: {
+        '@type': 'ItemList',
+        itemListElement: validTracks.slice(0, 40).map((t, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          url: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(t.id))}`,
+          name: `${String(t.title || 'Track')} by ${String(t.artistName || 'Artist')}`,
+        })),
+      },
+    },
+    noscriptHtml: `      <main><h1>Discover Music on LOWERVIBE</h1><ul>${validTracks
+      .slice(0, 50)
+      .map(
+        (t) =>
+          `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(t.id))}`)}">${escapeHtmlAttr(String(t.title || 'Track'))} by ${escapeHtmlAttr(String(t.artistName || 'Artist'))}</a></li>`
+      )
+      .join('')}</ul></main>`,
+  });
+  writeRouteHtml('discover', discoverHtml);
+
+  // Enrich root dist/index.html with site-name WebSite schema + featured music ItemList & crawlable noscript catalog links
+  const homeTitle = 'LOWERVIBE — Stream Independent Music Worldwide';
+  const homeDesc = `Stream ${validTracks.length} independent songs, ${validAlbums.length} albums, and ${validArtists.length} rising artists free on LOWERVIBE with synced lyrics & offline play.`;
+  const homeHtml = buildInjectedHtml(templateHtml, {
+    title: homeTitle,
+    description: truncateSeoText(homeDesc, 160),
+    canonicalUrl: `${PRODUCTION_ORIGIN}/`,
+    imageUrl: logoUrl,
+    ogType: 'website',
+    robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'WebSite',
+          '@id': `${PRODUCTION_ORIGIN}/#website`,
+          name: 'LOWERVIBE',
+          alternateName: ['LOWERVIBE Music', 'Lowervibe', 'lowervibemusic'],
+          inLanguage: 'en',
+          url: `${PRODUCTION_ORIGIN}/`,
+          potentialAction: {
+            '@type': 'SearchAction',
+            target: `${PRODUCTION_ORIGIN}/search?q={search_term_string}`,
+            'query-input': 'required name=search_term_string',
+          },
+        },
+        companyOrgNode,
+        founderPersonNode,
+        {
+          '@type': 'ItemList',
+          name: 'Featured Songs & Albums on LOWERVIBE',
+          itemListElement: [
+            ...validAlbums.slice(0, 10).map((a, idx) => ({
+              '@type': 'ListItem',
+              position: idx + 1,
+              url: `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(a.id))}`,
+              name: `${String(a.title || 'Album')} (Album) by ${String(a.artistName || 'Artist')}`,
+            })),
+            ...validTracks.slice(0, 20).map((t, idx) => ({
+              '@type': 'ListItem',
+              position: Math.min(10, validAlbums.length) + idx + 1,
+              url: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(t.id))}`,
+              name: `${String(t.title || 'Track')} by ${String(t.artistName || 'Artist')}`,
+            })),
+          ],
+        },
+      ],
+    },
+    noscriptHtml: [
+      `      <main>`,
+      `        <h1>LOWERVIBE — Global Independent Music</h1>`,
+      `        <p>${escapeHtmlAttr(homeDesc)}</p>`,
+      `        <nav aria-label="Explore LOWERVIBE">`,
+      `          <a href="${PRODUCTION_ORIGIN}/charts">Top Charts</a> | `,
+      `          <a href="${PRODUCTION_ORIGIN}/albums">Albums &amp; EPs</a> | `,
+      `          <a href="${PRODUCTION_ORIGIN}/artists">Artists</a> | `,
+      `          <a href="${PRODUCTION_ORIGIN}/discover">Discover</a> | `,
+      `          <a href="${PRODUCTION_ORIGIN}/download">Download Android APK</a>`,
+      `        </nav>`,
+      validAlbums.length > 0
+        ? `        <section><h2>Featured Albums</h2><ul>${validAlbums
+            .slice(0, 20)
+            .map(
+              (a) =>
+                `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(a.id))}`)}">${escapeHtmlAttr(String(a.title || 'Album'))} — ${escapeHtmlAttr(String(a.artistName || 'Artist'))}</a></li>`
+            )
+            .join('')}</ul></section>`
+        : '',
+      validTracks.length > 0
+        ? `        <section><h2>Trending Songs</h2><ul>${validTracks
+            .slice(0, 30)
+            .map(
+              (t) =>
+                `<li><a href="${escapeHtmlAttr(`${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(t.id))}`)}">${escapeHtmlAttr(String(t.title || 'Track'))} by ${escapeHtmlAttr(String(t.artistName || 'Artist'))}</a></li>`
+            )
+            .join('')}</ul></section>`
+        : '',
+      `      </main>`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  });
+  fs.writeFileSync(DIST_INDEX, homeHtml, 'utf8');
+
+  // 5. Update sitemap.xml in dist/ with Google Image Sitemap entries (<image:image>) + <lastmod>
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const urls: Array<{ loc: string; priority: string; changefreq: string; image?: string; imageTitle?: string }> = [
+    { loc: `${PRODUCTION_ORIGIN}/`, priority: '1.0', changefreq: 'daily', image: logoUrl, imageTitle: 'LOWERVIBE' },
+    { loc: `${PRODUCTION_ORIGIN}/charts`, priority: '0.95', changefreq: 'daily', image: chartsImg, imageTitle: 'LOWERVIBE Top Charts' },
+    { loc: `${PRODUCTION_ORIGIN}/albums`, priority: '0.95', changefreq: 'daily', image: logoUrl, imageTitle: 'LOWERVIBE Albums & EPs' },
+    { loc: `${PRODUCTION_ORIGIN}/artists`, priority: '0.9', changefreq: 'daily', image: logoUrl, imageTitle: 'LOWERVIBE Artists' },
+    { loc: `${PRODUCTION_ORIGIN}/discover`, priority: '0.9', changefreq: 'daily', image: chartsImg, imageTitle: 'Discover Music on LOWERVIBE' },
+    { loc: `${PRODUCTION_ORIGIN}/download`, priority: '0.9', changefreq: 'weekly', image: logoUrl, imageTitle: 'Download LOWERVIBE Android APK' },
+    { loc: `${PRODUCTION_ORIGIN}/brownjnr`, priority: '0.85', changefreq: 'monthly', image: founderPhotoUrl, imageTitle: 'John Innocent George (brownjnr)' },
+    { loc: `${PRODUCTION_ORIGIN}/about`, priority: '0.8', changefreq: 'monthly', image: logoUrl, imageTitle: 'About LOWERVIBE Media House' },
+    { loc: `${PRODUCTION_ORIGIN}/terms`, priority: '0.4', changefreq: 'yearly' },
+    { loc: `${PRODUCTION_ORIGIN}/privacy`, priority: '0.4', changefreq: 'yearly' },
+    { loc: `${PRODUCTION_ORIGIN}/copyright`, priority: '0.4', changefreq: 'yearly' },
   ];
   for (const album of validAlbums) {
     urls.push({
       loc: `${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(album.id))}`,
-      priority: '0.85',
+      priority: '0.9',
+      changefreq: 'weekly',
+      image: albumImageById.get(String(album.id)),
+      imageTitle: `${String(album.title || 'Album')} by ${String(album.artistName || 'Artist')}`,
     });
   }
   for (const track of validTracks) {
     urls.push({
       loc: `${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(track.id))}`,
-      priority: '0.8',
+      priority: '0.85',
+      changefreq: 'weekly',
+      image: trackImageById.get(String(track.id)),
+      imageTitle: `${String(track.title || 'Track')} by ${String(track.artistName || 'Artist')}`,
     });
   }
   for (const artist of validArtists) {
     const key = String(artist.slug || artist.id);
     urls.push({
       loc: `${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(key)}`,
-      priority: '0.8',
+      priority: '0.85',
+      changefreq: 'weekly',
+      image: artistImageById.get(String(artist.id)),
+      imageTitle: String(artist.name || 'Independent Artist'),
     });
   }
-  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-    .map(
-      (u) =>
-        `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n    <priority>${u.priority}</priority>\n  </url>`
-    )
+  const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls
+    .map((u) => {
+      const imgBlock =
+        u.image && isSafeHttpUrl(u.image)
+          ? `\n    <image:image>\n      <image:loc>${escapeHtmlAttr(u.image)}</image:loc>${
+              u.imageTitle
+                ? `\n      <image:title>${escapeHtmlAttr(u.imageTitle)}</image:title>`
+                : ''
+            }\n    </image:image>`
+          : '';
+      return `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n    <lastmod>${todayIso}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>${imgBlock}\n  </url>`;
+    })
     .join('\n')}\n</urlset>\n`;
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 

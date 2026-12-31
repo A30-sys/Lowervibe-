@@ -61,8 +61,10 @@
         "@graph": [
           {
             "@type": "WebSite",
+            "@id": "https://lowervibemusic.web.app/#website",
             "name": "LOWERVIBE",
-            "alternateName": "LOWERVIBE Music",
+            "alternateName": ["LOWERVIBE Music", "Lowervibe", "lowervibemusic"],
+            "inLanguage": "en",
             "url": "https://lowervibemusic.web.app/",
             "potentialAction": {
               "@type": "SearchAction",
@@ -72,10 +74,16 @@
           },
           {
             "@type": "Organization",
+            "@id": "https://lowervibemusic.web.app/#organization",
             "name": "LOWERVIBE Media House",
-            "alternateName": "LOWERVIBE",
+            "alternateName": ["LOWERVIBE", "LOWERVIBE Music"],
             "url": "https://lowervibemusic.web.app/",
-            "logo": "https://lowervibemusic.web.app/icons/pwa-512x512.png",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://lowervibemusic.web.app/icons/pwa-512x512.png",
+              "width": 512,
+              "height": 512
+            },
             "email": "lowervibe@gmail.com",
             "founder": {
               "@type": "Person",
