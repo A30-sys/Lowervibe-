@@ -1539,6 +1539,60 @@ async function main() {
     .join('\n')}\n</urlset>\n`;
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 
+  // 5b. Generate enriched llms.txt with live catalog links for AI/agent crawlers
+  const llmsLines: string[] = [
+    '# LOWERVIBE',
+    '',
+    '> LOWERVIBE is a global independent music streaming and creator platform connecting listeners worldwide to Afro-Fusion, Amapiano, Hip-Hop, Pop, R&B, and emerging independent artists with synced lyrics and offline listening.',
+    '',
+    '## Main Pages',
+    '',
+    `- [LOWERVIBE Home](${PRODUCTION_ORIGIN}/): Stream trending independent music, curated mixes, and new releases.`,
+    `- [Top Charts](${PRODUCTION_ORIGIN}/charts): Daily trending songs and top independent releases.`,
+    `- [Albums & EPs](${PRODUCTION_ORIGIN}/albums): Browse full-length albums, EPs, and curated projects.`,
+    `- [Artists](${PRODUCTION_ORIGIN}/artists): Explore independent musicians and creator profiles.`,
+    `- [Discover](${PRODUCTION_ORIGIN}/discover): Browse genres, moods, and rising talent worldwide.`,
+    `- [Download Android App](${PRODUCTION_ORIGIN}/download): Install the LOWERVIBE Listener or Creator Android APK.`,
+    '',
+  ];
+  if (validAlbums.length > 0) {
+    llmsLines.push('## Featured Albums', '');
+    for (const album of validAlbums.slice(0, 12)) {
+      const aTitle = String(album.title || 'Album').replace(/[\[\]\r\n]/g, ' ').trim();
+      const aArtist = String(album.artistName || 'Independent Artist').replace(/[\[\]\r\n]/g, ' ').trim();
+      llmsLines.push(`- [${aTitle} by ${aArtist}](${PRODUCTION_ORIGIN}/albums/${encodeURIComponent(String(album.id))})`);
+    }
+    llmsLines.push('');
+  }
+  if (validTracks.length > 0) {
+    llmsLines.push('## Trending Tracks', '');
+    for (const track of validTracks.slice(0, 25)) {
+      const tTitle = String(track.title || 'Track').replace(/[\[\]\r\n]/g, ' ').trim();
+      const tArtist = String(track.artistName || 'Independent Artist').replace(/[\[\]\r\n]/g, ' ').trim();
+      llmsLines.push(`- [${tTitle} by ${tArtist}](${PRODUCTION_ORIGIN}/tracks/${encodeURIComponent(String(track.id))})`);
+    }
+    llmsLines.push('');
+  }
+  if (validArtists.length > 0) {
+    llmsLines.push('## Artists', '');
+    for (const artist of validArtists.slice(0, 20)) {
+      const arName = String(artist.name || 'Artist').replace(/[\[\]\r\n]/g, ' ').trim();
+      const key = String(artist.slug || artist.id);
+      llmsLines.push(`- [${arName}](${PRODUCTION_ORIGIN}/artists/${encodeURIComponent(key)})`);
+    }
+    llmsLines.push('');
+  }
+  llmsLines.push(
+    '## About & Discovery',
+    '',
+    `- [About LOWERVIBE](${PRODUCTION_ORIGIN}/about): Platform mission and LOWERVIBE Media House overview.`,
+    `- [Founder — John Innocent George (brownjnr)](${PRODUCTION_ORIGIN}/brownjnr): Creator and founder profile.`,
+    `- [XML Sitemap](${PRODUCTION_ORIGIN}/sitemap.xml): Full index of public tracks, albums, artists, and hub pages with artwork metadata.`,
+    `- [Robots Policy](${PRODUCTION_ORIGIN}/robots.txt): Crawler access directives.`,
+    ''
+  );
+  fs.writeFileSync(path.join(DIST_DIR, 'llms.txt'), llmsLines.join('\n'), 'utf8');
+
   // 6. Clean any workspace screenshots accidentally copied from public/assets/aistudio into dist/
   const distAiStudioDir = path.join(DIST_DIR, 'assets', 'aistudio');
   if (fs.existsSync(distAiStudioDir)) {

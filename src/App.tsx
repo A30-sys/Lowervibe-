@@ -1,13 +1,8 @@
 import { AlertTriangle, CheckCircle2, Download, FileText, Lock, LogOut, Share2, ShieldCheck, Smartphone, UploadCloud } from 'lucide-react';
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AdminAccessDeniedView } from './components/admin/AdminAccessDeniedView';
 import { AdminLoadingIntro } from './components/admin/AdminLoadingIntro';
-import { AdminLoginView } from './components/admin/AdminLoginView';
-import { CreatorInstallModal } from './components/creator/CreatorInstallModal';
-import { ArtistProfileModal } from './components/ArtistProfileModal';
 import { LogoutConfirmModal } from './components/auth/LogoutConfirmModal';
 import { ReauthModal } from './components/auth/ReauthModal';
-import { AuthModal } from './components/AuthModal';
 import { CelebrationModal } from './components/CelebrationModal';
 import { CookieBanner } from './components/common/CookieBanner';
 import { ListeningBreakPrompt } from './components/common/ListeningBreakPrompt';
@@ -20,20 +15,15 @@ import { CrashRecoveryHandler } from './components/CrashRecoveryHandler';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FirstTimeTourModal } from './components/FirstTimeTourModal';
 import { InitialLoader, LowerVibeWaveLoader } from './components/InitialLoader';
-import { LegalModals } from './components/LegalModals';
 import { OfflineBanner } from './components/OfflineBanner';
-import { OnboardingModal } from './components/OnboardingModal';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { PostUpdateGuideModal } from './components/PostUpdateGuideModal';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
-import { PromoSharePayload, ShareModal } from './components/ShareModal';
-import { TrackDetailDrawer } from './components/TrackDetailDrawer';
+import type { PromoSharePayload } from './components/ShareModal';
 import { BottomTabBar, MainTabType } from './components/layout/BottomTabBar';
 import { Footer } from './components/layout/Footer';
 import { StickyHeader } from './components/layout/StickyHeader';
 import { BottomPlayer } from './components/player/BottomPlayer';
-import { GlobalSearchModal } from './components/search/GlobalSearchModal';
-import { AuthPortalView } from './components/views/AuthPortalView';
 import { HomeView } from './components/views/HomeView';
 import { AudioProvider, useAudio } from './context/AudioContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -57,8 +47,6 @@ import {
   isFirestoreInternalAssertionError,
   recoverFromFirestoreInternalAssertion,
 } from './services/firebase';
-import { AuthActionView } from './components/auth/AuthActionView';
-import { ApkGoogleAuthBridgeView } from './components/auth/ApkGoogleAuthBridgeView';
 import { sendActivityHeartbeat } from './services/emailService';
 import { detectRealDeviceLocation } from './services/locationService';
 import {
@@ -71,7 +59,6 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 import { usePinnedPlayerSession } from './utils/playerSessionStore';
 import { setActivePwaManifest } from './utils/pwaManifest';
 import { getAppDownloadShareUrl } from './utils/shareLinks';
-import { DownloadAppView } from './components/views/DownloadAppView';
 import {
   applyAlbumSeoMeta,
   applyArtistSeoMeta,
@@ -107,6 +94,48 @@ const FullscreenPlayerModal = lazyWithRetry(() =>
 );
 const ChartsPromoView = lazyWithRetry(() =>
   import('./components/views/ChartsPromoView').then((m) => ({ default: m.ChartsPromoView }))
+);
+const DownloadAppView = lazyWithRetry(() =>
+  import('./components/views/DownloadAppView').then((m) => ({ default: m.DownloadAppView }))
+);
+const AuthPortalView = lazyWithRetry(() =>
+  import('./components/views/AuthPortalView').then((m) => ({ default: m.AuthPortalView }))
+);
+const AuthActionView = lazyWithRetry(() =>
+  import('./components/auth/AuthActionView').then((m) => ({ default: m.AuthActionView }))
+);
+const ApkGoogleAuthBridgeView = lazyWithRetry(() =>
+  import('./components/auth/ApkGoogleAuthBridgeView').then((m) => ({ default: m.ApkGoogleAuthBridgeView }))
+);
+const AdminLoginView = lazyWithRetry(() =>
+  import('./components/admin/AdminLoginView').then((m) => ({ default: m.AdminLoginView }))
+);
+const AdminAccessDeniedView = lazyWithRetry(() =>
+  import('./components/admin/AdminAccessDeniedView').then((m) => ({ default: m.AdminAccessDeniedView }))
+);
+const CreatorInstallModal = lazyWithRetry(() =>
+  import('./components/creator/CreatorInstallModal').then((m) => ({ default: m.CreatorInstallModal }))
+);
+const ArtistProfileModal = lazyWithRetry(() =>
+  import('./components/ArtistProfileModal').then((m) => ({ default: m.ArtistProfileModal }))
+);
+const AuthModal = lazyWithRetry(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const GlobalSearchModal = lazyWithRetry(() =>
+  import('./components/search/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
+);
+const TrackDetailDrawer = lazyWithRetry(() =>
+  import('./components/TrackDetailDrawer').then((m) => ({ default: m.TrackDetailDrawer }))
+);
+const ShareModal = lazyWithRetry(() =>
+  import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
+);
+const OnboardingModal = lazyWithRetry(() =>
+  import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
+);
+const LegalModals = lazyWithRetry(() =>
+  import('./components/LegalModals').then((m) => ({ default: m.LegalModals }))
 );
 
 const PageLoader: React.FC = () => (
@@ -929,10 +958,18 @@ function AppContent() {
 
   // Dedicated Standalone Administration Side (/administrationside, /administrationside/login, /administrationside/access-denied)
   if (currentRoute.route === 'admin_login') {
-    return <AdminLoginView />;
+    return (
+      <Suspense fallback={<AdminLoadingIntro message="Loading sign-in..." />}>
+        <AdminLoginView />
+      </Suspense>
+    );
   }
   if (currentRoute.route === 'admin_access_denied') {
-    return <AdminAccessDeniedView />;
+    return (
+      <Suspense fallback={<AdminLoadingIntro message="Loading..." />}>
+        <AdminAccessDeniedView />
+      </Suspense>
+    );
   }
   if (currentRoute.route === 'admin' || currentRoute.route === 'admin_dashboard') {
     const isHeadAdminUser =
@@ -951,20 +988,36 @@ function AppContent() {
       );
     }
     if (!currentUser) {
-      return <AdminLoginView />;
+      return (
+        <Suspense fallback={<AdminLoadingIntro message="Loading sign-in..." />}>
+          <AdminLoginView />
+        </Suspense>
+      );
     }
     if (isCheckingAssistantAdmin) {
       return <AdminLoadingIntro message="Checking administrator credentials..." />;
     }
-    return <AdminAccessDeniedView />;
+    return (
+      <Suspense fallback={<AdminLoadingIntro message="Loading..." />}>
+        <AdminAccessDeniedView />
+      </Suspense>
+    );
   }
 
   if (currentRoute.route === 'apk_google_auth') {
-    return <ApkGoogleAuthBridgeView />;
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <ApkGoogleAuthBridgeView />
+      </Suspense>
+    );
   }
 
   if (currentRoute.route === 'auth_action') {
-    return <AuthActionView />;
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <AuthActionView />
+      </Suspense>
+    );
   }
 
   // Public exploration, listening, and offline Library device playback work immediately without forcing login;
@@ -987,18 +1040,20 @@ function AppContent() {
         : 'login';
 
     return (
-      <AuthPortalView
-        initialMode={initialMode}
-        onSuccess={() => {
-          if (
-            currentRoute.route === 'login' ||
-            currentRoute.route === 'register' ||
-            currentRoute.route === 'forgot_password'
-          ) {
-            navigate('/');
-          }
-        }}
-      />
+      <Suspense fallback={<PageLoader />}>
+        <AuthPortalView
+          initialMode={initialMode}
+          onSuccess={() => {
+            if (
+              currentRoute.route === 'login' ||
+              currentRoute.route === 'register' ||
+              currentRoute.route === 'forgot_password'
+            ) {
+              navigate('/');
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1622,42 +1677,44 @@ function AppContent() {
         </div>
       )}
 
-      <GlobalSearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onSelectArtistProfile={handleSelectArtist}
-      />
+      <Suspense fallback={null}>
+        <GlobalSearchModal
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          onSelectArtistProfile={handleSelectArtist}
+        />
 
-      <ArtistProfileModal
-        artist={selectedArtistModal}
-        onClose={() => setSelectedArtistModal(null)}
-      />
+        <ArtistProfileModal
+          artist={selectedArtistModal}
+          onClose={() => setSelectedArtistModal(null)}
+        />
 
-      <TrackDetailDrawer
-        track={activeDetailTrack}
-        onClose={() => setActiveDetailTrack(null)}
-      />
+        <TrackDetailDrawer
+          track={activeDetailTrack}
+          onClose={() => setActiveDetailTrack(null)}
+        />
 
-      <ShareModal
-        track={activeShareTrack}
-        artist={activeShareArtist}
-        promoShare={activeSharePromo}
-        onClose={() => {
-          setActiveShareTrack(null);
-          setActiveShareArtist(null);
-          setActiveSharePromo(null);
-        }}
-      />
+        <ShareModal
+          track={activeShareTrack}
+          artist={activeShareArtist}
+          promoShare={activeSharePromo}
+          onClose={() => {
+            setActiveShareTrack(null);
+            setActiveShareArtist(null);
+            setActiveSharePromo(null);
+          }}
+        />
 
-      <AuthModal
-        isOpen={isAuthModalOpen || authModalOpen}
-        initialTab={authModalTab}
-        promptReason={authPromptReason}
-        onClose={() => {
-          closeAuthModal();
-          closeAuthGateModal();
-        }}
-      />
+        <AuthModal
+          isOpen={isAuthModalOpen || authModalOpen}
+          initialTab={authModalTab}
+          promptReason={authPromptReason}
+          onClose={() => {
+            closeAuthModal();
+            closeAuthGateModal();
+          }}
+        />
+      </Suspense>
 
       <ReauthModal />
 
@@ -1691,12 +1748,14 @@ function AppContent() {
         onComplete={() => setTourDismissedInSession(true)}
       />
 
-      <OnboardingModal
-        isOpen={isOnboardingOpen}
-        onComplete={() => setIsOnboardingOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <OnboardingModal
+          isOpen={isOnboardingOpen}
+          onComplete={() => setIsOnboardingOpen(false)}
+        />
 
-      <LegalModals />
+        <LegalModals />
+      </Suspense>
     </div>
   );
 }
@@ -1718,7 +1777,9 @@ export default function App() {
                       <AppUpdateModal />
                       <PostUpdateGuideModal />
                       <PwaInstallPrompt />
-                      <CreatorInstallModal />
+                      <Suspense fallback={null}>
+                        <CreatorInstallModal />
+                      </Suspense>
                       <LogoutConfirmModal />
                       <AppContent />
                     </OfflineQueueProvider>

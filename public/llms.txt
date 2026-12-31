@@ -1,0 +1,25 @@
+# LOWERVIBE
+
+> LOWERVIBE is a global independent music streaming and creator platform connecting listeners worldwide to Afro-Fusion, Amapiano, Hip-Hop, Pop, R&B, and emerging independent artists with synced lyrics and offline listening.
+
+## Main Pages
+
+- [LOWERVIBE Home](https://lowervibemusic.web.app/): Stream trending independent music, curated mixes, and new releases.
+- [Top Charts](https://lowervibemusic.web.app/charts): Daily trending songs and top independent releases.
+- [Albums & EPs](https://lowervibemusic.web.app/albums): Browse full-length albums, EPs, and curated projects.
+- [Artists](https://lowervibemusic.web.app/artists): Explore independent musicians and creator profiles.
+- [Discover](https://lowervibemusic.web.app/discover): Browse genres, moods, and rising talent worldwide.
+- [Download Android App](https://lowervibemusic.web.app/download): Install the LOWERVIBE Listener or Creator Android APK.
+
+## About & Legal
+
+- [About LOWERVIBE](https://lowervibemusic.web.app/about): Platform mission and LOWERVIBE Media House overview.
+- [Founder — John Innocent George (brownjnr)](https://lowervibemusic.web.app/brownjnr): Creator and founder profile.
+- [Terms of Service](https://lowervibemusic.web.app/terms): Platform terms of use.
+- [Privacy Policy](https://lowervibemusic.web.app/privacy): Privacy and data handling policy.
+- [Copyright Policy](https://lowervibemusic.web.app/copyright): Artist rights and takedown policy.
+
+## Discovery & Indexing
+
+- [XML Sitemap](https://lowervibemusic.web.app/sitemap.xml): Full index of public tracks, albums, artists, and hub pages with artwork metadata.
+- [Robots Policy](https://lowervibemusic.web.app/robots.txt): Crawler access directives.
