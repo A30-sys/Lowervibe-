@@ -77,6 +77,7 @@ export interface RecordPlatformEventInput {
 const VALID_CHANNELS = new Set<string>([
   'apk_download',
   'apk_update',
+  'creator_app',
   'track_offline',
   'batch_offline',
   'copy_link',

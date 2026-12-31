@@ -1176,7 +1176,7 @@ async function main() {
           url: `${PRODUCTION_ORIGIN}/download`,
           downloadUrl: `${PRODUCTION_ORIGIN}/download`,
           installUrl: `${PRODUCTION_ORIGIN}/download`,
-          softwareVersion: '2.4.3',
+          softwareVersion: '2.4.4',
           fileFormat: 'application/vnd.android.package-archive',
           description: downloadDesc,
           image: logoUrl,
@@ -1726,8 +1726,8 @@ async function main() {
     return { versionName, versionCode, packageName };
   };
 
-  const TARGET_RELEASE_VERSION_NAME = '2.4.3';
-  const TARGET_RELEASE_VERSION_CODE = 10;
+  const TARGET_RELEASE_VERSION_NAME = '2.4.4';
+  const TARGET_RELEASE_VERSION_CODE = 11;
 
   if (fs.existsSync(apkSourcePath)) {
     const apkBytes = fs.readFileSync(apkSourcePath);

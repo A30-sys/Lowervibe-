@@ -6,6 +6,10 @@
     <string name="notification_channel_desc">Background playback, sticky resume notification, and lock-screen lyrics</string>
     <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://lowervibemusic.web.app\"}}]</string>
     <string name="widget_artwork_desc">Song artwork</string>
-    <string name="widget_compact_desc">LOWERVIBE Mini Player — Prev, Play/Pause, Next</string>
-    <string name="widget_player_desc">LOWERVIBE Player — Artwork, Lyrics, Like, Repeat &amp; Controls</string>
+    <string name="widget_compact_desc">LOWERVIBE Mini Bar (4×1) — Artwork, Prev, Play/Pause, Next</string>
+    <string name="widget_player_desc">LOWERVIBE Studio Player (4×2) — Artwork, Lyrics, Like, Repeat &amp; Controls</string>
+    <string name="widget_square_desc">LOWERVIBE Cover Square (2×2) — Full-bleed album cover with Play button</string>
+    <string name="widget_lyrics_desc">LOWERVIBE Lyric Pad (4×2) — Live synced lyrics stage with playback controls</string>
+    <string name="widget_tiny_desc">LOWERVIBE Mini Deck (2×1) — Compact cover, Play/Pause &amp; Next</string>
+    <string name="widget_quicklaunch_desc">LOWERVIBE Quick Launch (4×1) — Discover, Search, Offline &amp; Top Charts</string>
 </resources>

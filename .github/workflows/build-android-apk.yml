@@ -180,8 +180,8 @@ jobs:
             const fs = require("fs");
             const m = JSON.parse(fs.readFileSync("dist/downloads/lowervibe-v2.manifest.json", "utf8"));
             console.log("Manifest version:", m.versionName, "code:", m.versionCode, "needsRebuild:", m.needsRebuild);
-            if (m.needsRebuild || Number(m.versionCode) < 10) {
-              console.error("::error::Built APK manifest is stale (" + m.versionName + " / code " + m.versionCode + "). Expected v2.4.3 / code 10.");
+            if (m.needsRebuild || Number(m.versionCode) < 11) {
+              console.error("::error::Built APK manifest is stale (" + m.versionName + " / code " + m.versionCode + "). Expected v2.4.4 / code 11.");
               process.exit(1);
             }
           '

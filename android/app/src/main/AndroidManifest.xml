@@ -138,7 +138,7 @@
             android:name=".LowervibeCompactWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="LOWERVIBE Mini">
+            android:label="LOWERVIBE Mini Bar">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -152,7 +152,7 @@
             android:name=".LowervibeWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="LOWERVIBE Player">
+            android:label="LOWERVIBE Studio Player">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -160,6 +160,62 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_lowervibe_player_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LowervibeSquareWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LOWERVIBE Cover Square">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lowervibe_square_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LowervibeLyricsWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LOWERVIBE Lyric Pad">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lowervibe_lyrics_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LowervibeTinyWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LOWERVIBE Mini Deck">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lowervibe_tiny_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LowervibeQuickLaunchWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LOWERVIBE Quick Launch">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lowervibe_quicklaunch_info" />
         </receiver>
     </application>
 </manifest>

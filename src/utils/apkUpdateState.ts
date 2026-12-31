@@ -19,8 +19,8 @@ const UPDATE_PROMPT_HANDLED_PREFIX = 'lowervibe_update_prompt_handled_v1_';
 const UPDATE_NOTIFIED_VERSION_KEY = 'lowervibe_update_notified_version_code_v1';
 const POST_UPDATE_GUIDE_SEEN_KEY = 'lowervibe_post_update_guide_seen_code_v1';
 
-export const CURRENT_WEB_RELEASE_VERSION_CODE = 10;
-export const CURRENT_WEB_RELEASE_VERSION_NAME = '2.4.3';
+export const CURRENT_WEB_RELEASE_VERSION_CODE = 11;
+export const CURRENT_WEB_RELEASE_VERSION_NAME = '2.4.4';
 
 export const UPDATE_STATE_EVENT = 'lowervibe:update-state-changed';
 

@@ -21,7 +21,7 @@
             android:background="@drawable/widget_artwork_bg"
             android:contentDescription="@string/widget_artwork_desc"
             android:scaleType="centerCrop"
-            android:src="@drawable/ic_launcher" />
+            android:src="@drawable/widget_sample_cover" />
 
         <LinearLayout
             android:id="@+id/widget_meta_area"
@@ -38,7 +38,7 @@
                 android:ellipsize="end"
                 android:letterSpacing="0.12"
                 android:maxLines="1"
-                android:text="LOWERVIBE"
+                android:text="LOWERVIBE · PLAYING"
                 android:textColor="#C6FF3D"
                 android:textSize="10sp"
                 android:textStyle="bold" />
@@ -50,7 +50,7 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="LOWERVIBE"
+                android:text="Midnight Drive"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -62,7 +62,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Global Independent Music"
+                android:text="LOWERVIBE Originals"
                 android:textColor="#B5BCB0"
                 android:textSize="12.5sp" />
 
@@ -73,8 +73,8 @@
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Tap play to resume offline or online"
-                android:textColor="#88C6FF3D"
+                android:text="♪ Lights low, feeling every beat tonight"
+                android:textColor="#B3C6FF3D"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
@@ -94,8 +94,8 @@
             android:contentDescription="Like track"
             android:padding="10dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_media_heart_outline"
-            android:tint="#FFFFFF" />
+            android:src="@drawable/ic_media_heart_filled"
+            android:tint="#FF5C75" />
 
         <ImageButton
             android:id="@+id/widget_btn_prev"
@@ -142,7 +142,7 @@
             android:contentDescription="Repeat mode"
             android:padding="10dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_media_repeat_off"
-            android:tint="#FFFFFF" />
+            android:src="@drawable/ic_media_repeat_all"
+            android:tint="#C6FF3D" />
     </LinearLayout>
 </LinearLayout>

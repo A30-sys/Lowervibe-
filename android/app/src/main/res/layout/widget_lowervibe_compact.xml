@@ -18,7 +18,7 @@
         android:background="@drawable/widget_artwork_bg"
         android:contentDescription="@string/widget_artwork_desc"
         android:scaleType="centerCrop"
-        android:src="@drawable/ic_launcher" />
+        android:src="@drawable/widget_sample_cover" />
 
     <LinearLayout
         android:id="@+id/widget_meta_area"
@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="LOWERVIBE"
+            android:text="Midnight Drive"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -47,7 +47,7 @@
             android:layout_marginTop="1dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Tap to play your mix"
+            android:text="LOWERVIBE Originals"
             android:textColor="#A8AEA2"
             android:textSize="12sp" />
     </LinearLayout>

@@ -1671,7 +1671,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       const safeTargetType = String(ev.targetType || 'platform');
       if (ev.type === 'download') {
         downloads += 1;
-        if (safeChannel === 'apk_download' || safeChannel === 'apk_update') {
+        if (
+          safeChannel === 'apk_download' ||
+          safeChannel === 'apk_update' ||
+          safeChannel === 'creator_app'
+        ) {
           apkDownloads += 1;
         }
         if (safeChannel === 'track_offline' || safeChannel === 'batch_offline') {
@@ -1698,6 +1702,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       existing.total += 1;
       targetCounts.set(targetKey, existing);
     }
+
+    const totalCatalogTrackDownloads = tracks.reduce(
+      (sum, tr) => sum + Math.max(0, Number(tr.downloads || 0)),
+      0
+    );
 
     const channelBreakdown = Array.from(channelCounts.entries())
       .map(([channel, count]) => ({ channel, label: formatPlatformEventChannelLabel(channel), count }))
@@ -1728,12 +1737,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       shares,
       apkDownloads,
       offlineSaves,
+      totalCatalogTrackDownloads,
       channelBreakdown,
       platformBreakdown,
       topTargets,
       filteredEvents,
     };
-  }, [platformEvents, engagementTypeFilter, engagementChannelFilter, engagementSearch]);
+  }, [platformEvents, tracks, engagementTypeFilter, engagementChannelFilter, engagementSearch]);
 
   const handleRefreshEngagement = async () => {
     setIsRefreshingEngagement(true);
@@ -2444,8 +2454,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               }));
             };
 
+            const rawHost =
+              typeof window !== 'undefined' ? (window.location?.hostname || '').toLowerCase() : '';
             const origin =
-              typeof window !== 'undefined' ? window.location.origin : 'https://lowervibemusic.web.app';
+              typeof window !== 'undefined' &&
+              window.location?.origin?.startsWith('http') &&
+              rawHost !== 'localhost' &&
+              rawHost !== '127.0.0.1' &&
+              !rawHost.endsWith('.run.app')
+                ? window.location.origin
+                : 'https://lowervibemusic.web.app';
             const recipientEmailForPreview = authEmailFirebaseMode
               ? '%EMAIL%'
               : authEmailTestRecipient.trim() || PRIMARY_ADMIN_EMAIL;
@@ -3085,11 +3103,101 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
-                      <div className="font-bold text-[var(--text)]">2. Configure Firebase Console Templates</div>
+                      <div className="font-bold text-[var(--text)]">2. Configure Free Firebase Console Templates</div>
                       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                        Open Firebase Console → Authentication → Templates, enter plain text with the <span className="font-mono">%LINK%</span> placeholder (Firebase&apos;s built-in editor does not render full HTML layouts), and set Action URL to <span className="font-mono">{origin}/auth/action</span>. Full styled HTML sends through your connected Gmail SMTP above.
+                        Open Firebase Console → Authentication → Templates. Paste the clean <span className="font-mono">%LINK%</span> plain text below (free forever, zero server needed), and set Action URL to <span className="font-mono">{origin}/auth/action</span>. Use the HTML buttons only if you connect a custom SMTP relay above.
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const verifyText = [
+                              'Hello %DISPLAY_NAME%,',
+                              '',
+                              'Welcome to LOWERVIBE! Tap the secure link below to verify your email address and unlock your account:',
+                              '',
+                              '%LINK%',
+                              '',
+                              'If you did not create a LOWERVIBE account, you can safely ignore this email.',
+                              '',
+                              '— LOWERVIBE Music Team',
+                              `${origin}`,
+                            ].join('\n');
+                            let copied = false;
+                            try {
+                              if (navigator.clipboard && window.isSecureContext) {
+                                await navigator.clipboard.writeText(verifyText);
+                                copied = true;
+                              }
+                            } catch {}
+                            if (!copied) {
+                              try {
+                                const ta = document.createElement('textarea');
+                                ta.value = verifyText;
+                                ta.setAttribute('readonly', '');
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                copied = document.execCommand('copy');
+                                ta.remove();
+                              } catch {}
+                            }
+                            showToast(
+                              copied
+                                ? 'Copied Verify Plain Text (%LINK%) for Firebase Console.'
+                                : 'Clipboard blocked — use a secure HTTPS browser to copy.'
+                            );
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] text-[10px] font-bold cursor-pointer"
+                        >
+                          Copy Verify Text (%LINK%)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const resetText = [
+                              'Hello,',
+                              '',
+                              'We received a request to reset your LOWERVIBE password for %EMAIL%. Tap the secure link below to choose a new password:',
+                              '',
+                              '%LINK%',
+                              '',
+                              'If you did not request a password reset, you can safely ignore this message — your password will stay unchanged.',
+                              '',
+                              '— LOWERVIBE Security Team',
+                              `${origin}`,
+                            ].join('\n');
+                            let copied = false;
+                            try {
+                              if (navigator.clipboard && window.isSecureContext) {
+                                await navigator.clipboard.writeText(resetText);
+                                copied = true;
+                              }
+                            } catch {}
+                            if (!copied) {
+                              try {
+                                const ta = document.createElement('textarea');
+                                ta.value = resetText;
+                                ta.setAttribute('readonly', '');
+                                ta.style.position = 'fixed';
+                                ta.style.opacity = '0';
+                                document.body.appendChild(ta);
+                                ta.select();
+                                copied = document.execCommand('copy');
+                                ta.remove();
+                              } catch {}
+                            }
+                            showToast(
+                              copied
+                                ? 'Copied Password Reset Plain Text (%LINK%) for Firebase Console.'
+                                : 'Clipboard blocked — use a secure HTTPS browser to copy.'
+                            );
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/40 hover:border-[var(--accent)] text-[10px] font-bold text-[var(--accent-text)] cursor-pointer"
+                        >
+                          Copy Reset Text (%LINK%)
+                        </button>
                         <button
                           type="button"
                           onClick={async () => {
@@ -3135,13 +3243,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             }
                             showToast(
                               copied
-                                ? 'Copied Email Verification %LINK% HTML for Firebase Console.'
+                                ? 'Copied Email Verification HTML (for SMTP relays).'
                                 : 'Clipboard blocked — use a secure HTTPS browser to copy the HTML.'
                             );
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/40 hover:border-[var(--accent)] text-[10px] font-bold text-[var(--accent-text)] cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-semibold text-[var(--text)] cursor-pointer"
                         >
-                          Copy Verify %LINK% HTML
+                          Copy Verify HTML (SMTP)
                         </button>
                         <button
                           type="button"
@@ -3185,13 +3293,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             }
                             showToast(
                               copied
-                                ? 'Copied Password Reset %LINK% HTML for Firebase Console.'
+                                ? 'Copied Password Reset HTML (for SMTP relays).'
                                 : 'Clipboard blocked — use a secure HTTPS browser to copy the HTML.'
                             );
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-bold text-[var(--text)] cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:border-[var(--accent)] text-[10px] font-semibold text-[var(--text)] cursor-pointer"
                         >
-                          Copy Reset %LINK% HTML
+                          Copy Reset HTML (SMTP)
                         </button>
                         <button
                           type="button"
@@ -6730,7 +6838,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <div className="text-2xl sm:text-3xl font-black text-[var(--text)] tabular-nums">
                 {engagementSummary.apkDownloads.toLocaleString()}
               </div>
-              <div className="text-[11px] text-[var(--text-muted)]">Standalone Android downloads</div>
+              <div className="text-[11px] text-[var(--text-muted)]">Main &amp; Creator Android APKs</div>
             </div>
 
             <div className="p-4 sm:p-5 rounded-3xl bg-[var(--surface)] border border-[var(--border)] space-y-1.5">
@@ -6741,7 +6849,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <div className="text-2xl sm:text-3xl font-black text-[var(--text)] tabular-nums">
                 {engagementSummary.offlineSaves.toLocaleString()}
               </div>
-              <div className="text-[11px] text-[var(--text-muted)]">Tracks &amp; batches cached</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {engagementSummary.totalCatalogTrackDownloads.toLocaleString()} lifetime catalog saves
+              </div>
             </div>
           </div>
 

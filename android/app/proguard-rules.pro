@@ -13,4 +13,8 @@
 -keep public class app.web.lowervibemusic.app.LowervibeWidgetUpdater
 -keep public class app.web.lowervibemusic.app.LowervibeCompactWidgetProvider
 -keep public class app.web.lowervibemusic.app.LowervibeWidgetProvider
+-keep public class app.web.lowervibemusic.app.LowervibeSquareWidgetProvider
+-keep public class app.web.lowervibemusic.app.LowervibeLyricsWidgetProvider
+-keep public class app.web.lowervibemusic.app.LowervibeTinyWidgetProvider
+-keep public class app.web.lowervibemusic.app.LowervibeQuickLaunchWidgetProvider
 -dontwarn android.webkit.**

@@ -60,6 +60,31 @@ export function isVerifiedAdminGoogleSession(fbUser = auth.currentUser): boolean
   return emailMatches && verified && viaGoogle;
 }
 
+export const PRODUCTION_AUTH_ORIGIN = 'https://lowervibemusic.web.app';
+
+export function getPublicAuthActionOrigin(): string {
+  if (typeof window === 'undefined') return PRODUCTION_AUTH_ORIGIN;
+  const rawOrigin = (window.location?.origin || '').trim();
+  if (
+    !rawOrigin.startsWith('http://') &&
+    !rawOrigin.startsWith('https://')
+  ) {
+    return PRODUCTION_AUTH_ORIGIN;
+  }
+  const hostname = (window.location?.hostname || '').toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname.startsWith('10.') ||
+    hostname.startsWith('192.168.') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.run.app')
+  ) {
+    return PRODUCTION_AUTH_ORIGIN;
+  }
+  return rawOrigin;
+}
+
 export interface AuthResponse {
   success: boolean;
   user?: User;
@@ -367,10 +392,7 @@ export async function registerUserAccount(
     try {
       const emailStatus = await fetchPublicEmailStatus();
       if (!emailStatus.smtpConfigured) {
-        const origin =
-          typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-            ? window.location.origin
-            : 'https://lowervibemusic.web.app';
+        const origin = getPublicAuthActionOrigin();
         try {
           await sendEmailVerification(fbUser, {
             url: `${origin}/auth/action`,
@@ -665,10 +687,7 @@ export async function resendVerificationEmail(): Promise<{
       recordFailedAttempt(`resend:${auth.currentUser.uid}`, 3, 60_000);
       return { success: true, customSmtpHandled: true };
     }
-    const origin =
-      typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-        ? window.location.origin
-        : 'https://lowervibemusic.web.app';
+    const origin = getPublicAuthActionOrigin();
     try {
       await sendEmailVerification(auth.currentUser, {
         url: `${origin}/auth/action`,
@@ -727,10 +746,7 @@ export async function sendPasswordReset(
   if (rateError) return { success: false, message: rateError };
 
   try {
-    const origin =
-      typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
-        ? window.location.origin
-        : 'https://lowervibemusic.web.app';
+    const origin = getPublicAuthActionOrigin();
     try {
       await sendPasswordResetEmail(auth, cleanEmail, {
         url: `${origin}/auth/action`,
