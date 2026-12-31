@@ -170,7 +170,7 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   if (cleanPath === '/charts' || cleanPath === '/trending' || cleanPath === '/promo') {
     return { route: 'charts', params: {}, pathname: cleanPath, searchQuery, hash };
   }
-  if (cleanPath === '/artists') {
+  if (cleanPath === '/artists' || cleanPath === '/artist') {
     return { route: 'artists', params: {}, pathname: cleanPath, searchQuery, hash };
   }
   if (cleanPath.startsWith('/artists/')) {
@@ -185,6 +185,9 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
     const slug = decodeURIComponent(cleanPath.slice('/artist/'.length));
     return { route: 'artist_detail', params: { slug }, pathname: cleanPath, searchQuery, hash };
   }
+  if (cleanPath === '/albums' || cleanPath === '/album') {
+    return { route: 'discover', params: {}, pathname: '/albums', searchQuery, hash };
+  }
   if (cleanPath.startsWith('/albums/')) {
     const id = decodeURIComponent(cleanPath.slice('/albums/'.length));
     return { route: 'album_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
@@ -192,6 +195,9 @@ export function parseRoute(pathname: string, search: string, hash: string = ''):
   if (cleanPath.startsWith('/album/')) {
     const id = decodeURIComponent(cleanPath.slice('/album/'.length));
     return { route: 'album_detail', params: { id }, pathname: cleanPath, searchQuery, hash };
+  }
+  if (cleanPath === '/tracks' || cleanPath === '/track' || cleanPath === '/songs' || cleanPath === '/song') {
+    return { route: 'discover', params: {}, pathname: '/tracks', searchQuery, hash };
   }
   if (cleanPath.startsWith('/tracks/')) {
     const id = decodeURIComponent(cleanPath.slice('/tracks/'.length)).trim();

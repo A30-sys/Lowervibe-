@@ -1264,7 +1264,23 @@ export function applyRouteSeoMeta(route: string, searchQuery = ''): void {
     },
   };
 
-  const meta = routeMetaMap[route] || routeMetaMap.home;
+  let meta = routeMetaMap[route] || routeMetaMap.home;
+  if (typeof window !== 'undefined' && route === 'discover') {
+    const cleanPath = window.location.pathname.replace(/\/+$/, '');
+    if (cleanPath === '/albums' || cleanPath === '/album') {
+      meta = {
+        title: 'Albums & EPs – Stream Full Projects on LOWERVIBE',
+        description:
+          'Browse full albums, EPs, and independent music projects on LOWERVIBE. Stream complete tracklists with artwork, synced lyrics, and offline saves.',
+      };
+    } else if (cleanPath === '/tracks' || cleanPath === '/track' || cleanPath === '/songs' || cleanPath === '/song') {
+      meta = {
+        title: 'Trending Songs & Singles – Stream on LOWERVIBE',
+        description:
+          'Discover trending independent songs, singles, and new music releases on LOWERVIBE with synced lyrics and offline playback.',
+      };
+    }
+  }
   const isNoindex = NOINDEX_ROUTES.has(route);
   const routeImage = route === 'charts' ? `${origin}/og/charts/cover` : defaultImage;
 
