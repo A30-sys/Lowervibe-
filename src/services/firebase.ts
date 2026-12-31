@@ -32,8 +32,8 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 15 },
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 30 },
         ignoreUndefinedProperties: true,
         localCache: memoryLocalCache(),
       },
@@ -302,7 +302,7 @@ if (typeof window !== 'undefined') {
         networkManuallyDisabled = true;
         disableNetwork(db).catch(() => {});
       }
-    }, 1200);
+    }, 3000);
   });
   window.addEventListener('online', () => {
     if (offlineDisableTimer !== null) {

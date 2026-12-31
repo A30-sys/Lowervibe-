@@ -1811,11 +1811,6 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    if (!didRunConnectionCheckRef.current) {
-      didRunConnectionCheckRef.current = true;
-      testFirestoreConnection().catch(() => {});
-    }
-
     const offlineSafetyTimer = window.setTimeout(() => {
       if (typeof navigator !== 'undefined' && (!navigator.onLine || tracksCountRef.current > 0)) {
         setIsCatalogLoaded(true);
@@ -1827,7 +1822,12 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsCatalogLoaded(true);
     }
 
-    void syncPublicCatalog({ forceServer: catalogReloadNonce > 0 });
+    void syncPublicCatalog({ forceServer: catalogReloadNonce > 0 }).then((synced) => {
+      if (!synced && !didRunConnectionCheckRef.current) {
+        didRunConnectionCheckRef.current = true;
+        testFirestoreConnection().catch(() => {});
+      }
+    });
 
     const handleVisibilityChange = () => {
       if (typeof document === 'undefined') return;
