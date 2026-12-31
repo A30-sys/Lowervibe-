@@ -25,3 +25,4 @@ Disallow: /api/
 Disallow: /account
 
 Sitemap: https://lowervibemusic.web.app/sitemap.xml
+Sitemap: https://lowervibemusic.web.app/sitemap-index.xml

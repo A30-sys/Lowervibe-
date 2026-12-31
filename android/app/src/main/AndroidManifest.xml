@@ -133,5 +133,33 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".LowervibeCompactWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LOWERVIBE Mini">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lowervibe_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".LowervibeWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LOWERVIBE Player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lowervibe_player_info" />
+        </receiver>
     </application>
 </manifest>

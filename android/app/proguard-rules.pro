@@ -9,4 +9,8 @@
 -keep public class app.web.lowervibemusic.app.LowervibeUpdateProvider
 -keep public class app.web.lowervibemusic.app.LowervibeUpdateReceiver
 -keep public class app.web.lowervibemusic.app.LowervibeReminderReceiver
+-keep public class app.web.lowervibemusic.app.LowervibeArtworkCache
+-keep public class app.web.lowervibemusic.app.LowervibeWidgetUpdater
+-keep public class app.web.lowervibemusic.app.LowervibeCompactWidgetProvider
+-keep public class app.web.lowervibemusic.app.LowervibeWidgetProvider
 -dontwarn android.webkit.**

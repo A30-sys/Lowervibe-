@@ -13,7 +13,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -34,8 +33,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 class LowervibeMediaService : Service() {
@@ -103,8 +100,11 @@ class LowervibeMediaService : Service() {
     private var playlistsJson: String = "[]"
     private var positionAnchorElapsedMs: Long = 0L
     private var positionAnchorTrackMs: Long = 0L
-    private var cachedArtworkUrl: String = ""
+    private var cachedArtworkKey: String = ""
     private var cachedArtworkBitmap: Bitmap? = null
+    @Volatile
+    private var artworkFetchInFlightKey: String = ""
+    private var lastWidgetSignature: String = ""
 
     private val lockStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -229,6 +229,7 @@ class LowervibeMediaService : Service() {
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> handlePauseCommand()
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> if (isPlaying) handlePauseCommand() else handlePlayCommand()
                     KeyEvent.KEYCODE_MEDIA_NEXT -> handleNextCommand()
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> handlePrevCommand()
                 }
             }
             return START_STICKY
@@ -343,7 +344,7 @@ class LowervibeMediaService : Service() {
                     lockIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
+                val fallbackIcon = LowervibeArtworkCache.getFallbackIcon(this)
                 val fsBuilder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     Notification.Builder(this, LOCK_SCREEN_CHANNEL_ID)
                 } else {
@@ -352,7 +353,7 @@ class LowervibeMediaService : Service() {
                 }
                 val fsNotif = fsBuilder
                     .setSmallIcon(R.drawable.ic_stat_lowervibe)
-                    .setLargeIcon(cachedArtworkBitmap ?: fallbackIcon)
+                    .setLargeIcon(cachedArtworkBitmap ?: LowervibeArtworkCache.loadCachedOnly(this, currentArtworkUrl, currentTrackId, allowAnyLastCover = true) ?: fallbackIcon)
                     .setContentTitle(currentTitle)
                     .setContentText(currentArtist)
                     .setSubText(if (currentLockLyric.isNotBlank()) currentLockLyric else "LOWERVIBE Lock-Screen Player")
@@ -464,17 +465,21 @@ class LowervibeMediaService : Service() {
             if (artist.isNotBlank()) currentArtist = artist
             if (album.isNotBlank()) currentAlbum = album
             if (artwork.isNotBlank()) {
-                if (trackChanged || artwork != currentArtworkUrl) {
-                    if (!artwork.startsWith("http")) {
-                        cachedArtworkUrl = ""
-                        cachedArtworkBitmap = null
-                    }
-                }
                 currentArtworkUrl = artwork
             } else if (trackChanged) {
                 currentArtworkUrl = ""
-                cachedArtworkUrl = ""
-                cachedArtworkBitmap = null
+            }
+            if (trackChanged) {
+                // Immediately check offline disk cache for the new track without clearing visible artwork on transient loss
+                val newKey = LowervibeArtworkCache.keyFor(currentArtworkUrl, currentTrackId)
+                val instantCached = LowervibeArtworkCache.loadCachedOnly(this, currentArtworkUrl, currentTrackId, allowAnyLastCover = false)
+                if (instantCached != null) {
+                    cachedArtworkKey = newKey
+                    cachedArtworkBitmap = instantCached
+                } else if (artwork.isBlank()) {
+                    cachedArtworkKey = ""
+                    cachedArtworkBitmap = null
+                }
             }
             if (audioUrl.isNotBlank()) {
                 currentAudioUrl = audioUrl
@@ -908,8 +913,20 @@ class LowervibeMediaService : Service() {
             .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs.coerceAtLeast(0L))
 
-        val artworkApplied = cachedArtworkBitmap?.let { bmp ->
+        val effectiveArtwork = cachedArtworkBitmap
+            ?: LowervibeArtworkCache.loadCachedOnly(
+                this,
+                currentArtworkUrl,
+                currentTrackId,
+                allowAnyLastCover = currentTrackId.isNotBlank() && cachedArtworkKey.isEmpty()
+            )?.also {
+                cachedArtworkBitmap = it
+            }
+
+        val artworkApplied = effectiveArtwork?.let { bmp ->
             metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, bmp)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, bmp)
             true
         } ?: false
 
@@ -946,6 +963,11 @@ class LowervibeMediaService : Service() {
             }
         }
         broadcastLockScreenState()
+        val widgetSig = "$currentTrackId|$currentTitle|$currentArtist|$isPlaying|$isLiked|$repeatMode|$currentLockLyric|$cachedArtworkKey"
+        if (widgetSig != lastWidgetSignature) {
+            lastWidgetSignature = widgetSig
+            runCatching { LowervibeWidgetUpdater.updateAll(this, currentLockLyric) }
+        }
     }
 
     private fun buildStickyNotification(displayArtist: String): Notification {
@@ -1003,7 +1025,10 @@ class LowervibeMediaService : Service() {
             serviceActionPendingIntent(ACTION_CMD_NEXT, 14)
         ).build()
 
-        val fallbackIcon = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
+        val fallbackIcon = LowervibeArtworkCache.getFallbackIcon(this)
+        val notifArt = cachedArtworkBitmap
+            ?: LowervibeArtworkCache.loadCachedOnly(this, currentArtworkUrl, currentTrackId, allowAnyLastCover = true)
+            ?: fallbackIcon
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
@@ -1018,7 +1043,7 @@ class LowervibeMediaService : Service() {
             .setSubText(if (isPlaying) "Playing" else "Tap Play to resume")
             .setSmallIcon(R.drawable.ic_stat_lowervibe)
             .setColor(0xFFC6FF3D.toInt())
-            .setLargeIcon(cachedArtworkBitmap ?: fallbackIcon)
+            .setLargeIcon(notifArt)
             .setContentIntent(contentPendingIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
@@ -1076,47 +1101,34 @@ class LowervibeMediaService : Service() {
         }
     }
 
-    private fun decodeDownsampledBitmap(bytes: ByteArray, maxDim: Int = 512): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sample.coerceAtLeast(1)
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-    }
-
     private fun fetchArtworkAsyncIfNeeded(url: String) {
-        if (!url.startsWith("http")) {
-            cachedArtworkUrl = ""
-            cachedArtworkBitmap = null
+        val targetKey = LowervibeArtworkCache.keyFor(url, currentTrackId)
+        val trackIdSnapshot = currentTrackId
+
+        // 1. Always resolve from memory or persistent disk cache immediately (survives offline mode)
+        LowervibeArtworkCache.loadCachedOnly(this, url, trackIdSnapshot, allowAnyLastCover = false)?.let { diskBmp ->
+            cachedArtworkKey = targetKey
+            cachedArtworkBitmap = diskBmp
             return
         }
-        if (url == cachedArtworkUrl) return
-        cachedArtworkUrl = url
-        cachedArtworkBitmap = null
+
+        // 2. If URL is blank or invalid, keep existing artwork for same track or fall back gracefully
+        val cleanUrl = url.trim()
+        if (cleanUrl.isEmpty() || targetKey.isEmpty()) return
+        if (targetKey == cachedArtworkKey && cachedArtworkBitmap != null) return
+        if (targetKey == artworkFetchInFlightKey) return
+
+        artworkFetchInFlightKey = targetKey
         ioExecutor.execute {
-            runCatching {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                    doInput = true
+            val bmp = LowervibeArtworkCache.fetchAndCache(applicationContext, cleanUrl, trackIdSnapshot)
+            mainHandler.post {
+                if (artworkFetchInFlightKey == targetKey) {
+                    artworkFetchInFlightKey = ""
                 }
-                try {
-                    conn.connect()
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    if (bytes.isEmpty() || bytes.size > 6 * 1024 * 1024) return@runCatching null
-                    decodeDownsampledBitmap(bytes, 512)
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrNull()?.let { bmp ->
-                mainHandler.post {
-                    if (cachedArtworkUrl == url) {
+                if (bmp != null) {
+                    val activeKey = LowervibeArtworkCache.keyFor(currentArtworkUrl, currentTrackId)
+                    if (activeKey == targetKey || currentTrackId == trackIdSnapshot) {
+                        cachedArtworkKey = targetKey
                         cachedArtworkBitmap = bmp
                         updateMediaSessionAndNotification()
                     }
@@ -1140,6 +1152,7 @@ class LowervibeMediaService : Service() {
             .putBoolean("isPlaying", isPlaying)
             .putBoolean("isLiked", isLiked)
             .putString("repeatMode", repeatMode)
+            .putString("currentLyric", currentLockLyric)
             .putString("lyricsJson", lyricsJson)
             .putString("queueJson", queueJson)
             .putString("playlistsJson", playlistsJson)
@@ -1161,9 +1174,14 @@ class LowervibeMediaService : Service() {
             currentDurationMs = prefs.getLong("durationMs", 0L)
             isLiked = prefs.getBoolean("isLiked", false)
             repeatMode = prefs.getString("repeatMode", "off").orEmpty().ifBlank { "off" }
+            currentLockLyric = prefs.getString("currentLyric", "").orEmpty()
             lyricsJson = prefs.getString("lyricsJson", "[]").orEmpty().ifBlank { "[]" }
             queueJson = prefs.getString("queueJson", "[]").orEmpty().ifBlank { "[]" }
             playlistsJson = prefs.getString("playlistsJson", "[]").orEmpty().ifBlank { "[]" }
+            LowervibeArtworkCache.loadCachedOnly(this, currentArtworkUrl, currentTrackId, allowAnyLastCover = true)?.let { bmp ->
+                cachedArtworkKey = LowervibeArtworkCache.keyFor(currentArtworkUrl, currentTrackId)
+                cachedArtworkBitmap = bmp
+            }
             runCatching {
                 val arr = org.json.JSONArray(lyricsJson)
                 val parsedLines = ArrayList<NativeLyricLine>(arr.length())

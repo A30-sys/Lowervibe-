@@ -13,8 +13,8 @@ android {
         applicationId = "app.web.lowervibemusic.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.4.2"
+        versionCode = 10
+        versionName = "2.4.3"
     }
 
     buildFeatures {

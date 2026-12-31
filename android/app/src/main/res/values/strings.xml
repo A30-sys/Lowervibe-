@@ -5,4 +5,7 @@
     <string name="notification_channel_name">LOWERVIBE Music Player</string>
     <string name="notification_channel_desc">Background playback, sticky resume notification, and lock-screen lyrics</string>
     <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://lowervibemusic.web.app\"}}]</string>
+    <string name="widget_artwork_desc">Song artwork</string>
+    <string name="widget_compact_desc">LOWERVIBE Mini Player — Prev, Play/Pause, Next</string>
+    <string name="widget_player_desc">LOWERVIBE Player — Artwork, Lyrics, Like, Repeat &amp; Controls</string>
 </resources>

@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -40,8 +39,6 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -92,7 +89,9 @@ class LockScreenPlayerActivity : Activity() {
 
     private var currentTrackId: String = ""
     private var currentArtworkUrl: String = ""
-    private var lastLoadedArtworkUrl: String = ""
+    private var lastLoadedArtworkKey: String = ""
+    @Volatile
+    private var artworkFetchInFlightKey: String = ""
     private var isPlaying: Boolean = false
     private var isLiked: Boolean = false
     private var repeatMode: String = "off"
@@ -1358,31 +1357,43 @@ class LockScreenPlayerActivity : Activity() {
     }
 
     private fun loadArtworkIfNeeded(url: String) {
-        if (url.isBlank()) {
-            lastLoadedArtworkUrl = ""
-            artworkView.setImageResource(R.drawable.ic_launcher)
+        val trackIdSnapshot = currentTrackId
+        val targetKey = LowervibeArtworkCache.keyFor(url, trackIdSnapshot)
+
+        // 1. Instant offline load from memory or disk cache
+        val cached = LowervibeArtworkCache.loadCachedOnly(
+            this,
+            url,
+            trackIdSnapshot,
+            allowAnyLastCover = url.isBlank() && trackIdSnapshot.isBlank()
+        )
+        if (cached != null) {
+            if (lastLoadedArtworkKey != targetKey) {
+                lastLoadedArtworkKey = targetKey
+                artworkView.setImageBitmap(cached)
+            }
             return
         }
-        if (!url.startsWith("http") || url == lastLoadedArtworkUrl) return
-        lastLoadedArtworkUrl = url
+
+        // 2. If truly no URL or cached file exists yet, show launcher icon only if nothing is loaded for this track
+        if (url.isBlank()) {
+            if (lastLoadedArtworkKey.isEmpty()) {
+                artworkView.setImageResource(R.drawable.ic_launcher)
+            }
+            return
+        }
+
+        if (targetKey == lastLoadedArtworkKey || targetKey == artworkFetchInFlightKey) return
+        artworkFetchInFlightKey = targetKey
         ioExecutor.execute {
-            runCatching {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                    doInput = true
+            val bmp = LowervibeArtworkCache.fetchAndCache(applicationContext, url, trackIdSnapshot)
+            mainHandler.post {
+                if (artworkFetchInFlightKey == targetKey) {
+                    artworkFetchInFlightKey = ""
                 }
-                try {
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrNull()?.let { bmp ->
-                mainHandler.post {
-                    if (url == currentArtworkUrl) {
-                        artworkView.setImageBitmap(bmp)
-                    }
+                if (bmp != null && (url == currentArtworkUrl || trackIdSnapshot == currentTrackId)) {
+                    lastLoadedArtworkKey = targetKey
+                    artworkView.setImageBitmap(bmp)
                 }
             }
         }

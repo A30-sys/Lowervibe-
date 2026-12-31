@@ -1176,7 +1176,7 @@ async function main() {
           url: `${PRODUCTION_ORIGIN}/download`,
           downloadUrl: `${PRODUCTION_ORIGIN}/download`,
           installUrl: `${PRODUCTION_ORIGIN}/download`,
-          softwareVersion: '2.4.2',
+          softwareVersion: '2.4.3',
           fileFormat: 'application/vnd.android.package-archive',
           description: downloadDesc,
           image: logoUrl,
@@ -1528,16 +1528,15 @@ async function main() {
     .map((u) => {
       const imgBlock =
         u.image && isSafeHttpUrl(u.image)
-          ? `\n    <image:image>\n      <image:loc>${escapeHtmlAttr(u.image)}</image:loc>${
-              u.imageTitle
-                ? `\n      <image:title>${escapeHtmlAttr(u.imageTitle)}</image:title>`
-                : ''
-            }\n    </image:image>`
+          ? `\n    <image:image>\n      <image:loc>${escapeHtmlAttr(u.image)}</image:loc>\n    </image:image>`
           : '';
-      return `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n    <lastmod>${todayIso}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>${imgBlock}\n  </url>`;
+      return `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n    <lastmod>${todayIso}</lastmod>${imgBlock}\n  </url>`;
     })
     .join('\n')}\n</urlset>\n`;
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
+
+  const sitemapIndexXml = `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <sitemap>\n    <loc>${PRODUCTION_ORIGIN}/sitemap.xml</loc>\n    <lastmod>${todayIso}</lastmod>\n  </sitemap>\n</sitemapindex>\n`;
+  fs.writeFileSync(path.join(DIST_DIR, 'sitemap-index.xml'), sitemapIndexXml, 'utf8');
 
   // 5b. Generate enriched llms.txt with live catalog links for AI/agent crawlers
   const llmsLines: string[] = [
@@ -1727,8 +1726,8 @@ async function main() {
     return { versionName, versionCode, packageName };
   };
 
-  const TARGET_RELEASE_VERSION_NAME = '2.4.2';
-  const TARGET_RELEASE_VERSION_CODE = 9;
+  const TARGET_RELEASE_VERSION_NAME = '2.4.3';
+  const TARGET_RELEASE_VERSION_CODE = 10;
 
   if (fs.existsSync(apkSourcePath)) {
     const apkBytes = fs.readFileSync(apkSourcePath);
