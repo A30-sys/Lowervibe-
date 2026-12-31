@@ -123,6 +123,16 @@ async function syncLatestApksFromRelease() {
     return;
   }
 
+  let targetCode = 0;
+  try {
+    const stateSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src', 'utils', 'apkUpdateState.ts'),
+      'utf8'
+    );
+    const match = stateSrc.match(/CURRENT_WEB_RELEASE_VERSION_CODE\s*=\s*(\d+)/);
+    if (match) targetCode = Number(match[1]);
+  } catch {}
+
   let expectedMainSha = '';
   try {
     const manifestRes = await fetchWithTimeout(`${RELEASE_BASE_URL}/lowervibe-v2.manifest.json`, 15000);
@@ -131,9 +141,15 @@ async function syncLatestApksFromRelease() {
       if (manifest && typeof manifest.sha256 === 'string') {
         expectedMainSha = manifest.sha256.trim().toLowerCase();
       }
+      const remoteCode = Number(manifest?.versionCode || 0);
       console.log(
-        `[deploy] Latest GitHub Release reports LOWERVIBE v${manifest?.versionName || '?'} (code ${manifest?.versionCode || '?'}, needsRebuild=${Boolean(manifest?.needsRebuild)}).`
+        `[deploy] Latest GitHub Release reports LOWERVIBE v${manifest?.versionName || '?'} (code ${remoteCode || '?'}, needsRebuild=${Boolean(manifest?.needsRebuild)}).`
       );
+      if (targetCode > 0 && remoteCode > 0 && remoteCode < targetCode) {
+        console.warn(
+          `[deploy] WARNING: GitHub Release is still code ${remoteCode}, but repo expects code ${targetCode}. Wait for GitHub Actions "Build LOWERVIBE V.2 Android APK" to turn green, then re-run npm run deploy!`
+        );
+      }
     } else {
       console.warn(`[deploy] WARNING: Could not read remote manifest (HTTP ${manifestRes.status}); proceeding with direct APK download.`);
     }

@@ -1784,10 +1784,10 @@ async function main() {
                   `The bundled APK binary is still v${actualVersionName} (versionCode ${actualVersionCode}). Rebuild via .github/workflows/build-android-apk.yml or Android Studio to publish v${TARGET_RELEASE_VERSION_NAME} (versionCode ${TARGET_RELEASE_VERSION_CODE}).`,
                 ]
               : [
-                  'Locked the full-screen lock-screen player to portrait so it never rotates while locked.',
-                  'Fixed lock-screen duration and progress bar jumps using monotonic time anchors.',
-                  'Fixed the lock-screen synced Lyric Pad scrolling, sorting, and instant highlight updates.',
-                  'Made Previous, Next, Queue, Playlist, Like, Repeat, and Seek controls work reliably even when the app is backgrounded.',
+                  'Added 6 designed LOWERVIBE home-screen widgets: Mini Bar (4×1), Studio Player (4×2), Cover Square (2×2), Lyric Pad (4×2), Mini Deck (2×1), and Quick Launch Dock (4×1).',
+                  'Every widget pad now shows a full live preview card with custom dark neon-lime sample artwork in the Android widget picker.',
+                  'Persistent offline artwork cache keeps song covers visible on the lock screen, notification bar, and widgets even when internet disconnects.',
+                  'Fixed real Creator APK & catalog download tracking in Administration plus free plain-text Firebase Auth email template tools.',
                 ],
             chunks: chunkUrls,
           },
