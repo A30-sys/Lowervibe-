@@ -955,7 +955,7 @@ async function main() {
           url: `${PRODUCTION_ORIGIN}/download`,
           downloadUrl: `${PRODUCTION_ORIGIN}/download`,
           installUrl: `${PRODUCTION_ORIGIN}/download`,
-          softwareVersion: '2.4.1',
+          softwareVersion: '2.4.2',
           fileFormat: 'application/vnd.android.package-archive',
           description: downloadDesc,
           image: logoUrl,
@@ -1229,8 +1229,8 @@ async function main() {
     return { versionName, versionCode, packageName };
   };
 
-  const TARGET_RELEASE_VERSION_NAME = '2.4.1';
-  const TARGET_RELEASE_VERSION_CODE = 8;
+  const TARGET_RELEASE_VERSION_NAME = '2.4.2';
+  const TARGET_RELEASE_VERSION_CODE = 9;
 
   if (fs.existsSync(apkSourcePath)) {
     const apkBytes = fs.readFileSync(apkSourcePath);
@@ -1287,10 +1287,10 @@ async function main() {
                   `The bundled APK binary is still v${actualVersionName} (versionCode ${actualVersionCode}). Rebuild via .github/workflows/build-android-apk.yml or Android Studio to publish v${TARGET_RELEASE_VERSION_NAME} (versionCode ${TARGET_RELEASE_VERSION_CODE}).`,
                 ]
               : [
-                  'Real full-screen lock-screen player that launches automatically when locked while playing and closes on unlock.',
-                  'Interactive native Android App Permissions & Display Over Other Apps settings screen.',
-                  'One-time update prompt per release with accurate APK binary version detection.',
-                  'Fixed native Android Google Sign-In Chrome Custom Tabs handoff.',
+                  'Locked the full-screen lock-screen player to portrait so it never rotates while locked.',
+                  'Fixed lock-screen duration and progress bar jumps using monotonic time anchors.',
+                  'Fixed the lock-screen synced Lyric Pad scrolling, sorting, and instant highlight updates.',
+                  'Made Previous, Next, Queue, Playlist, Like, Repeat, and Seek controls work reliably even when the app is backgrounded.',
                 ],
             chunks: chunkUrls,
           },

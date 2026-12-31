@@ -190,7 +190,7 @@ class LowervibeMediaService : Service() {
                 }
 
                 override fun onSkipToPrevious() {
-                    // Notification & device panel intentionally omit Previous control
+                    handlePrevCommand()
                 }
 
                 override fun onCustomAction(action: String, extras: Bundle?) {
@@ -260,12 +260,15 @@ class LowervibeMediaService : Service() {
                 if (title.isNotBlank()) currentTitle = title
                 if (artist.isNotBlank()) currentArtist = artist
                 currentLockLyric = line
+                // Keep saved position anchored to live elapsed time so LockScreenPlayerActivity never jumps back
+                currentPositionMs = effectivePlaybackPositionMs()
+                savePrefs()
                 updateMediaSessionAndNotification()
             }
             ACTION_CMD_PLAY -> handlePlayCommand()
             ACTION_CMD_PAUSE -> handlePauseCommand()
             ACTION_CMD_NEXT -> handleNextCommand()
-            ACTION_CMD_PREV -> sendCommandToUi("prev", "")
+            ACTION_CMD_PREV -> handlePrevCommand()
             ACTION_CMD_LIKE -> handleLikeCommand()
             ACTION_CMD_REPEAT -> handleRepeatCommand()
             ACTION_CMD_SEEK -> {
@@ -282,7 +285,7 @@ class LowervibeMediaService : Service() {
             ACTION_CMD_PLAY_TRACK_ID -> {
                 val targetId = intent.getStringExtra(EXTRA_TRACK_ID).orEmpty()
                 if (targetId.isNotBlank()) {
-                    sendCommandToUi("play_track_id", targetId)
+                    handlePlayTrackByIdCommand(targetId)
                 }
             }
             else -> updateMediaSessionAndNotification()
@@ -550,7 +553,19 @@ class LowervibeMediaService : Service() {
         currentPositionMs = bounded
         positionAnchorTrackMs = bounded
         positionAnchorElapsedMs = SystemClock.elapsedRealtime()
-        if (isPlayableAudioSource(currentAudioUrl) && (appTaskDetached || !MainActivity.isUiAlive)) {
+        val existingMp = nativePlayer
+        if (existingMp != null && (appTaskDetached || !MainActivity.isUiAlive)) {
+            isPlaying = true
+            runCatching {
+                existingMp.start()
+                mainHandler.removeCallbacks(positionSyncRunnable)
+                mainHandler.postDelayed(positionSyncRunnable, 1000L)
+            }.onFailure {
+                if (isPlayableAudioSource(currentAudioUrl)) {
+                    startOrResumeNativePlayer(currentAudioUrl, bounded)
+                }
+            }
+        } else if (isPlayableAudioSource(currentAudioUrl) && (appTaskDetached || !MainActivity.isUiAlive)) {
             isPlaying = true
             startOrResumeNativePlayer(currentAudioUrl, bounded)
         } else {
@@ -587,9 +602,105 @@ class LowervibeMediaService : Service() {
         updateMediaSessionAndNotification()
     }
 
+    private fun findQueueItemByOffset(offset: Int): JSONObject? {
+        return runCatching {
+            val arr = org.json.JSONArray(queueJson)
+            if (arr.length() == 0) return@runCatching null
+            var currentIdx = -1
+            for (i in 0 until arr.length()) {
+                if (arr.optJSONObject(i)?.optString("id") == currentTrackId) {
+                    currentIdx = i
+                    break
+                }
+            }
+            val nextIdx = if (currentIdx < 0) {
+                if (offset >= 0) 0 else arr.length() - 1
+            } else {
+                (currentIdx + offset + arr.length()) % arr.length()
+            }
+            arr.optJSONObject(nextIdx)
+        }.getOrNull()
+    }
+
+    private fun findQueueItemById(targetId: String): JSONObject? {
+        return runCatching {
+            val arr = org.json.JSONArray(queueJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("id") == targetId) return@runCatching obj
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun switchToQueueItem(item: JSONObject, useNativeAudio: Boolean) {
+        val id = item.optString("id", "").trim()
+        if (id.isBlank()) return
+        currentTrackId = id
+        item.optString("title", "").trim().takeIf { it.isNotEmpty() }?.let { currentTitle = it }
+        item.optString("artist", "").trim().takeIf { it.isNotEmpty() }?.let { currentArtist = it }
+        currentArtworkUrl = item.optString("artworkUrl", "").trim()
+        currentAudioUrl = item.optString("audioUrl", "").trim()
+        currentDurationMs = item.optLong("durationMs", 0L).coerceAtLeast(0L)
+        currentPositionMs = 0L
+        positionAnchorTrackMs = 0L
+        positionAnchorElapsedMs = SystemClock.elapsedRealtime()
+        isPlaying = true
+        lyricsJson = "[]"
+        lyricsTimeline = emptyList()
+        currentLockLyric = ""
+        fetchArtworkAsyncIfNeeded(currentArtworkUrl)
+        savePrefs()
+        if (useNativeAudio && isPlayableAudioSource(currentAudioUrl)) {
+            startOrResumeNativePlayer(currentAudioUrl, 0L)
+        }
+        updateMediaSessionAndNotification()
+    }
+
     private fun handleNextCommand() {
+        if (appTaskDetached || !MainActivity.isUiAlive) {
+            val nextItem = findQueueItemByOffset(1)
+            if (nextItem != null) {
+                switchToQueueItem(nextItem, useNativeAudio = true)
+                return
+            }
+        }
         sendCommandToUi("next", "")
         updateMediaSessionAndNotification()
+    }
+
+    private fun handlePrevCommand() {
+        val livePos = effectivePlaybackPositionMs()
+        if (livePos > 3000L) {
+            currentPositionMs = 0L
+            positionAnchorTrackMs = 0L
+            positionAnchorElapsedMs = if (isPlaying) SystemClock.elapsedRealtime() else 0L
+            nativePlayer?.let { mp -> runCatching { mp.seekTo(0) } }
+            savePrefs()
+            sendCommandToUi("seek", "0")
+            updateMediaSessionAndNotification()
+            return
+        }
+        if (appTaskDetached || !MainActivity.isUiAlive) {
+            val prevItem = findQueueItemByOffset(-1)
+            if (prevItem != null) {
+                switchToQueueItem(prevItem, useNativeAudio = true)
+                return
+            }
+        }
+        sendCommandToUi("prev", "")
+        updateMediaSessionAndNotification()
+    }
+
+    private fun handlePlayTrackByIdCommand(targetId: String) {
+        val matched = findQueueItemById(targetId)
+        val useNative = appTaskDetached || !MainActivity.isUiAlive
+        if (matched != null) {
+            switchToQueueItem(matched, useNativeAudio = useNative)
+        }
+        if (!useNative) {
+            sendCommandToUi("play_track_id", targetId)
+        }
     }
 
     private fun handleLikeCommand() {
@@ -759,6 +870,7 @@ class LowervibeMediaService : Service() {
             PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
             PlaybackState.ACTION_SEEK_TO
 
         val activePosMs = effectivePlaybackPositionMs().let { pos ->
@@ -1022,6 +1134,8 @@ class LowervibeMediaService : Service() {
             .putString("artworkUrl", currentArtworkUrl)
             .putString("audioUrl", currentAudioUrl)
             .putLong("positionMs", currentPositionMs)
+            .putLong("positionAnchorTrackMs", positionAnchorTrackMs)
+            .putLong("positionAnchorElapsedMs", positionAnchorElapsedMs)
             .putLong("durationMs", currentDurationMs)
             .putBoolean("isPlaying", isPlaying)
             .putBoolean("isLiked", isLiked)
@@ -1042,6 +1156,8 @@ class LowervibeMediaService : Service() {
             currentArtworkUrl = prefs.getString("artworkUrl", "").orEmpty()
             currentAudioUrl = prefs.getString("audioUrl", "").orEmpty()
             currentPositionMs = prefs.getLong("positionMs", 0L)
+            positionAnchorTrackMs = prefs.getLong("positionAnchorTrackMs", currentPositionMs)
+            positionAnchorElapsedMs = prefs.getLong("positionAnchorElapsedMs", 0L)
             currentDurationMs = prefs.getLong("durationMs", 0L)
             isLiked = prefs.getBoolean("isLiked", false)
             repeatMode = prefs.getString("repeatMode", "off").orEmpty().ifBlank { "off" }

@@ -79,7 +79,7 @@
             android:exported="false"
             android:inheritShowWhenLocked="true"
             android:launchMode="singleTask"
-            android:screenOrientation="fullSensor"
+            android:screenOrientation="portrait"
             android:showWhenLocked="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:turnScreenOn="false" />
