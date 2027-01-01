@@ -181,9 +181,15 @@ interface AuthContextType {
     name: string,
     description?: string,
     coverArt?: string,
-    meta?: { country?: string; region?: string; genre?: string; isPublic?: boolean }
+    meta?: {
+      country?: string;
+      region?: string;
+      genre?: string;
+      isPublic?: boolean;
+      initialTrackIds?: string[];
+    }
   ) => Playlist;
-  addTrackToPlaylist: (playlistId: string, trackId: string) => void;
+  addTrackToPlaylist: (playlistId: string, trackId: string, fallbackPlaylist?: Playlist) => void;
   updateCurrentUser: (updates: Partial<User>) => Promise<{ success: boolean; error?: string }>;
 
   // Auth Gate
@@ -1892,17 +1898,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     name: string,
     description: string = '',
     coverArt?: string,
-    meta?: { country?: string; region?: string; genre?: string; isPublic?: boolean }
+    meta?: {
+      country?: string;
+      region?: string;
+      genre?: string;
+      isPublic?: boolean;
+      initialTrackIds?: string[];
+    }
   ): Playlist => {
     if (!currentUser) throw new Error('Must be logged in');
     const nowIso = new Date().toISOString();
     const resolvedCountry = meta?.country || meta?.region || currentUser.country || 'Global';
+    const initialTrackIds = Array.isArray(meta?.initialTrackIds)
+      ? Array.from(new Set(meta.initialTrackIds.filter(Boolean)))
+      : [];
     const newPl: Playlist = {
       id: 'pl-' + Date.now(),
       name: name.trim(),
       description: description.trim(),
       coverArt: coverArt || DEFAULT_ARTWORK_SVG,
-      trackIds: [],
+      trackIds: initialTrackIds,
       createdBy: currentUser.id,
       creatorName: currentUser.name,
       isPublic: meta?.isPublic ?? true,
@@ -1917,43 +1932,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updatedAt: nowIso,
     };
 
-    const updatedPlaylists = [newPl, ...(currentUser.playlists || [])];
-    const updatedUser = {
-      ...currentUser,
-      playlists: updatedPlaylists,
-    };
-    setCurrentUser(updatedUser);
-    updateUserProfileFields(currentUser.id, { playlists: updatedPlaylists });
-    if (newPl.isPublic) {
-      void durableSetDoc('playlists', newPl.id, newPl as unknown as Record<string, unknown>, {
-        merge: true,
-        mirrorBackup: true,
-      });
-    }
+    const userId = currentUser.id;
+    const nextPlaylists = [newPl, ...(currentUser.playlists || []).filter((p) => p.id !== newPl.id)];
+    setCurrentUser((prev) =>
+      prev && prev.id === userId ? { ...prev, playlists: nextPlaylists } : prev
+    );
+    void updateUserProfileFields(userId, { playlists: nextPlaylists });
+
+    // Persist both public and private playlists to /playlists (owner-scoped in firestore.rules)
+    void durableSetDoc('playlists', newPl.id, newPl as unknown as Record<string, unknown>, {
+      merge: true,
+      mirrorBackup: true,
+    });
     return newPl;
   };
 
-  const addTrackToPlaylist = (playlistId: string, trackId: string) => {
+  const addTrackToPlaylist = (playlistId: string, trackId: string, fallbackPlaylist?: Playlist) => {
     if (!currentUser) return;
-    let targetTrackIds: string[] | null = null;
-    const updatedPls = (currentUser.playlists || []).map((pl) => {
+    const userId = currentUser.id;
+    const nowIso = new Date().toISOString();
+    const existingList = currentUser.playlists || [];
+    const hasInList = existingList.some((pl) => pl.id === playlistId);
+    const sourceList = hasInList
+      ? existingList
+      : fallbackPlaylist && fallbackPlaylist.createdBy === userId
+      ? [fallbackPlaylist, ...existingList]
+      : existingList;
+
+    let updatedTarget: Playlist | null = null;
+    const updatedPls = sourceList.map((pl) => {
       if (pl.id === playlistId && !pl.trackIds.includes(trackId)) {
-        targetTrackIds = [...pl.trackIds, trackId];
-        return { ...pl, trackIds: targetTrackIds, updatedAt: new Date().toISOString() };
+        updatedTarget = {
+          ...pl,
+          trackIds: [...pl.trackIds, trackId],
+          updatedAt: nowIso,
+        };
+        return updatedTarget;
       }
       return pl;
     });
 
-    const updatedUser = { ...currentUser, playlists: updatedPls };
-    setCurrentUser(updatedUser);
-    void updateUserProfileFields(currentUser.id, { playlists: updatedPls });
+    if (!updatedTarget) return;
+    setCurrentUser((prev) =>
+      prev && prev.id === userId ? { ...prev, playlists: updatedPls } : prev
+    );
+    void updateUserProfileFields(userId, { playlists: updatedPls });
 
-    if (targetTrackIds) {
-      void durableUpdateDoc('playlists', playlistId, {
-        trackIds: targetTrackIds,
-        updatedAt: new Date().toISOString(),
-      });
-    }
+    const safeDoc = updatedTarget as Playlist;
+    void durableSetDoc('playlists', playlistId, safeDoc as unknown as Record<string, unknown>, {
+      merge: true,
+    });
     void flushPendingSyncOperations();
   };
 

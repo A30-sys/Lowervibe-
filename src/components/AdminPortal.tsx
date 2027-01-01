@@ -3107,6 +3107,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                         Open Firebase Console → Authentication → Templates. Paste the clean <span className="font-mono">%LINK%</span> plain text below (free forever, zero server needed), and set Action URL to <span className="font-mono">{origin}/auth/action</span>. Use the HTML buttons only if you connect a custom SMTP relay above.
                       </p>
+                      <p className="text-[11px] text-amber-400/95 leading-relaxed">
+                        If Firebase shows &ldquo;Email template updates are currently unavailable for this project&rdquo;, that is a Firebase safeguard — your default verification &amp; reset emails still send automatically, and you can tap the Firebase support link in that box to request template editing.
+                      </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <button
                           type="button"

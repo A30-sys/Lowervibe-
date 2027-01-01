@@ -314,7 +314,11 @@ interface AudioContextType {
     trackIds?: string[];
     isPublic?: boolean;
   }) => Promise<Playlist>;
-  updatePublicPlaylist: (playlistId: string, updates: Partial<Playlist>) => Promise<void>;
+  updatePublicPlaylist: (
+    playlistId: string,
+    updates: Partial<Playlist>,
+    fallbackPlaylist?: Playlist
+  ) => Promise<void>;
   deletePublicPlaylist: (playlistId: string) => Promise<void>;
   reorderPlaylistTracks: (playlistId: string, fromIndex: number, toIndex: number) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
@@ -3615,7 +3619,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     repeatMode,
     isPlaying,
     queue.length,
-    playlists.length,
+    playlists.slice(0, 20).map((pl) => `${pl.id}:${pl.name}:${pl.trackIds?.length || 0}`).join('|'),
   ]);
 
   // Continuous lock-screen synced lyrics broadcaster (runs throughout the entire song until paused or ended)
@@ -4815,17 +4819,21 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     trackIds?: string[];
     isPublic?: boolean;
   }): Promise<Playlist> => {
+    if (!currentUser) {
+      throw new Error('Sign in required to create playlists.');
+    }
     const nowIso = new Date().toISOString();
-    const resolvedCountry = input.country || selectedCountry || currentUser?.country || 'Global';
-    const firstTrack = input.trackIds?.[0] ? tracks.find((t) => t.id === input.trackIds?.[0]) : undefined;
+    const resolvedCountry = input.country || selectedCountry || currentUser.country || 'Global';
+    const cleanTrackIds = Array.from(new Set((input.trackIds || []).filter(Boolean)));
+    const firstTrack = cleanTrackIds[0] ? tracks.find((t) => t.id === cleanTrackIds[0]) : undefined;
     const newPlaylist: Playlist = {
       id: `pl-${Date.now()}`,
       name: input.name.trim(),
       description: input.description?.trim() || '',
       coverArt: input.coverArt || firstTrack?.coverArt || DEFAULT_ARTWORK_SVG,
-      trackIds: input.trackIds || [],
-      createdBy: currentUser?.id || 'community',
-      creatorName: currentUser?.name || 'Listener',
+      trackIds: cleanTrackIds,
+      createdBy: currentUser.id,
+      creatorName: currentUser.name || 'Listener',
       isPublic: input.isPublic ?? true,
       followers: 1,
       country: resolvedCountry,
@@ -4838,10 +4846,27 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updatedAt: nowIso,
     };
 
-    setPlaylists((prev) => [newPlaylist, ...prev.filter((p) => p.id !== newPlaylist.id)]);
-    if (currentUser) {
-      updateCurrentUser({ playlists: [newPlaylist, ...(currentUser.playlists || [])] });
+    if (adminPlaylistsRef.current) {
+      adminPlaylistsRef.current = [
+        newPlaylist,
+        ...adminPlaylistsRef.current.filter((p) => p.id !== newPlaylist.id),
+      ];
     }
+    ownPlaylistsRef.current = [
+      newPlaylist,
+      ...ownPlaylistsRef.current.filter((p) => p.id !== newPlaylist.id),
+    ];
+    if (newPlaylist.isPublic) {
+      publicPlaylistsRef.current = [
+        newPlaylist,
+        ...publicPlaylistsRef.current.filter((p) => p.id !== newPlaylist.id),
+      ];
+    }
+    syncMergedPlaylists();
+
+    void updateCurrentUser({
+      playlists: [newPlaylist, ...(currentUser.playlists || []).filter((p) => p.id !== newPlaylist.id)],
+    });
     await durableSetDoc('playlists', newPlaylist.id, newPlaylist as unknown as Record<string, unknown>, {
       merge: true,
       mirrorBackup: true,
@@ -4849,20 +4874,58 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return newPlaylist;
   };
 
-  const updatePublicPlaylist = async (playlistId: string, updates: Partial<Playlist>) => {
-    const target = playlists.find((p) => p.id === playlistId) || currentUser?.playlists?.find((p) => p.id === playlistId);
-    if (!currentUser || (target && target.createdBy !== currentUser.id)) {
+  const updatePublicPlaylist = async (
+    playlistId: string,
+    updates: Partial<Playlist>,
+    fallbackPlaylist?: Playlist
+  ) => {
+    const existingInCollection = playlists.find((p) => p.id === playlistId);
+    const target =
+      existingInCollection ||
+      currentUser?.playlists?.find((p) => p.id === playlistId) ||
+      fallbackPlaylist;
+    if (!currentUser || !target || target.createdBy !== currentUser.id) {
       console.warn('Blocked unauthorized playlist edit attempt.');
       return;
     }
-    const nextUpdates = { ...updates, updatedAt: new Date().toISOString() };
-    setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? { ...p, ...nextUpdates } : p)));
-    updateCurrentUser({
-      playlists: (currentUser.playlists || []).map((p) =>
-        p.id === playlistId ? { ...p, ...nextUpdates } : p
-      ),
+    const nowIso = new Date().toISOString();
+    const nextUpdates = { ...updates, updatedAt: nowIso };
+    const mergedPlaylist: Playlist = { ...target, ...nextUpdates };
+
+    if (adminPlaylistsRef.current) {
+      const hasAdmin = adminPlaylistsRef.current.some((p) => p.id === playlistId);
+      adminPlaylistsRef.current = hasAdmin
+        ? adminPlaylistsRef.current.map((p) => (p.id === playlistId ? mergedPlaylist : p))
+        : [mergedPlaylist, ...adminPlaylistsRef.current];
+    }
+    const hasOwn = ownPlaylistsRef.current.some((p) => p.id === playlistId);
+    ownPlaylistsRef.current = hasOwn
+      ? ownPlaylistsRef.current.map((p) => (p.id === playlistId ? mergedPlaylist : p))
+      : [mergedPlaylist, ...ownPlaylistsRef.current];
+
+    if (mergedPlaylist.isPublic) {
+      const hasPublic = publicPlaylistsRef.current.some((p) => p.id === playlistId);
+      publicPlaylistsRef.current = hasPublic
+        ? publicPlaylistsRef.current.map((p) => (p.id === playlistId ? mergedPlaylist : p))
+        : [mergedPlaylist, ...publicPlaylistsRef.current];
+    } else {
+      publicPlaylistsRef.current = publicPlaylistsRef.current.filter((p) => p.id !== playlistId);
+    }
+    syncMergedPlaylists();
+
+    const userExisting = currentUser.playlists || [];
+    const hasInUser = userExisting.some((p) => p.id === playlistId);
+    void updateCurrentUser({
+      playlists: hasInUser
+        ? userExisting.map((p) => (p.id === playlistId ? mergedPlaylist : p))
+        : [mergedPlaylist, ...userExisting],
     });
-    await durableSetDoc('playlists', playlistId, nextUpdates as Record<string, unknown>, { merge: true });
+
+    // Write full valid playlist when promoting a legacy user-only playlist into /playlists
+    const firestorePayload = existingInCollection ? nextUpdates : mergedPlaylist;
+    await durableSetDoc('playlists', playlistId, firestorePayload as unknown as Record<string, unknown>, {
+      merge: true,
+    });
   };
 
   const deletePublicPlaylist = async (playlistId: string) => {
@@ -4872,8 +4935,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       console.warn('Blocked unauthorized playlist delete attempt.');
       return;
     }
-    setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
-    updateCurrentUser({
+    if (adminPlaylistsRef.current) {
+      adminPlaylistsRef.current = adminPlaylistsRef.current.filter((p) => p.id !== playlistId);
+    }
+    ownPlaylistsRef.current = ownPlaylistsRef.current.filter((p) => p.id !== playlistId);
+    publicPlaylistsRef.current = publicPlaylistsRef.current.filter((p) => p.id !== playlistId);
+    syncMergedPlaylists();
+    void updateCurrentUser({
       playlists: (currentUser.playlists || []).filter((p) => p.id !== playlistId),
     });
     await durableDeleteDoc('playlists', playlistId);
@@ -6266,6 +6334,13 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
   const closeAuthModal = () => setIsAuthModalOpen(false);
   const openPlaylistModal = (track: Track) => {
+    if (!currentUser) {
+      requireAuth(() => {
+        setPlaylistModalTrack(track);
+        setIsPlaylistModalOpen(true);
+      }, 'Sign in to save songs to your playlists');
+      return;
+    }
     setPlaylistModalTrack(track);
     setIsPlaylistModalOpen(true);
   };

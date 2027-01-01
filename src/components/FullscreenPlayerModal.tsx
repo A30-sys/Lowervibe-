@@ -87,6 +87,7 @@ export const FullscreenPlayerModal: React.FC = () => {
     downloadTrack,
     setActiveShareTrack,
     openPlaylistModal,
+    playlists,
     playTrack,
     queue,
     playHistory,
@@ -1075,15 +1076,55 @@ export const FullscreenPlayerModal: React.FC = () => {
                   <span className="font-mono text-xs font-bold tabular-nums">{likeCount}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => openPlaylistModal(currentTrack)}
-                  className="rounded-2xl bg-white/10 border border-white/10 text-white/80 hover:text-white transition active:scale-95 cursor-pointer min-h-[48px] min-w-[48px] flex items-center justify-center"
-                  title={t('add_to_playlist')}
-                  aria-label={t('add_to_playlist')}
-                >
-                  <ListPlus className="w-5 h-5" />
-                </button>
+                {(() => {
+                  const collectedIds = new Set<string>();
+                  if (currentUser) {
+                    (currentUser.playlists || []).forEach((pl) => {
+                      if (pl && Array.isArray(pl.trackIds) && pl.trackIds.includes(currentTrack.id)) {
+                        collectedIds.add(pl.id);
+                      }
+                    });
+                    playlists.forEach((pl) => {
+                      if (
+                        pl &&
+                        pl.createdBy === currentUser.id &&
+                        Array.isArray(pl.trackIds) &&
+                        pl.trackIds.includes(currentTrack.id)
+                      ) {
+                        collectedIds.add(pl.id);
+                      }
+                    });
+                  }
+                  const collectedCount = collectedIds.size;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => openPlaylistModal(currentTrack)}
+                      className={`rounded-2xl border transition active:scale-95 cursor-pointer min-h-[48px] flex items-center justify-center gap-1.5 ${
+                        collectedCount > 0
+                          ? 'px-3 bg-[#C6FF3D]/18 border-[#C6FF3D]/45 text-[#C6FF3D]'
+                          : 'min-w-[48px] bg-white/10 border-white/10 text-white/80 hover:text-white'
+                      }`}
+                      title={
+                        collectedCount > 0
+                          ? `${t('add_to_playlist')} (${collectedCount})`
+                          : t('add_to_playlist')
+                      }
+                      aria-label={
+                        collectedCount > 0
+                          ? `${t('add_to_playlist')} (${collectedCount})`
+                          : t('add_to_playlist')
+                      }
+                    >
+                      <ListPlus className="w-5 h-5" />
+                      {collectedCount > 0 && (
+                        <span className="font-mono text-xs font-bold tabular-nums">
+                          {collectedCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 
