@@ -4,7 +4,7 @@
  * lock-screen push/periodic cadence notifications, instant updates, and click navigation.
  */
 
-const CACHE_NAME = 'lowervibe-cache-v24';
+const CACHE_NAME = 'lowervibe-cache-v25';
 const CADENCE_STATE_CACHE_KEY = '/_lv_cadence_state.json';
 const PRECACHE_ASSETS = [
   '/',
@@ -425,6 +425,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname === CADENCE_STATE_CACHE_KEY ||
     url.pathname === '/manifest.json' ||
     url.pathname === '/manifest-creator.json' ||
+    url.pathname === '/sitemap.xml' ||
+    url.pathname === '/sitemap-index.xml' ||
+    url.pathname === '/robots.txt' ||
+    url.pathname === '/llms.txt' ||
     (url.protocol !== 'http:' && url.protocol !== 'https:')
   ) {
     return;

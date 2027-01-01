@@ -4921,9 +4921,40 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : [mergedPlaylist, ...userExisting],
     });
 
-    // Write full valid playlist when promoting a legacy user-only playlist into /playlists
-    const firestorePayload = existingInCollection ? nextUpdates : mergedPlaylist;
-    await durableSetDoc('playlists', playlistId, firestorePayload as unknown as Record<string, unknown>, {
+    // Write strictly rule-allowed keys (strips client-only fields like isSystemAuto)
+    const firestorePayload: Record<string, unknown> = existingInCollection
+      ? {
+          ...(nextUpdates.name !== undefined ? { name: nextUpdates.name } : {}),
+          ...(nextUpdates.description !== undefined ? { description: nextUpdates.description } : {}),
+          ...(nextUpdates.coverArt !== undefined ? { coverArt: nextUpdates.coverArt } : {}),
+          ...(nextUpdates.trackIds !== undefined ? { trackIds: nextUpdates.trackIds } : {}),
+          ...(nextUpdates.creatorName !== undefined ? { creatorName: nextUpdates.creatorName } : {}),
+          ...(nextUpdates.isPublic !== undefined ? { isPublic: nextUpdates.isPublic } : {}),
+          ...(nextUpdates.country !== undefined ? { country: nextUpdates.country } : {}),
+          ...(nextUpdates.region !== undefined ? { region: nextUpdates.region } : {}),
+          ...(nextUpdates.genre !== undefined ? { genre: nextUpdates.genre } : {}),
+          updatedAt: nowIso,
+        }
+      : {
+          id: mergedPlaylist.id,
+          name: mergedPlaylist.name,
+          description: mergedPlaylist.description || '',
+          coverArt: mergedPlaylist.coverArt || DEFAULT_ARTWORK_SVG,
+          trackIds: Array.isArray(mergedPlaylist.trackIds) ? mergedPlaylist.trackIds : [],
+          createdBy: mergedPlaylist.createdBy,
+          creatorName: mergedPlaylist.creatorName || currentUser.name || 'Listener',
+          isPublic: Boolean(mergedPlaylist.isPublic),
+          followers: Number(mergedPlaylist.followers || 1),
+          country: mergedPlaylist.country || 'Global',
+          region: mergedPlaylist.region || mergedPlaylist.country || 'Global',
+          genre: mergedPlaylist.genre || 'Mixed',
+          plays: Number(mergedPlaylist.plays || 0),
+          likes: Number(mergedPlaylist.likes || 0),
+          likedByUserIds: Array.isArray(mergedPlaylist.likedByUserIds) ? mergedPlaylist.likedByUserIds : [],
+          createdAt: mergedPlaylist.createdAt || nowIso,
+          updatedAt: nowIso,
+        };
+    await durableSetDoc('playlists', playlistId, firestorePayload, {
       merge: true,
     });
   };
