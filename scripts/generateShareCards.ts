@@ -1397,6 +1397,76 @@ async function main() {
   });
   writeRouteHtml('discover', discoverHtml);
 
+  // 4c. Static legal & policy pages (/terms, /privacy, /copyright) with self-referencing canonicals
+  const legalPages: Array<{
+    route: 'terms' | 'privacy' | 'copyright';
+    name: string;
+    title: string;
+    description: string;
+    summary: string;
+  }> = [
+    {
+      route: 'terms',
+      name: 'Terms of Service',
+      title: 'Terms of Service — LOWERVIBE Music Platform',
+      description:
+        'Read the LOWERVIBE Terms of Service governing music streaming, artist submissions, accounts, playlists, and platform usage worldwide.',
+      summary:
+        'Terms governing listener accounts, artist uploads, playlist sharing, and acceptable use across LOWERVIBE web and Android apps.',
+    },
+    {
+      route: 'privacy',
+      name: 'Privacy Policy',
+      title: 'Privacy Policy — LOWERVIBE Music Platform',
+      description:
+        'Learn how LOWERVIBE collects, protects, and handles listener profiles, playlists, authentication, and device storage across web and Android.',
+      summary:
+        'How LOWERVIBE protects your account data, email preferences, listening history, saved playlists, and offline device storage.',
+    },
+    {
+      route: 'copyright',
+      name: 'Copyright & DMCA',
+      title: 'Copyright & DMCA Policy — LOWERVIBE Music',
+      description:
+        'Review LOWERVIBE copyright protection, artist ownership rights, and how to submit a takedown notice or rights dispute quickly.',
+      summary:
+        'Information on independent artist ownership, copyright verification, and submitting DMCA takedown or licensing inquiries.',
+    },
+  ];
+  for (const page of legalPages) {
+    const canonical = `${PRODUCTION_ORIGIN}/${page.route}`;
+    const pageHtml = buildInjectedHtml(templateHtml, {
+      title: page.title,
+      description: page.description,
+      canonicalUrl: canonical,
+      imageUrl: logoUrl,
+      ogType: 'website',
+      robots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+      structuredData: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'WebPage',
+            '@id': `${canonical}#webpage`,
+            url: canonical,
+            name: page.title,
+            description: page.description,
+            isPartOf: { '@id': `${PRODUCTION_ORIGIN}/#website` },
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'LOWERVIBE', item: `${PRODUCTION_ORIGIN}/` },
+              { '@type': 'ListItem', position: 2, name: page.name, item: canonical },
+            ],
+          },
+        ],
+      },
+      noscriptHtml: `      <main><h1>${escapeHtmlAttr(page.name)} — LOWERVIBE</h1><p>${escapeHtmlAttr(page.summary)}</p><p><a href="${PRODUCTION_ORIGIN}/">Return to LOWERVIBE</a></p></main>`,
+    });
+    writeRouteHtml(page.route, pageHtml);
+  }
+
   // Enrich root dist/index.html with site-name WebSite schema + featured music ItemList & crawlable noscript catalog links
   const homeTitle = 'LOWERVIBE — Stream Independent Music Worldwide';
   const homeDesc = `Stream ${validTracks.length} independent songs, ${validAlbums.length} albums, and ${validArtists.length} rising artists free on LOWERVIBE with synced lyrics & offline play.`;
